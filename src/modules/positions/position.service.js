@@ -1,0 +1,593 @@
+import { createError } from "../../errors/error.js";
+import { hasOwn } from "../../utils/object.js";
+import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
+import { generateTitleCode } from "../../utils/titleCode.js";
+import {
+  normalizeNullableText,
+  normalizeText,
+} from "../../utils/text.js";
+
+const positionSelect = {
+  id: true,
+  companyId: true,
+  departmentId: true,
+  positionCode: true,
+  title: true,
+  description: true,
+  positionType: true,
+  managementLevel: true,
+  capacity: true,
+  isManagerial: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+
+  department: {
+    select: {
+      id: true,
+      name: true,
+      code: true,
+    },
+  },
+};
+
+const positionWithActiveDependenciesSelect = {
+  ...positionSelect,
+
+  _count: {
+    select: {
+      employeeAssignments: { where: { status: "ACTIVE", deletedAt: null } },
+      parentRelations: { where: { status: "ACTIVE" } },
+      childRelations: { where: { status: "ACTIVE" } },
+      managedDepartments: { where: { status: "ACTIVE" } },
+    },
+  },
+};
+
+const positionWithDependenciesSelect = {
+  ...positionSelect,
+
+  _count: {
+    select: {
+      employeeAssignments: true,
+      parentRelations: true,
+      childRelations: true,
+      managedDepartments: true,
+      jobRequirements: true,
+      responsibilities: true,
+      authorities: true,
+      conditions: true,
+      competencies: true,
+      userPositionScopes: true,
+      positionPermissions: true,
+    },
+  },
+};
+
+const positionCompetencySelect = {
+  id: true,
+  competencyId: true,
+  requiredLevelId: true,
+  importance: true,
+  weight: true,
+  description: true,
+  competency: {
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      competencyType: true,
+      status: true,
+    },
+  },
+  requiredLevel: {
+    select: {
+      id: true,
+      level: true,
+      title: true,
+      description: true,
+    },
+  },
+};
+
+const handlePositionError = (error) => {
+  if (error?.code === "P2002") {
+    throw createError(
+      "کد پست سازمانی در این شرکت قبلاً ثبت شده است",
+      409,
+      "POSITION_CODE_ALREADY_EXISTS",
+    );
+  }
+
+  if (error?.code === "P2003") {
+    throw createError(
+      "بخش انتخاب‌شده متعلق به این شرکت نیست یا پست دارای وابستگی است",
+      409,
+      "POSITION_REFERENCE_CONFLICT",
+    );
+  }
+
+  if (error?.code === "P2004") {
+    throw createError(
+      "ظرفیت پست از تعداد انتساب‌های ثبت‌شده کمتر است",
+      409,
+      "POSITION_CAPACITY_CONFLICT",
+    );
+  }
+
+  if (error?.code === "P2025") {
+    throw createError("پست سازمانی پیدا نشد", 404, "POSITION_NOT_FOUND");
+  }
+
+  if (error?.code === "P2034") {
+    throw createError(
+      "پست هم‌زمان تغییر کرده است؛ درخواست را دوباره ارسال کنید",
+      409,
+      "POSITION_UPDATE_CONFLICT",
+    );
+  }
+
+  throw error;
+};
+
+const findPosition = async (prisma, companyId, id, select = positionSelect) => {
+  const position = await prisma.position.findFirst({
+    where: {
+      id,
+      companyId,
+    },
+    select,
+  });
+
+  if (!position) {
+    throw createError("پست سازمانی پیدا نشد", 404, "POSITION_NOT_FOUND");
+  }
+
+  return position;
+};
+
+export const listPositionCompetencies = async (
+  fastify,
+  companyId,
+  positionId,
+) => {
+  await findPosition(fastify.prisma, companyId, positionId);
+
+  const competencies = await fastify.prisma.positionCompetency.findMany({
+    where: {
+      companyId,
+      positionId,
+    },
+    orderBy: [{ competency: { name: "asc" } }, { id: "asc" }],
+    select: positionCompetencySelect,
+  });
+
+  return competencies.map((item) => ({
+    ...item,
+    weight: item.weight == null ? null : Number(item.weight),
+  }));
+};
+
+export const replacePositionCompetencies = async (
+  fastify,
+  companyId,
+  positionId,
+  input,
+) => {
+  const competencyIds = input.competencies.map((item) => item.competencyId);
+
+  if (new Set(competencyIds).size !== competencyIds.length) {
+    throw createError(
+      "هر شایستگی برای پست فقط یک‌بار می‌تواند تعریف شود",
+      409,
+      "DUPLICATE_POSITION_COMPETENCY",
+    );
+  }
+
+  try {
+    return await fastify.prisma.$transaction(async (tx) => {
+      await findPosition(tx, companyId, positionId);
+
+      const competencies = await tx.competency.findMany({
+        where: {
+          companyId,
+          id: {
+            in: competencyIds,
+          },
+          status: "ACTIVE",
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      const allowedCompetencyIds = new Set(
+        competencies.map((item) => item.id),
+      );
+
+      for (const competencyId of competencyIds) {
+        if (!allowedCompetencyIds.has(competencyId)) {
+          throw createError(
+            "شایستگی انتخاب‌شده پیدا نشد، فعال نیست یا متعلق به این شرکت نیست",
+            400,
+            "INVALID_POSITION_COMPETENCY",
+          );
+        }
+      }
+
+      const levels = await tx.competencyLevel.findMany({
+        where: {
+          id: {
+            in: input.competencies.map((item) => item.requiredLevelId),
+          },
+          competencyId: {
+            in: competencyIds,
+          },
+        },
+        select: {
+          id: true,
+          competencyId: true,
+        },
+      });
+      const competencyByLevelId = new Map(
+        levels.map((level) => [level.id, level.competencyId]),
+      );
+
+      for (const item of input.competencies) {
+        if (
+          competencyByLevelId.get(item.requiredLevelId) !== item.competencyId
+        ) {
+          throw createError(
+            "سطح موردنیاز متعلق به شایستگی انتخاب‌شده نیست",
+            400,
+            "INVALID_POSITION_REQUIRED_LEVEL",
+          );
+        }
+      }
+
+      const existingWeights = await tx.positionCompetency.findMany({
+        where: { companyId, positionId },
+        select: { competencyId: true, weight: true },
+      });
+      const weightsByCompetencyId = new Map(
+        existingWeights.map((item) => [item.competencyId, item.weight]),
+      );
+
+      await tx.positionCompetency.deleteMany({
+        where: {
+          companyId,
+          positionId,
+        },
+      });
+
+      if (input.competencies.length > 0) {
+        await tx.positionCompetency.createMany({
+          data: input.competencies.map((item) => ({
+            companyId,
+            positionId,
+            competencyId: item.competencyId,
+            requiredLevelId: item.requiredLevelId,
+            importance: item.importance ?? "IMPORTANT",
+            weight: hasOwn(item, "weight")
+              ? item.weight ?? null
+              : (weightsByCompetencyId.get(item.competencyId) ?? null),
+            description: normalizeNullableText(item.description),
+          })),
+        });
+      }
+
+      const updated = await tx.positionCompetency.findMany({
+        where: {
+          companyId,
+          positionId,
+        },
+        orderBy: [{ competency: { name: "asc" } }, { id: "asc" }],
+        select: positionCompetencySelect,
+      });
+
+      return updated.map((item) => ({
+        ...item,
+        weight: item.weight == null ? null : Number(item.weight),
+      }));
+    });
+  } catch (error) {
+    if (error?.code === "P2002") {
+      throw createError(
+        "شایستگی تکراری برای این پست ثبت شده است",
+        409,
+        "DUPLICATE_POSITION_COMPETENCY",
+      );
+    }
+
+    if (error?.code === "P2003") {
+      throw createError(
+        "پست، شایستگی یا سطح انتخاب‌شده معتبر نیست",
+        400,
+        "INVALID_POSITION_COMPETENCY_REFERENCE",
+      );
+    }
+
+    handlePositionError(error);
+  }
+};
+
+const validateDepartment = async (prisma, companyId, departmentId) => {
+  if (departmentId == null) return;
+
+  const department = await prisma.department.findFirst({
+    where: {
+      id: departmentId,
+      companyId,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!department) {
+    throw createError(
+      "بخش انتخاب‌شده پیدا نشد یا متعلق به این شرکت نیست",
+      400,
+      "INVALID_DEPARTMENT",
+    );
+  }
+};
+
+const assertNoDependencies = (position) => {
+  const dependencyCount = Object.values(position._count).reduce(
+    (total, count) => total + count,
+    0,
+  );
+
+  if (dependencyCount > 0) {
+    throw createError(
+      "حذف پست دارای سابقه یا وابستگی ممکن نیست؛ تاریخچهٔ مرتبط باید حفظ شود",
+      409,
+      "POSITION_HAS_DEPENDENCIES",
+    );
+  }
+};
+
+const validateManagementFields = (current, data) => {
+  const isManagerial = hasOwn(data, "isManagerial")
+    ? data.isManagerial
+    : (current?.isManagerial ?? false);
+
+  const managementLevel = hasOwn(data, "managementLevel")
+    ? data.managementLevel
+    : (current?.managementLevel ?? null);
+
+  if (isManagerial && !managementLevel) {
+    throw createError(
+      "سطح مدیریتی برای پست مدیریتی الزامی است",
+      400,
+      "MANAGEMENT_LEVEL_REQUIRED",
+    );
+  }
+
+  if (!isManagerial && managementLevel !== null) {
+    throw createError(
+      "برای پست غیرمدیریتی نباید سطح مدیریتی تعیین شود",
+      400,
+      "INVALID_MANAGEMENT_LEVEL",
+    );
+  }
+};
+
+const buildPositionData = (input) => {
+  const data = {};
+
+  for (const field of [
+    "departmentId",
+    "positionCode",
+    "title",
+    "description",
+    "positionType",
+    "managementLevel",
+    "capacity",
+    "isManagerial",
+    "status",
+  ]) {
+    if (!hasOwn(input, field)) continue;
+
+    data[field] =
+      field === "title" || field === "positionCode"
+        ? normalizeText(input[field])
+        : field === "description"
+          ? normalizeNullableText(input[field])
+          : input[field];
+  }
+
+  return data;
+};
+
+const validatePositionText = (data) => {
+  if (hasOwn(data, "title") && !data.title) {
+    throw createError(
+      "عنوان پست نمی‌تواند خالی باشد",
+      400,
+      "INVALID_POSITION_TITLE",
+    );
+  }
+
+  if (hasOwn(data, "positionCode") && !data.positionCode) {
+    throw createError(
+      "کد پست نمی‌تواند خالی باشد",
+      400,
+      "INVALID_POSITION_CODE",
+    );
+  }
+};
+
+export const listPositions = async (fastify, companyId, query = {}) => {
+  const { page, limit, skip } = getPagination(query);
+
+  const search = query.search?.trim();
+
+  const where = {
+    companyId,
+
+    ...(query.status ? { status: query.status } : {}),
+
+    ...(search
+      ? {
+          OR: [
+            {
+              title: {
+                contains: search,
+                mode: "insensitive",
+              },
+            },
+            {
+              positionCode: {
+                contains: search,
+                mode: "insensitive",
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const [data, total] = await Promise.all([
+    fastify.prisma.position.findMany({
+      where,
+      skip,
+      take: limit,
+
+      orderBy: [{ title: "asc" }, { positionCode: "asc" }, { id: "asc" }],
+
+      select: positionSelect,
+    }),
+
+    fastify.prisma.position.count({
+      where,
+    }),
+  ]);
+
+  return {
+    data,
+    pagination: getPaginationMeta(total, page, limit),
+  };
+};
+
+export const createPosition = async (fastify, companyId, input) => {
+  const data = buildPositionData(input);
+
+  if (!hasOwn(data, "title")) {
+    throw createError("عنوان پست الزامی است", 400, "INVALID_POSITION_TITLE");
+  }
+
+  if (!data.positionCode) {
+    data.positionCode = generateTitleCode("POS", data.title);
+  }
+
+  validatePositionText(data);
+
+  validateManagementFields(null, {
+    isManagerial: false,
+    ...data,
+  });
+
+  try {
+    await validateDepartment(fastify.prisma, companyId, data.departmentId);
+
+    return await fastify.prisma.position.create({
+      data: {
+        companyId,
+        ...data,
+      },
+      select: positionSelect,
+    });
+  } catch (error) {
+    handlePositionError(error);
+  }
+};
+
+export const updatePosition = async (fastify, companyId, id, input) => {
+  const data = buildPositionData(input);
+
+  validatePositionText(data);
+
+  try {
+    return await fastify.prisma.$transaction(
+      async (tx) => {
+        const current = await findPosition(
+          tx,
+          companyId,
+          id,
+          positionWithActiveDependenciesSelect,
+        );
+
+        validateManagementFields(current, data);
+
+        if (hasOwn(data, "departmentId")) {
+          await validateDepartment(tx, companyId, data.departmentId);
+        }
+
+        if (data.status === "INACTIVE" && current.status !== "INACTIVE") {
+          const dependencyCount = Object.values(current._count).reduce(
+            (total, count) => total + count,
+            0,
+          );
+          if (dependencyCount > 0) {
+            throw createError(
+              "غیرفعال‌سازی پست دارای انتساب فعال کارمند یا وابستگی سازمانی فعال ممکن نیست",
+              409,
+              "POSITION_HAS_ACTIVE_DEPENDENCIES",
+            );
+          }
+        }
+
+        return tx.position.update({
+          where: {
+            id,
+            companyId,
+          },
+          data,
+          select: positionSelect,
+        });
+      },
+      {
+        isolationLevel: "Serializable",
+      },
+    );
+  } catch (error) {
+    handlePositionError(error);
+  }
+};
+
+export const deletePosition = async (fastify, companyId, id) => {
+  try {
+    return await fastify.prisma.$transaction(
+      async (tx) => {
+        const position = await findPosition(
+          tx,
+          companyId,
+          id,
+          positionWithDependenciesSelect,
+        );
+
+        assertNoDependencies(position);
+
+        return tx.position.delete({
+          where: {
+            id,
+            companyId,
+          },
+          select: {
+            id: true,
+            companyId: true,
+            title: true,
+            positionCode: true,
+          },
+        });
+      },
+      {
+        isolationLevel: "Serializable",
+      },
+    );
+  } catch (error) {
+    handlePositionError(error);
+  }
+};

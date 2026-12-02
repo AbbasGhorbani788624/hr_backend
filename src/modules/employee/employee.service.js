@@ -1,0 +1,671 @@
+import { createError } from "../../errors/error.js";
+import { hashPassword } from "../../utils/auth.js";
+import { parseDate } from "../../utils/dates.js";
+import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
+import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
+import {
+  normalizeEmail,
+  normalizeNullableText,
+  normalizeText,
+} from "../../utils/text.js";
+
+const employeeAccountSelect = {
+  id: true,
+  employeeCode: true,
+  employmentStatus: true,
+  createdAt: true,
+  person: {
+    select: {
+      firstName: true,
+      lastName: true,
+      phone: true,
+      user: {
+        select: {
+          id: true,
+          username: true,
+          email: true,
+          isActive: true,
+          lastLoginAt: true,
+        },
+      },
+    },
+  },
+};
+
+const employeeSearchWhere = (companyId, search) => {
+  const normalizedSearch = typeof search === "string" ? search.trim() : "";
+  const where = { companyId };
+
+  if (normalizedSearch) {
+    where.OR = [
+      { employeeCode: { contains: normalizedSearch, mode: "insensitive" } },
+      {
+        person: {
+          is: {
+            OR: [
+              { firstName: { contains: normalizedSearch, mode: "insensitive" } },
+              { lastName: { contains: normalizedSearch, mode: "insensitive" } },
+              { phone: { contains: normalizedSearch, mode: "insensitive" } },
+              {
+                user: {
+                  is: {
+                    OR: [
+                      {
+                        username: {
+                          contains: normalizedSearch,
+                          mode: "insensitive",
+                        },
+                      },
+                      {
+                        email: {
+                          contains: normalizedSearch,
+                          mode: "insensitive",
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    ];
+  }
+
+  return where;
+};
+
+const findCompanyEmployeeAccount = async (
+  tx,
+  companyId,
+  employeeId,
+) => {
+  const employee = await tx.employee.findFirst({
+    where: { id: employeeId, companyId },
+    select: {
+      id: true,
+      person: {
+        select: {
+          user: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!employee?.person.user) {
+    throw createError(
+      "کاربر در شرکت شما پیدا نشد",
+      404,
+      "COMPANY_EMPLOYEE_NOT_FOUND",
+    );
+  }
+
+  return { employee, user: employee.person.user };
+};
+
+const mapCredentialUpdateError = (error) => {
+  if (error?.code === "P2002") {
+    throw createError(
+      "این نام کاربری قبلاً استفاده شده است",
+      409,
+      "USERNAME_ALREADY_EXISTS",
+    );
+  }
+
+  if (error?.code === "P2025") {
+    throw createError(
+      "کاربر در شرکت شما پیدا نشد",
+      404,
+      "COMPANY_EMPLOYEE_NOT_FOUND",
+    );
+  }
+
+  throw error;
+};
+
+export const getCompanyEmployees = async (
+  fastify,
+  userId,
+  companyId,
+  query,
+) => {
+  await assertCompanyAdmin(fastify.prisma, userId, companyId);
+  const { page, limit, skip } = getPagination(query);
+  const where = employeeSearchWhere(companyId, query.search);
+
+  const [employees, total] = await Promise.all([
+    fastify.prisma.employee.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      skip,
+      take: limit,
+      select: employeeAccountSelect,
+    }),
+    fastify.prisma.employee.count({ where }),
+  ]);
+
+  return {
+    data: employees.map((employee) => ({
+      id: employee.id,
+      employeeCode: employee.employeeCode,
+      employmentStatus: employee.employmentStatus,
+      createdAt: employee.createdAt,
+      person: {
+        firstName: employee.person.firstName,
+        lastName: employee.person.lastName,
+        phone: employee.person.phone,
+      },
+      user: employee.person.user,
+    })),
+    pagination: getPaginationMeta(total, page, limit),
+  };
+};
+
+export const updateCompanyEmployeeUsername = async (
+  fastify,
+  actorId,
+  companyId,
+  employeeId,
+  usernameInput,
+  ipAddress,
+) => {
+  const username = normalizeText(usernameInput);
+  if (!/^[A-Za-z0-9._-]{3,100}$/.test(username)) {
+    throw createError(
+      "نام کاربری باید ۳ تا ۱۰۰ نویسه و شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد",
+      400,
+      "INVALID_USERNAME",
+    );
+  }
+
+  try {
+    return await fastify.prisma.$transaction(async (tx) => {
+      await assertCompanyAdmin(tx, actorId, companyId);
+      const { employee, user } = await findCompanyEmployeeAccount(
+        tx,
+        companyId,
+        employeeId,
+      );
+      const updated = await tx.user.update({
+        where: { id: user.id },
+        data: { username },
+        select: { id: true, username: true, email: true },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          companyId,
+          userId: actorId,
+          action: "EMPLOYEE_USERNAME_UPDATED",
+          entityType: "USER",
+          entityId: user.id,
+          oldValues: { username: user.username },
+          newValues: { username: updated.username, employeeId: employee.id },
+          ipAddress,
+        },
+      });
+
+      return updated;
+    });
+  } catch (error) {
+    mapCredentialUpdateError(error);
+  }
+};
+
+export const updateCompanyEmployeePassword = async (
+  fastify,
+  actorId,
+  companyId,
+  employeeId,
+  password,
+  ipAddress,
+) => {
+  if (Buffer.byteLength(password, "utf8") > 72) {
+    throw createError(
+      "گذرواژه نباید بیشتر از ۷۲ بایت باشد",
+      400,
+      "PASSWORD_TOO_LONG",
+    );
+  }
+
+  await assertCompanyAdmin(fastify.prisma, actorId, companyId);
+  const { user } = await findCompanyEmployeeAccount(
+    fastify.prisma,
+    companyId,
+    employeeId,
+  );
+  const passwordHash = await hashPassword(password);
+
+  try {
+    await fastify.prisma.$transaction(async (tx) => {
+      await assertCompanyAdmin(tx, actorId, companyId);
+      const { employee: verifiedEmployee, user: verifiedUser } =
+        await findCompanyEmployeeAccount(tx, companyId, employeeId);
+
+      if (verifiedUser.id !== user.id) {
+        throw createError(
+          "حساب کاربر در این شرکت تغییر کرده است",
+          409,
+          "COMPANY_EMPLOYEE_CHANGED",
+        );
+      }
+
+      await tx.user.update({
+        where: { id: verifiedUser.id },
+        data: { passwordHash },
+      });
+      await tx.userSession.updateMany({
+        where: { userId: verifiedUser.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await tx.auditLog.create({
+        data: {
+          companyId,
+          userId: actorId,
+          action: "EMPLOYEE_PASSWORD_UPDATED",
+          entityType: "USER",
+          entityId: verifiedUser.id,
+          newValues: { employeeId: verifiedEmployee.id },
+          ipAddress,
+        },
+      });
+    });
+  } catch (error) {
+    mapCredentialUpdateError(error);
+  }
+
+  return { id: user.id, username: user.username, email: user.email };
+};
+
+const validateNationalCode = (nationalCode) => {
+  if (!nationalCode) return;
+
+  if (!/^[0-9]{10}$/.test(nationalCode)) {
+    throw createError(
+      "کد ملی باید دقیقاً ۱۰ رقم باشد",
+      400,
+      "INVALID_NATIONAL_CODE",
+    );
+  }
+
+  if (/^(\d)\1{9}$/.test(nationalCode)) {
+    throw createError(
+      "کد ملی وارد شده معتبر نیست",
+      400,
+      "INVALID_NATIONAL_CODE",
+    );
+  }
+
+  const digits = [...nationalCode].map(Number);
+
+  const sum = digits
+    .slice(0, 9)
+    .reduce((total, digit, index) => total + digit * (10 - index), 0);
+
+  const remainder = sum % 11;
+  const controlDigit = remainder < 2 ? remainder : 11 - remainder;
+
+  if (digits[9] !== controlDigit) {
+    throw createError(
+      "کد ملی وارد شده معتبر نیست",
+      400,
+      "INVALID_NATIONAL_CODE",
+    );
+  }
+};
+
+const validateIranianPhone = (phone) => {
+  if (!phone) return;
+
+  if (!/^09[0-9]{9}$/.test(phone)) {
+    throw createError(
+      "شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود",
+      400,
+      "INVALID_PHONE",
+    );
+  }
+};
+
+const validateEmploymentDates = ({
+  birthDate,
+  hireDate,
+  terminationDate,
+  contractStartDate,
+  contractEndDate,
+  employmentStatus,
+}) => {
+  if (birthDate && hireDate && hireDate < birthDate) {
+    throw createError(
+      "تاریخ استخدام نمی‌تواند قبل از تاریخ تولد باشد",
+      400,
+      "INVALID_EMPLOYMENT_DATE",
+    );
+  }
+
+  if (hireDate && terminationDate && terminationDate < hireDate) {
+    throw createError(
+      "تاریخ خاتمه همکاری نمی‌تواند قبل از تاریخ استخدام باشد",
+      400,
+      "INVALID_TERMINATION_DATE",
+    );
+  }
+
+  if (
+    contractStartDate &&
+    contractEndDate &&
+    contractEndDate < contractStartDate
+  ) {
+    throw createError(
+      "تاریخ پایان قرارداد نمی‌تواند قبل از تاریخ شروع باشد",
+      400,
+      "INVALID_CONTRACT_DATE",
+    );
+  }
+
+  if (employmentStatus === "TERMINATED" && !terminationDate) {
+    throw createError(
+      "برای وضعیت خاتمه همکاری، تاریخ خاتمه الزامی است",
+      400,
+      "TERMINATION_DATE_REQUIRED",
+    );
+  }
+};
+
+const mapCreateError = (error) => {
+  if (error.code === "P2002") {
+    const target = error.meta?.target;
+
+    const fields = Array.isArray(target)
+      ? target
+      : typeof target === "string"
+        ? [target]
+        : [];
+
+    const hasField = (...names) =>
+      fields.some((field) =>
+        names.some((name) => String(field).includes(name)),
+      );
+
+    if (hasField("username")) {
+      throw createError(
+        "نام کاربری قبلاً ثبت شده است",
+        409,
+        "USERNAME_ALREADY_EXISTS",
+      );
+    }
+
+    if (hasField("email", "work_email")) {
+      throw createError("ایمیل قبلاً ثبت شده است", 409, "EMAIL_ALREADY_EXISTS");
+    }
+
+    if (hasField("national_code")) {
+      throw createError(
+        "کد ملی قبلاً ثبت شده است",
+        409,
+        "NATIONAL_CODE_ALREADY_EXISTS",
+      );
+    }
+
+    if (hasField("employee_code")) {
+      throw createError(
+        "کد پرسنلی در این شرکت قبلاً ثبت شده است",
+        409,
+        "EMPLOYEE_CODE_ALREADY_EXISTS",
+      );
+    }
+
+    if (hasField("phone")) {
+      throw createError(
+        "شماره تلفن قبلاً ثبت شده است",
+        409,
+        "PHONE_ALREADY_EXISTS",
+      );
+    }
+
+    throw createError("اطلاعات تکراری است", 409, "DUPLICATE_RECORD");
+  }
+
+  if (error.code === "P2003") {
+    throw createError(
+      "اطلاعات ارجاعی انتخاب‌شده معتبر نیست",
+      400,
+      "INVALID_REFERENCE",
+    );
+  }
+
+  if (error.code === "P2025") {
+    throw createError("رکورد موردنظر پیدا نشد", 404, "RECORD_NOT_FOUND");
+  }
+
+  throw error;
+};
+
+export const createEmployee = async (
+  fastify,
+  {
+    companyId,
+    person: personInput,
+    user: userInput,
+    employee: employeeInput = {},
+    createdById,
+    ipAddress,
+  },
+) => {
+  // 1. Normalize input
+
+  const firstName = normalizeText(personInput.firstName);
+  const lastName = normalizeText(personInput.lastName);
+
+  const username = normalizeText(userInput.username);
+  const email = normalizeEmail(userInput.email);
+
+  const nationalCode = normalizeNullableText(personInput.nationalCode);
+
+  const phone = normalizeNullableText(personInput.phone);
+
+  const employeeCode = normalizeNullableText(employeeInput.employeeCode);
+
+  const workEmail = normalizeEmail(
+    normalizeNullableText(employeeInput.workEmail),
+  );
+
+  const workPhone = normalizeNullableText(employeeInput.workPhone);
+
+  const fatherName = normalizeNullableText(personInput.fatherName);
+
+  const description = normalizeNullableText(employeeInput.description);
+
+  // 2. Validate required fields
+
+  if (
+    !firstName ||
+    !lastName ||
+    !username ||
+    !email ||
+    !companyId ||
+    !createdById ||
+    !userInput.password
+  ) {
+    throw createError(
+      "اطلاعات ضروری کارمند نمی‌توانند خالی باشند",
+      400,
+      "REQUIRED_FIELD_EMPTY",
+    );
+  }
+
+  // 3. Validate password byte length
+
+  if (Buffer.byteLength(userInput.password, "utf8") > 72) {
+    throw createError(
+      "رمز عبور نباید بیشتر از ۷۲ بایت باشد",
+      400,
+      "PASSWORD_TOO_LONG",
+    );
+  }
+
+  // 4. Validate national code and phone
+
+  validateNationalCode(nationalCode);
+  validateIranianPhone(phone);
+
+  // 5. Validate dates
+
+  validateEmploymentDates({
+    birthDate: personInput.birthDate,
+    hireDate: employeeInput.hireDate,
+    terminationDate: employeeInput.terminationDate,
+    contractStartDate: employeeInput.contractStartDate,
+    contractEndDate: employeeInput.contractEndDate,
+    employmentStatus: employeeInput.employmentStatus,
+  });
+
+  // 6. Check company admin permission before hashing
+
+  await assertCompanyAdmin(fastify.prisma, createdById, companyId);
+
+  // 7. Hash password outside transaction
+
+  const passwordHash = await hashPassword(userInput.password);
+
+  try {
+    return await fastify.prisma.$transaction(async (tx) => {
+      // 8. Check permission again inside transaction
+
+      await assertCompanyAdmin(tx, createdById, companyId);
+
+      // 9. Find system EMPLOYEE role
+
+      const employeeRole = await tx.role.findFirst({
+        where: {
+          companyId: null,
+          code: "EMPLOYEE",
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      if (!employeeRole) {
+        throw createError(
+          "نقش کارمند در سیستم تعریف نشده است",
+          500,
+          "SYSTEM_ROLE_NOT_FOUND",
+        );
+      }
+
+      // 10. Create person
+
+      const person = await tx.person.create({
+        data: {
+          firstName,
+          lastName,
+          fatherName,
+          nationalCode,
+          birthDate: parseDate(personInput.birthDate),
+          phone,
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+        },
+      });
+
+      // 11. Create user
+
+      const user = await tx.user.create({
+        data: {
+          personId: person.id,
+          username,
+          email,
+          passwordHash,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          username: true,
+          email: true,
+        },
+      });
+
+      // 12. Create employee
+
+      const employee = await tx.employee.create({
+        data: {
+          companyId,
+          personId: person.id,
+          employeeCode,
+          employmentType: employeeInput.employmentType,
+          employmentStatus: employeeInput.employmentStatus,
+          hireDate: parseDate(employeeInput.hireDate),
+          terminationDate: parseDate(employeeInput.terminationDate),
+          contractStartDate: parseDate(employeeInput.contractStartDate),
+          contractEndDate: parseDate(employeeInput.contractEndDate),
+          workEmail,
+          workPhone,
+          description,
+        },
+        select: {
+          id: true,
+          companyId: true,
+          employeeCode: true,
+          employmentType: true,
+          employmentStatus: true,
+          hireDate: true,
+          terminationDate: true,
+          contractStartDate: true,
+          contractEndDate: true,
+          workEmail: true,
+          workPhone: true,
+        },
+      });
+
+      // 13. Assign EMPLOYEE role to user in company
+
+      await tx.userCompanyRole.create({
+        data: {
+          userId: user.id,
+          companyId,
+          roleId: employeeRole.id,
+        },
+      });
+
+      // 14. Create audit log
+
+      await tx.auditLog.create({
+        data: {
+          companyId,
+          userId: createdById,
+          action: "EMPLOYEE_CREATED",
+          entityType: "EMPLOYEE",
+          entityId: employee.id,
+          newValues: {
+            employeeId: employee.id,
+            userId: user.id,
+            username: user.username,
+            email: user.email,
+          },
+          ipAddress,
+        },
+      });
+
+      // 15. Return created records
+
+      return {
+        employee,
+        user,
+        person,
+      };
+    });
+  } catch (error) {
+    mapCreateError(error);
+  }
+};

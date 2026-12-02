@@ -1,0 +1,242 @@
+import resolveCompanyAdminContext from "../competency-categories/companyContext.js";
+import * as jobController from "./job.controller.js";
+
+const statuses = ["ACTIVE", "INACTIVE"];
+
+const nullableUuid = {
+  anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
+};
+
+const nullableText = (maxLength) => ({
+  anyOf: [{ type: "string", maxLength }, { type: "null" }],
+});
+
+const jobProperties = {
+  jobFamilyId: nullableUuid,
+
+  jobLevelId: nullableUuid,
+
+  parentJobId: nullableUuid,
+
+  title: {
+    type: "string",
+    minLength: 1,
+    maxLength: 150,
+  },
+
+  code: {
+    anyOf: [
+      {
+        type: "string",
+        minLength: 1,
+        maxLength: 50,
+      },
+      { type: "null" },
+    ],
+  },
+
+  description: nullableText(2000),
+
+  purpose: nullableText(2000),
+
+  employmentCategory: nullableText(100),
+
+  minimumExperience: {
+    anyOf: [
+      {
+        type: "integer",
+        minimum: -99999999.99,
+        maximum: 100,
+      },
+      { type: "null" },
+    ],
+  },
+
+  status: {
+    type: "string",
+    enum: statuses,
+  },
+};
+
+const createJobSchema = {
+  body: {
+    type: "object",
+    required: ["title"],
+    additionalProperties: false,
+    properties: jobProperties,
+  },
+};
+
+const jobIdSchema = {
+  params: {
+    type: "object",
+    required: ["id"],
+    additionalProperties: false,
+    properties: {
+      id: {
+        type: "string",
+        format: "uuid",
+      },
+    },
+  },
+};
+
+const updateJobSchema = {
+  params: jobIdSchema.params,
+
+  body: {
+    type: "object",
+    minProperties: 1,
+    additionalProperties: false,
+    properties: jobProperties,
+  },
+};
+
+const listJobsSchema = {
+  querystring: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      status: {
+        type: "string",
+        enum: statuses,
+      },
+
+      search: {
+        type: "string",
+        minLength: 1,
+        maxLength: 100,
+      },
+
+      page: {
+        type: "integer",
+        minimum: 1,
+      },
+
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 100,
+      },
+    },
+  },
+};
+
+const jobCompetenciesParamsSchema = {
+  type: "object",
+  required: ["jobId"],
+  additionalProperties: false,
+  properties: {
+    jobId: {
+      type: "string",
+      format: "uuid",
+    },
+  },
+};
+
+const jobCompetenciesSchema = {
+  params: jobCompetenciesParamsSchema,
+  body: {
+    type: "object",
+    additionalProperties: false,
+    required: ["competencies"],
+    properties: {
+      competencies: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["competencyId", "requiredLevelId"],
+          properties: {
+            competencyId: {
+              type: "string",
+              format: "uuid",
+            },
+            requiredLevelId: {
+              type: "string",
+              format: "uuid",
+            },
+            importance: {
+              type: "string",
+              enum: ["ESSENTIAL", "IMPORTANT", "PREFERRED"],
+            },
+            weight: {
+              anyOf: [
+                {
+                  type: "number",
+                  minimum: 0,
+                  maximum: 99999999.99,
+                  multipleOf: 0.01,
+                },
+                { type: "null" },
+              ],
+            },
+            description: {
+              anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }],
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+export default async function jobRoutes(fastify) {
+  const preHandler = [fastify.authenticate, resolveCompanyAdminContext];
+
+  fastify.get(
+    "/:jobId/competencies",
+    {
+      schema: {
+        params: jobCompetenciesParamsSchema,
+      },
+      preHandler,
+    },
+    jobController.listCompetencies,
+  );
+
+  fastify.put(
+    "/:jobId/competencies",
+    {
+      schema: jobCompetenciesSchema,
+      preHandler,
+    },
+    jobController.updateCompetencies,
+  );
+
+  fastify.get(
+    "/",
+    {
+      schema: listJobsSchema,
+      preHandler,
+    },
+    jobController.list,
+  );
+
+  fastify.post(
+    "/",
+    {
+      schema: createJobSchema,
+      preHandler,
+    },
+    jobController.create,
+  );
+
+  fastify.patch(
+    "/:id",
+    {
+      schema: updateJobSchema,
+      preHandler,
+    },
+    jobController.update,
+  );
+
+  fastify.delete(
+    "/:id",
+    {
+      schema: jobIdSchema,
+      preHandler,
+    },
+    jobController.remove,
+  );
+}

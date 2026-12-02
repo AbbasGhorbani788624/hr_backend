@@ -1,0 +1,1984 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Composite unique keys on (id, companyId) — and similar pairs — exist so
+// PostgreSQL can enforce composite foreign keys. They do not replace the
+// primary key. Rules Prisma cannot express are applied by
+// prisma/migrations/20261123150000_init. The readable source is
+// database_constraints.sql. Backend transaction rules are in
+// BACKEND_INTEGRITY_REQUIREMENTS.md.
+//
+// Job and Position stay independent. An employee's job assignment is never
+// derived from, or required to equal, their position assignment.
+
+// ============================================================
+// Enums
+// ============================================================
+
+enum CompanyRegion {
+  IRAN
+  INTERNATIONAL
+}
+
+enum ActiveStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum JobProficiencyLevel {
+  BEGINNER
+  BASIC
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum EmploymentType {
+  PERMANENT
+  CONTRACT
+  PART_TIME
+  INTERN
+  OTHER
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  TERMINATED
+}
+
+enum EducationDegree {
+  BELOW_DIPLOMA
+  DIPLOMA
+  ASSOCIATE
+  BACHELOR
+  MASTER
+  PROFESSIONAL_DOCTORATE
+  DOCTORATE
+  POST_DOCTORATE
+}
+
+enum ExperienceType {
+  EMPLOYMENT
+  FREELANCE
+}
+
+enum CertificateType {
+  NONE
+  INTERNAL
+  INTERNATIONAL
+}
+
+enum PositionType {
+  MANAGERIAL
+  SUPERVISORY
+  EXPERT
+  OPERATIONAL
+  ADMINISTRATIVE
+  SUPPORT
+  TRAINEE
+}
+
+enum ManagementLevel {
+  TOP
+  MIDDLE
+  FIRST_LINE
+}
+
+enum AssignmentType {
+  PRIMARY
+  TEMPORARY
+  PROJECT
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  SUSPENDED
+  ENDED
+  CANCELLED
+}
+
+enum PositionRelationType {
+  MANAGERIAL
+  REPORTING
+  SUPERVISORY
+}
+
+enum ImportanceLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AuthorityType {
+  FINANCIAL
+  MANAGERIAL
+  TECHNICAL
+  ADMINISTRATIVE
+}
+
+enum PositionConditionType {
+  EDUCATION
+  EXPERIENCE
+  SKILL
+  CERTIFICATE
+}
+
+enum CompetencyType {
+  GENERAL
+  SPECIALIZED
+  MANAGERIAL
+  BEHAVIORAL
+}
+
+enum CompetencyMeasurementMethod {
+  EXAM
+  OBSERVATION
+  INTERVIEW
+  ASSESSMENT
+}
+
+enum RequirementImportance {
+  ESSENTIAL
+  IMPORTANT
+  PREFERRED
+}
+
+enum CompetencySource {
+  SELF_DECLARED
+  ASSESSMENT
+  EXAM
+  AI
+}
+
+enum ApprovalStatus {
+  APPROVED
+  PENDING
+}
+
+enum EvaluationCategory {
+  PERFORMANCE
+  COMPETENCY
+}
+
+enum PeriodType {
+  WEEKLY
+  MONTHLY
+  CUSTOM_MONTHS
+  QUARTERLY
+  SEMI_ANNUAL
+  ANNUAL
+  CUSTOM
+}
+
+enum CycleStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum PeerSelectionMode {
+  AUTO
+  HR_APPROVED
+}
+
+enum EvaluationDirection {
+  SELF
+  TOP_DOWN
+  BOTTOM_UP
+  PEER
+}
+
+enum EvaluationAssignmentStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+  REVIEWED
+  CANCELLED
+}
+
+enum EvaluationFileStatus {
+  CREATED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum GoalType {
+  INDIVIDUAL
+  TEAM
+  ORGANIZATIONAL
+}
+
+enum GoalStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+}
+
+enum MeasurementFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum PlanStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum JobAnalysisMethod {
+  INTERVIEW
+  QUESTIONNAIRE
+  OBSERVATION
+  AI
+}
+
+enum JobAnalysisStatus {
+  DRAFT
+  UNDER_REVIEW
+  APPROVED
+}
+
+enum TaskFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  OCCASIONAL
+}
+
+enum KnowledgeSkillCategory {
+  KNOWLEDGE
+  SKILL
+  ABILITY
+}
+
+enum WorkConditionType {
+  ENVIRONMENT
+  PHYSICAL
+  PSYCHOLOGICAL
+  TIME
+}
+
+enum InteractionType {
+  INTERNAL
+  EXTERNAL
+}
+
+enum PermissionScope {
+  GLOBAL
+  COMPANY
+  DEPARTMENT
+  OWN
+  ASSIGNED
+}
+
+enum PositionScopeType {
+  OWN_POSITION
+  SUBORDINATES
+  DEPARTMENT
+}
+
+enum WorkflowModule {
+  PERFORMANCE
+  COMPETENCY
+  JOB_ANALYSIS
+}
+
+enum WorkflowActorType {
+  EMPLOYEE
+  MANAGER
+  HR
+  APPROVER
+}
+
+enum WorkflowInstanceStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  CANCELLED
+}
+
+enum WorkflowTaskType {
+  SELF_EVALUATION
+  REVIEW
+  APPROVAL
+}
+
+enum WorkflowTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ProfileAiStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// Which of the three profile parts a section belongs to.
+enum ProfileSubject {
+  PERSON
+  JOB
+  POSITION
+}
+
+// Which of the two sub-parts of a profile part a section is.
+enum ProfileSectionKind {
+  PERFORMANCE
+  COMPETENCY
+}
+
+// ============================================================
+// 1) Company & organization
+// ============================================================
+
+model Company {
+  id                     String        @id @default(uuid()) @db.Uuid
+  name                   String
+  isActive               Boolean       @default(true) @map("is_active")
+  region                 CompanyRegion @default(IRAN)
+  industry               String
+  subIndustry            String?       @map("sub_industry")
+  industryStrategicGoals String?       @db.Text
+  industryMission        String?       @db.Text
+  industryKpi            String?       @db.Text
+  country                String?
+  province               String?
+  strategicGoals         String?       @map("strategic_goals") @db.Text
+  mission                String?       @db.Text
+  vision                 String?       @db.Text
+  kpi                    String?       @db.Text
+  description            String?       @db.Text
+  createdAt              DateTime      @default(now()) @map("created_at")
+  updatedAt              DateTime      @updatedAt @map("updated_at")
+
+  departments            Department[]
+  employees              Employee[]
+  jobFamilies            JobFamily[]
+  jobLevels              JobLevel[]
+  jobs                   Job[]
+  positions              Position[]
+  positionRelations      PositionRelation[]
+  competencyCategories   CompetencyCategory[]
+  competencies           Competency[]
+  companyCompetencies    CompanyCompetency[]
+  evaluationCycles       EvaluationCycle[]
+  performanceGoals       PerformanceGoal[]
+  performanceEvaluations PerformanceEvaluation[]
+  competencyAssessments  CompetencyAssessment[]
+  jobAnalyses            JobAnalysis[]
+  roles                  Role[]
+  userCompanyRoles       UserCompanyRole[]
+  userPositionScopes     UserPositionScope[]
+  workflowDefinitions    WorkflowDefinition[]
+  files                  File[]
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+
+  @@map("companies")
+}
+
+model Department {
+  id                String       @id @default(uuid()) @db.Uuid
+  companyId         String       @map("company_id") @db.Uuid
+  parentId          String?      @map("parent_id") @db.Uuid
+  name              String
+  code              String?
+  description       String?      @db.Text
+  managerPositionId String?      @map("manager_position_id") @db.Uuid
+  status            ActiveStatus @default(ACTIVE)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  company                Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parent                 Department?            @relation("DepartmentHierarchy", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  children               Department[]           @relation("DepartmentHierarchy")
+  managerPosition        Position?              @relation("DepartmentManagerPosition", fields: [managerPositionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  positions              Position[]             @relation("PositionDepartment")
+  departmentCompetencies DepartmentCompetency[]
+  userPositionScopes     UserPositionScope[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@index([parentId, companyId])
+  @@index([managerPositionId, companyId])
+  @@map("departments")
+}
+
+// ============================================================
+// 2) Persons & employees
+// ============================================================
+
+// A Person is one human and belongs to at most one company, through a single
+// Employee row. A Person without an Employee exists only for global accounts
+// such as SUPER_ADMIN.
+model Person {
+  id           String    @id @default(uuid()) @db.Uuid
+  firstName    String    @map("first_name")
+  lastName     String    @map("last_name")
+  fatherName   String?   @map("father_name")
+  nationalCode String?   @unique @map("national_code")
+  birthDate    DateTime? @map("birth_date") @db.Date
+  phone        String?
+  description  String?   @db.Text
+  resume       String?   @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  employee Employee?
+  user     User?
+
+  @@map("persons")
+}
+
+model Employee {
+  id                String           @id @default(uuid()) @db.Uuid
+  companyId         String           @map("company_id") @db.Uuid
+  personId          String           @unique @map("person_id") @db.Uuid
+  employeeCode      String?          @map("employee_code")
+  employmentType    EmploymentType?  @map("employment_type")
+  employmentStatus  EmploymentStatus @default(ACTIVE) @map("employment_status")
+  hireDate          DateTime?        @map("hire_date") @db.Date
+  terminationDate   DateTime?        @map("termination_date") @db.Date
+  contractStartDate DateTime?        @map("contract_start_date") @db.Date
+  contractEndDate   DateTime?        @map("contract_end_date") @db.Date
+  workEmail         String?          @map("work_email")
+  workPhone         String?          @map("work_phone")
+  description       String?          @db.Text
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  company                     Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  person                      Person                       @relation(fields: [personId], references: [id], onDelete: Restrict)
+  educations                  EmployeeEducation[]
+  experiences                 EmployeeExperience[]
+  trainings                   EmployeeTraining[]
+  jobAssignments              EmployeeJobAssignment[]
+  positionAssignments         EmployeePositionAssignment[]
+  competencies                EmployeeCompetency[]         @relation("EmployeeCompetencyEmployee")
+  assessedCompetencies        EmployeeCompetency[]         @relation("EmployeeCompetencyAssessor")
+  performanceGoals            PerformanceGoal[]
+  performanceEvaluations      PerformanceEvaluation[]
+  performanceDevelopmentPlans PerformanceDevelopmentPlan[] @relation("DevPlanEmployee")
+  responsibleDevelopmentPlans PerformanceDevelopmentPlan[] @relation("DevPlanResponsible")
+  competencyAssessments       CompetencyAssessment[]
+  competencyDevelopmentPlans  CompetencyDevelopmentPlan[]
+  evaluatorAssignments        EvaluationAssignment[]       @relation("AssignmentEvaluator")
+  evaluateeAssignments        EvaluationAssignment[]       @relation("AssignmentEvaluatee")
+  workflowTasks               WorkflowTask[]
+  workflowTaskHistoryChanges  WorkflowTaskHistory[]        @relation("WorkflowTaskHistoryEmployee")
+  personCompetencies          PersonCompetency[]
+  profile                     EmployeeProfile?
+
+  // A person works for exactly one company: personId is globally unique,
+  // so one Person has at most one Employee row. company_id is immutable
+  // (enforced by database_constraints.sql).
+  @@unique([id, companyId])
+  @@unique([companyId, employeeCode])
+  @@index([personId])
+  @@index([companyId, employmentStatus])
+  @@map("employees")
+}
+
+model EmployeeEducation {
+  id           String          @id @default(uuid()) @db.Uuid
+  employeeId   String          @map("employee_id") @db.Uuid
+  degree       EducationDegree
+  fieldOfStudy String?         @map("field_of_study")
+  institution  String?
+  country      String?
+  startDate    DateTime?       @map("start_date") @db.Date
+  endDate      DateTime?       @map("end_date") @db.Date
+  grade        String?
+  description  String?         @db.Text
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, startDate])
+  @@map("employee_educations")
+}
+
+model EmployeeExperience {
+  id               String         @id @default(uuid()) @db.Uuid
+  employeeId       String         @map("employee_id") @db.Uuid
+  experienceType   ExperienceType @map("experience_type")
+  // Required when experienceType = EMPLOYMENT. Enforced by a CHECK in database_constraints.sql.
+  companyName      String?        @map("company_name")
+  jobTitle         String         @map("job_title")
+  startDate        DateTime?      @map("start_date") @db.Date
+  endDate          DateTime?      @map("end_date") @db.Date
+  responsibilities String?        @db.Text
+  achievements     String?        @db.Text
+  isCurrent        Boolean        @default(false) @map("is_current")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, startDate])
+  @@map("employee_experiences")
+}
+
+model EmployeeTraining {
+  id              String          @id @default(uuid()) @db.Uuid
+  employeeId      String          @map("employee_id") @db.Uuid
+  title           String
+  level           String?
+  duration        Int?
+  certificateType CertificateType @default(NONE) @map("certificate_type")
+  date            DateTime?       @db.Date
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, date])
+  @@map("employee_trainings")
+}
+
+// ============================================================
+// 3) Jobs & positions
+// ============================================================
+
+model JobFamily {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String       @map("company_id") @db.Uuid
+  parentId    String?      @map("parent_id") @db.Uuid
+  name        String
+  code        String?
+  description String?      @db.Text
+  status      ActiveStatus @default(ACTIVE)
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parent   JobFamily?  @relation("JobFamilyHierarchy", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  children JobFamily[] @relation("JobFamilyHierarchy")
+  jobs     Job[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, code])
+  @@index([parentId, companyId])
+  @@index([companyId, status])
+  @@map("job_families")
+}
+
+model JobLevel {
+  id          String  @id @default(uuid()) @db.Uuid
+  companyId   String  @map("company_id") @db.Uuid
+  name        String
+  code        String?
+  rank        Int
+  description String? @db.Text
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  jobs    Job[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, code])
+  @@index([companyId, rank])
+  @@map("job_levels")
+}
+
+model Job {
+  id                 String       @id @default(uuid()) @db.Uuid
+  companyId          String       @map("company_id") @db.Uuid
+  jobFamilyId        String?      @map("job_family_id") @db.Uuid
+  jobLevelId         String?      @map("job_level_id") @db.Uuid
+  parentJobId        String?      @map("parent_job_id") @db.Uuid
+  title              String
+  code               String?
+  description        String?      @db.Text
+  purpose            String?      @db.Text
+  employmentCategory String?      @map("employment_category")
+  minimumExperience  Int?         @map("minimum_experience")
+  status             ActiveStatus @default(ACTIVE)
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  company              Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  jobFamily            JobFamily?               @relation(fields: [jobFamilyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  jobLevel             JobLevel?                @relation(fields: [jobLevelId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  parentJob            Job?                     @relation("JobHierarchy", fields: [parentJobId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  childJobs            Job[]                    @relation("JobHierarchy")
+  positionRequirements PositionJobRequirement[]
+  employeeAssignments  EmployeeJobAssignment[]
+  competencies         JobCompetency[]
+  analyses             JobAnalysis[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@index([jobFamilyId, companyId])
+  @@index([jobLevelId, companyId])
+  @@index([parentJobId, companyId])
+  @@map("jobs")
+}
+
+model Position {
+  id              String           @id @default(uuid()) @db.Uuid
+  companyId       String           @map("company_id") @db.Uuid
+  departmentId    String?          @map("department_id") @db.Uuid
+  positionCode    String           @map("position_code")
+  title           String
+  description     String?          @db.Text
+  positionType    PositionType?    @map("position_type")
+  managementLevel ManagementLevel? @map("management_level")
+  // Headcount: maximum concurrent assignmentType=PRIMARY, status=ACTIVE holders.
+  // Not a sum of allocation percentages. Enforced by database_constraints.sql.
+  capacity        Int              @default(1)
+  isManagerial    Boolean          @default(false) @map("is_managerial")
+  status          ActiveStatus     @default(ACTIVE)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  company             Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department          Department?                  @relation("PositionDepartment", fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  managedDepartments  Department[]                 @relation("DepartmentManagerPosition")
+  jobRequirements     PositionJobRequirement[]
+  employeeAssignments EmployeePositionAssignment[]
+  parentRelations     PositionRelation[]           @relation("PositionRelationChild")
+  childRelations      PositionRelation[]           @relation("PositionRelationParent")
+  responsibilities    PositionResponsibility[]
+  authorities         PositionAuthority[]
+  conditions          PositionCondition[]
+  competencies        PositionCompetency[]
+  userPositionScopes  UserPositionScope[]
+  positionPermissions PositionPermission[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, positionCode])
+  @@index([companyId, status])
+  @@index([departmentId, status])
+  @@map("positions")
+}
+
+// Jobs that are suitable for a position. This is not an employee assignment.
+model PositionJobRequirement {
+  id                   String   @id @default(uuid()) @db.Uuid
+  companyId            String   @map("company_id") @db.Uuid
+  positionId           String   @map("position_id") @db.Uuid
+  jobId                String   @map("job_id") @db.Uuid
+  isPrimary            Boolean  @default(false) @map("is_primary")
+  requiredExperience   Int?     @map("required_experience")
+  allocationPercentage Decimal? @map("allocation_percentage") @db.Decimal(10, 2)
+  description          String?  @db.Text
+
+  position Position @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  job      Job      @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([positionId, jobId])
+  @@index([companyId, positionId])
+  @@index([jobId])
+  @@map("position_job_requirements")
+}
+
+// Professional occupation history. Independent of EmployeePositionAssignment.
+model EmployeeJobAssignment {
+  id               String               @id @default(uuid()) @db.Uuid
+  companyId        String               @map("company_id") @db.Uuid
+  employeeId       String               @map("employee_id") @db.Uuid
+  jobId            String               @map("job_id") @db.Uuid
+  isPrimary        Boolean              @default(false) @map("is_primary")
+  proficiencyLevel JobProficiencyLevel? @map("proficiency_level")
+  startDate        DateTime             @map("start_date") @db.Date
+  endDate          DateTime?            @map("end_date") @db.Date
+  status           ActiveStatus         @default(ACTIVE)
+  description      String?              @db.Text
+
+  employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  job      Job      @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  // Profile sections (performance + competency) attached to this job stint.
+  profileSections ProfileSection[]
+
+  // Needed so ProfileSection can pin a job assignment to the same employee and company.
+  @@unique([id, employeeId, companyId])
+  @@index([employeeId, isPrimary, status, startDate])
+  @@index([jobId, status])
+  @@index([companyId, employeeId, status])
+  @@map("employee_job_assignments")
+}
+
+// Organizational position history. Independent of EmployeeJobAssignment.
+// assignmentType classifies the stint (seat-holding PRIMARY vs TEMPORARY vs PROJECT).
+// isPrimary marks the employee's main position stint. The two flags are independent.
+model EmployeePositionAssignment {
+  id                   String           @id @default(uuid()) @db.Uuid
+  companyId            String           @map("company_id") @db.Uuid
+  employeeId           String           @map("employee_id") @db.Uuid
+  positionId           String           @map("position_id") @db.Uuid
+  assignmentType       AssignmentType   @default(PRIMARY) @map("assignment_type")
+  isPrimary            Boolean          @default(false) @map("is_primary")
+  startDate            DateTime         @map("start_date") @db.Date
+  endDate              DateTime?        @map("end_date") @db.Date
+  // 0–100 time share. Null means unspecified. Not summed into Position.capacity.
+  allocationPercentage Decimal?         @map("allocation_percentage") @db.Decimal(10, 2)
+  status               AssignmentStatus @default(ACTIVE)
+  cancellationReason   String?          @map("cancellation_reason") @db.Text
+  cancelledAt          DateTime?        @map("cancelled_at")
+  cancelledById        String?          @map("cancelled_by_id") @db.Uuid
+  deletionReason       String?          @map("deletion_reason") @db.Text
+  deletedAt            DateTime?        @map("deleted_at")
+  deletedById          String?          @map("deleted_by_id") @db.Uuid
+  createdAt            DateTime         @default(now()) @map("created_at")
+
+  employee    Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  position    Position @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy User?    @relation("EmployeePositionAssignmentCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  deletedBy   User?    @relation("EmployeePositionAssignmentDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  performanceGoals       PerformanceGoal[]
+  performanceEvaluations PerformanceEvaluation[]
+  competencyAssessments  CompetencyAssessment[]
+  evaluatorAssignments   EvaluationAssignment[]  @relation("AssignmentEvaluatorPosition")
+  evaluateeAssignments   EvaluationAssignment[]  @relation("AssignmentEvaluateePosition")
+  profileSections        ProfileSection[]
+
+  @@unique([id, employeeId, companyId])
+  @@index([employeeId, isPrimary, status, startDate])
+  @@index([positionId, status, assignmentType, startDate])
+  @@index([companyId, employeeId, status])
+  @@index([companyId, employeeId, deletedAt])
+  @@map("employee_position_assignments")
+}
+
+// Managerial, reporting, and supervisory links between positions, not people.
+model PositionRelation {
+  id               String               @id @default(uuid()) @db.Uuid
+  companyId        String               @map("company_id") @db.Uuid
+  parentPositionId String               @map("parent_position_id") @db.Uuid
+  childPositionId  String               @map("child_position_id") @db.Uuid
+  relationType     PositionRelationType @default(MANAGERIAL) @map("relation_type")
+  startDate        DateTime             @map("start_date") @db.Date
+  endDate          DateTime?            @map("end_date") @db.Date
+  isPrimary        Boolean              @default(true) @map("is_primary")
+  description      String?              @db.Text
+  status           ActiveStatus         @default(ACTIVE)
+
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parentPosition Position @relation("PositionRelationParent", fields: [parentPositionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  childPosition  Position @relation("PositionRelationChild", fields: [childPositionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([companyId, status, relationType])
+  @@index([parentPositionId, status])
+  @@index([childPositionId, isPrimary, relationType, status, startDate])
+  @@map("position_relations")
+}
+
+model PositionResponsibility {
+  id                String          @id @default(uuid()) @db.Uuid
+  positionId        String          @map("position_id") @db.Uuid
+  title             String
+  description       String?         @db.Text
+  importance        ImportanceLevel @default(MEDIUM)
+  expectedResult    String?         @map("expected_result") @db.Text
+  measurementMethod String?         @map("measurement_method") @db.Text
+  weight            Decimal?        @db.Decimal(10, 2)
+  status            ActiveStatus    @default(ACTIVE)
+
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+
+  @@index([positionId, status])
+  @@map("position_responsibilities")
+}
+
+model PositionAuthority {
+  id            String        @id @default(uuid()) @db.Uuid
+  positionId    String        @map("position_id") @db.Uuid
+  title         String
+  description   String?       @db.Text
+  authorityType AuthorityType @map("authority_type")
+  limitValue    Decimal?      @map("limit_value") @db.Decimal(18, 4)
+  status        ActiveStatus  @default(ACTIVE)
+
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+
+  @@index([positionId, status])
+  @@map("position_authorities")
+}
+
+model PositionCondition {
+  id            String                @id @default(uuid()) @db.Uuid
+  positionId    String                @map("position_id") @db.Uuid
+  conditionType PositionConditionType @map("condition_type")
+  title         String
+  description   String?               @db.Text
+  minimumValue  String?               @map("minimum_value")
+  isMandatory   Boolean               @default(true) @map("is_mandatory")
+  priority      Int?
+
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+
+  @@index([positionId])
+  @@map("position_conditions")
+}
+
+// ============================================================
+// 4) Competencies
+// ============================================================
+
+model CompetencyCategory {
+  id          String  @id @default(uuid()) @db.Uuid
+  companyId   String  @map("company_id") @db.Uuid
+  parentId    String? @map("parent_id") @db.Uuid
+  name        String
+  description String? @db.Text
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parent       CompetencyCategory?  @relation("CompetencyCategoryHierarchy", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  children     CompetencyCategory[] @relation("CompetencyCategoryHierarchy")
+  competencies Competency[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, name])
+  @@index([companyId, parentId])
+  @@map("competency_categories")
+}
+
+model Competency {
+  id                String                       @id @default(uuid()) @db.Uuid
+  companyId         String                       @map("company_id") @db.Uuid
+  categoryId        String?                      @map("category_id") @db.Uuid
+  code              String?
+  name              String
+  description       String?                      @db.Text
+  competencyType    CompetencyType?              @map("competency_type")
+  measurementMethod CompetencyMeasurementMethod? @map("measurement_method")
+  status            ActiveStatus                 @default(ACTIVE)
+
+  company  Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  category CompetencyCategory? @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  levels                     CompetencyLevel[]
+  jobCompetencies            JobCompetency[]
+  positionCompetencies       PositionCompetency[]
+  companyCompetencies        CompanyCompetency[]
+  departmentCompetencies     DepartmentCompetency[]
+  personCompetencies         PersonCompetency[]
+  employeeCompetencies       EmployeeCompetency[]
+  performanceEvaluationItems PerformanceEvaluationItem[]
+  competencyAssessmentItems  CompetencyAssessmentItem[]
+  developmentPlans           CompetencyDevelopmentPlan[]
+  profileCompetencyEntries   ProfileCompetencyEntry[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@index([categoryId, companyId])
+  @@map("competencies")
+}
+
+model CompetencyLevel {
+  id                   String  @id @default(uuid()) @db.Uuid
+  competencyId         String  @map("competency_id") @db.Uuid
+  level                Int
+  title                String
+  description          String? @db.Text
+  behavioralIndicators Json?   @map("behavioral_indicators")
+
+  competency Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+
+  jobCompetencies          JobCompetency[]
+  positionCompetencies     PositionCompetency[]
+  companyCompetencies      CompanyCompetency[]
+  departmentCompetencies   DepartmentCompetency[]
+  personCompetencies       PersonCompetency[]
+  employeeCompetencies     EmployeeCompetency[]
+  historyPrevious          EmployeeCompetencyHistory[] @relation("HistoryPreviousLevel")
+  historyNew               EmployeeCompetencyHistory[] @relation("HistoryNewLevel")
+  assessmentItemsExpected  CompetencyAssessmentItem[]  @relation("AssessmentExpectedLevel")
+  assessmentItemsAssessed  CompetencyAssessmentItem[]  @relation("AssessmentAssessedLevel")
+  plansCurrent             CompetencyDevelopmentPlan[] @relation("PlanCurrentLevel")
+  plansTarget              CompetencyDevelopmentPlan[] @relation("PlanTargetLevel")
+  profileCompetencyEntries ProfileCompetencyEntry[]
+
+  @@unique([competencyId, level])
+  @@unique([id, competencyId])
+  @@map("competency_levels")
+}
+
+model JobCompetency {
+  id              String                @id @default(uuid()) @db.Uuid
+  companyId       String                @map("company_id") @db.Uuid
+  jobId           String                @map("job_id") @db.Uuid
+  competencyId    String                @map("competency_id") @db.Uuid
+  requiredLevelId String                @map("required_level_id") @db.Uuid
+  importance      RequirementImportance @default(IMPORTANT)
+  weight          Decimal?              @db.Decimal(10, 2)
+  description     String?               @db.Text
+
+  job           Job             @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  requiredLevel CompetencyLevel @relation(fields: [requiredLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([jobId, competencyId])
+  @@index([companyId, jobId])
+  @@index([competencyId, requiredLevelId])
+  @@map("job_competencies")
+}
+
+model PositionCompetency {
+  id              String                @id @default(uuid()) @db.Uuid
+  companyId       String                @map("company_id") @db.Uuid
+  positionId      String                @map("position_id") @db.Uuid
+  competencyId    String                @map("competency_id") @db.Uuid
+  requiredLevelId String                @map("required_level_id") @db.Uuid
+  importance      RequirementImportance @default(IMPORTANT)
+  weight          Decimal?              @db.Decimal(10, 2)
+  description     String?               @db.Text
+
+  position      Position        @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  requiredLevel CompetencyLevel @relation(fields: [requiredLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([positionId, competencyId])
+  @@index([companyId, positionId])
+  @@index([competencyId, requiredLevelId])
+  @@map("position_competencies")
+}
+
+// Expected competencies at company level.
+model CompanyCompetency {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  competencyId    String   @map("competency_id") @db.Uuid
+  expectedLevelId String   @map("expected_level_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  company       Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  expectedLevel CompetencyLevel @relation(fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([companyId, competencyId])
+  @@index([competencyId, expectedLevelId])
+  @@map("company_competencies")
+}
+
+// Expected competencies for members of a department.
+model DepartmentCompetency {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  departmentId    String   @map("department_id") @db.Uuid
+  competencyId    String   @map("competency_id") @db.Uuid
+  expectedLevelId String   @map("expected_level_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  department    Department      @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  expectedLevel CompetencyLevel @relation(fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([departmentId, competencyId])
+  @@index([companyId, departmentId])
+  @@index([competencyId, expectedLevelId])
+  @@map("department_competencies")
+}
+
+// Individual expected competencies for one employee (an override on top of
+// company / department / job / position expectations). The employee and the
+// competency are pinned to the same company by composite foreign keys.
+model PersonCompetency {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  employeeId      String   @map("employee_id") @db.Uuid
+  competencyId    String   @map("competency_id") @db.Uuid
+  expectedLevelId String   @map("expected_level_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  employee      Employee        @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  expectedLevel CompetencyLevel @relation(fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([employeeId, competencyId])
+  @@index([companyId, employeeId])
+  @@index([competencyId, expectedLevelId])
+  @@map("person_competencies")
+}
+
+// Current competency level of an employee.
+model EmployeeCompetency {
+  id                   String           @id @default(uuid()) @db.Uuid
+  companyId            String           @map("company_id") @db.Uuid
+  employeeId           String           @map("employee_id") @db.Uuid
+  competencyId         String           @map("competency_id") @db.Uuid
+  currentLevelId       String           @map("current_level_id") @db.Uuid
+  assessmentDate       DateTime?        @map("assessment_date") @db.Date
+  assessedByEmployeeId String?          @map("assessed_by") @db.Uuid
+  evidence             String?          @db.Text
+  source               CompetencySource
+  status               ApprovalStatus   @default(PENDING)
+
+  employee     Employee                    @relation("EmployeeCompetencyEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  assessedBy   Employee?                   @relation("EmployeeCompetencyAssessor", fields: [assessedByEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  competency   Competency                  @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  currentLevel CompetencyLevel             @relation(fields: [currentLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  history      EmployeeCompetencyHistory[]
+
+  @@unique([employeeId, competencyId])
+  @@unique([id, competencyId])
+  @@index([companyId, employeeId, status])
+  @@index([assessedByEmployeeId])
+  @@index([competencyId, currentLevelId])
+  @@map("employee_competencies")
+}
+
+model EmployeeCompetencyHistory {
+  id                   String   @id @default(uuid()) @db.Uuid
+  employeeCompetencyId String   @map("employee_competency_id") @db.Uuid
+  // Copied from the parent employee competency so level keys cannot cross competencies.
+  competencyId         String   @map("competency_id") @db.Uuid
+  previousLevelId      String?  @map("previous_level_id") @db.Uuid
+  newLevelId           String   @map("new_level_id") @db.Uuid
+  changedById          String?  @map("changed_by") @db.Uuid
+  changeReason         String?  @map("change_reason") @db.Text
+  changedAt            DateTime @default(now()) @map("changed_at")
+
+  employeeCompetency EmployeeCompetency @relation(fields: [employeeCompetencyId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  previousLevel      CompetencyLevel?   @relation("HistoryPreviousLevel", fields: [previousLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  newLevel           CompetencyLevel    @relation("HistoryNewLevel", fields: [newLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  changedBy          User?              @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([employeeCompetencyId, changedAt])
+  @@index([changedById])
+  @@index([competencyId, newLevelId])
+  @@map("employee_competency_history")
+}
+
+// ============================================================
+// 5) Unified evaluation cycles & assignments
+// ============================================================
+
+model EvaluationCycle {
+  id                     String             @id @default(uuid()) @db.Uuid
+  companyId              String             @map("company_id") @db.Uuid
+  name                   String
+  description            String?            @db.Text
+  evaluationCategory     EvaluationCategory @map("evaluation_category")
+  periodType             PeriodType         @map("period_type")
+  startDate              DateTime           @map("start_date") @db.Date
+  endDate                DateTime           @map("end_date") @db.Date
+  evaluationStart        DateTime           @map("evaluation_start")
+  evaluationEnd          DateTime           @map("evaluation_end")
+  allowTopDown           Boolean            @default(false) @map("allow_top_down")
+  allowBottomUp          Boolean            @default(false) @map("allow_bottom_up")
+  allowPeer              Boolean            @default(false) @map("allow_peer")
+  allowSelf              Boolean            @default(false) @map("allow_self")
+  peerSelectionMode      PeerSelectionMode? @map("peer_selection_mode")
+  peerMaxCount           Int?               @map("peer_max_count")
+  peerSameDepartmentOnly Boolean            @default(false) @map("peer_same_department_only")
+  peerSameLevelOnly      Boolean            @default(false) @map("peer_same_level_only")
+  isAnonymous            Boolean            @default(false) @map("is_anonymous")
+  status                 CycleStatus        @default(DRAFT)
+  createdById            String             @map("created_by") @db.Uuid
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  assignments            EvaluationAssignment[]
+  performanceGoals       PerformanceGoal[]
+  performanceEvaluations PerformanceEvaluation[]
+  competencyAssessments  CompetencyAssessment[]
+
+  @@unique([id, companyId])
+  @@index([companyId, evaluationCategory, status, startDate])
+  @@index([createdById])
+  @@map("evaluation_cycles")
+}
+
+model EvaluationAssignment {
+  id                            String                     @id @default(uuid()) @db.Uuid
+  companyId                     String                     @map("company_id") @db.Uuid
+  cycleId                       String                     @map("cycle_id") @db.Uuid
+  evaluatorEmployeeId           String                     @map("evaluator_employee_id") @db.Uuid
+  evaluateeEmployeeId           String                     @map("evaluatee_employee_id") @db.Uuid
+  evaluationDirection           EvaluationDirection        @map("evaluation_direction")
+  evaluatorPositionAssignmentId String?                    @map("evaluator_position_assignment_id") @db.Uuid
+  evaluateePositionAssignmentId String?                    @map("evaluatee_position_assignment_id") @db.Uuid
+  status                        EvaluationAssignmentStatus @default(PENDING)
+  weight                        Decimal?                   @db.Decimal(10, 2)
+  // Frozen copy of job / position / manager relation at assignment time. Not a foreign key.
+  snapshot                      Json?
+  assignedAt                    DateTime                   @default(now()) @map("assigned_at")
+  completedAt                   DateTime?                  @map("completed_at")
+
+  cycle                       EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluator                   Employee                    @relation("AssignmentEvaluator", fields: [evaluatorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluatee                   Employee                    @relation("AssignmentEvaluatee", fields: [evaluateeEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluatorPositionAssignment EmployeePositionAssignment? @relation("AssignmentEvaluatorPosition", fields: [evaluatorPositionAssignmentId, evaluatorEmployeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluateePositionAssignment EmployeePositionAssignment? @relation("AssignmentEvaluateePosition", fields: [evaluateePositionAssignmentId, evaluateeEmployeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  performanceEvaluationItems PerformanceEvaluationItem[]
+  competencyAssessmentItems  CompetencyAssessmentItem[]
+
+  // NULL position-assignment ids are not covered by this unique constraint.
+  // Partial unique indexes in database_constraints.sql close that gap.
+  @@unique([cycleId, evaluatorEmployeeId, evaluateeEmployeeId, evaluationDirection, evaluatorPositionAssignmentId, evaluateePositionAssignmentId])
+  @@unique([id, companyId, evaluateeEmployeeId, cycleId])
+  @@index([companyId, cycleId, status])
+  @@index([evaluatorEmployeeId, status])
+  @@index([evaluateeEmployeeId, status])
+  @@map("evaluation_assignments")
+}
+
+// ============================================================
+// 6) Performance management
+// ============================================================
+
+model PerformanceGoal {
+  id                   String     @id @default(uuid()) @db.Uuid
+  companyId            String     @map("company_id") @db.Uuid
+  cycleId              String     @map("cycle_id") @db.Uuid
+  employeeId           String     @map("employee_id") @db.Uuid
+  positionAssignmentId String?    @map("position_assignment_id") @db.Uuid
+  parentGoalId         String?    @map("parent_goal_id") @db.Uuid
+  title                String
+  description          String?    @db.Text
+  goalType             GoalType   @map("goal_type")
+  weight               Decimal?   @db.Decimal(10, 2)
+  startDate            DateTime?  @map("start_date") @db.Date
+  dueDate              DateTime?  @map("due_date") @db.Date
+  status               GoalStatus @default(DRAFT)
+  createdById          String     @map("created_by") @db.Uuid
+
+  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  cycle              EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  employee           Employee                    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  positionAssignment EmployeePositionAssignment? @relation(fields: [positionAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+  parentGoal         PerformanceGoal?            @relation("GoalHierarchy", fields: [parentGoalId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  childGoals         PerformanceGoal[]           @relation("GoalHierarchy")
+  createdBy          User                        @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  kpis                      PerformanceKpi[]
+  updates                   PerformanceGoalUpdate[]
+  evaluationItems           PerformanceEvaluationItem[]
+  profilePerformanceEntries ProfilePerformanceEntry[]
+
+  @@unique([id, companyId])
+  @@unique([id, companyId, employeeId])
+  @@unique([id, companyId, employeeId, cycleId])
+  @@index([cycleId, employeeId, status])
+  @@index([companyId, status])
+  @@index([parentGoalId])
+  @@index([positionAssignmentId])
+  @@index([createdById])
+  @@map("performance_goals")
+}
+
+model PerformanceKpi {
+  id                   String                @id @default(uuid()) @db.Uuid
+  goalId               String                @map("goal_id") @db.Uuid
+  name                 String
+  description          String?               @db.Text
+  unit                 String?
+  baselineValue        Decimal?              @map("baseline_value") @db.Decimal(18, 4)
+  targetValue          Decimal?              @map("target_value") @db.Decimal(18, 4)
+  actualValue          Decimal?              @map("actual_value") @db.Decimal(18, 4)
+  weight               Decimal?              @db.Decimal(10, 2)
+  measurementFrequency MeasurementFrequency? @map("measurement_frequency")
+  dataSource           String?               @map("data_source")
+
+  goal PerformanceGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@map("performance_kpis")
+}
+
+model PerformanceGoalUpdate {
+  id                 String   @id @default(uuid()) @db.Uuid
+  goalId             String   @map("goal_id") @db.Uuid
+  progressPercentage Decimal? @map("progress_percentage") @db.Decimal(10, 2)
+  actualValue        Decimal? @map("actual_value") @db.Decimal(18, 4)
+  comment            String?  @db.Text
+  evidenceUrl        String?  @map("evidence_url") @db.Text
+  submittedById      String   @map("submitted_by") @db.Uuid
+  submittedAt        DateTime @default(now()) @map("submitted_at")
+
+  goal        PerformanceGoal @relation(fields: [goalId], references: [id], onDelete: Restrict)
+  submittedBy User            @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+
+  @@index([goalId, submittedAt])
+  @@index([submittedById])
+  @@map("performance_goal_updates")
+}
+
+// Result file per (cycle, evaluatee, position assignment). Evaluator tasks live in evaluation_assignments.
+model PerformanceEvaluation {
+  id                   String               @id @default(uuid()) @db.Uuid
+  companyId            String               @map("company_id") @db.Uuid
+  cycleId              String               @map("cycle_id") @db.Uuid
+  employeeId           String               @map("employee_id") @db.Uuid
+  positionAssignmentId String?              @map("position_assignment_id") @db.Uuid
+  status               EvaluationFileStatus @default(CREATED)
+  overallScore         Decimal?             @map("overall_score") @db.Decimal(10, 2)
+  finalComment         String?              @map("final_comment") @db.Text
+  submittedAt          DateTime?            @map("submitted_at")
+  completedAt          DateTime?            @map("completed_at")
+
+  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  cycle              EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  employee           Employee                    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  positionAssignment EmployeePositionAssignment? @relation(fields: [positionAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  items            PerformanceEvaluationItem[]
+  developmentPlans PerformanceDevelopmentPlan[]
+
+  @@unique([cycleId, employeeId, positionAssignmentId])
+  @@unique([id, employeeId, companyId])
+  @@unique([id, companyId, employeeId, cycleId])
+  @@index([companyId, cycleId, status])
+  @@index([employeeId, cycleId])
+  @@index([positionAssignmentId])
+  @@map("performance_evaluations")
+}
+
+model PerformanceEvaluationItem {
+  id            String   @id @default(uuid()) @db.Uuid
+  evaluationId  String   @map("evaluation_id") @db.Uuid
+  // Copied from the evaluation so assignment, competency, and goal stay on the same company, employee, and cycle.
+  companyId     String   @map("company_id") @db.Uuid
+  employeeId    String   @map("employee_id") @db.Uuid
+  cycleId       String   @map("cycle_id") @db.Uuid
+  assignmentId  String?  @map("assignment_id") @db.Uuid
+  competencyId  String?  @map("competency_id") @db.Uuid
+  goalId        String?  @map("goal_id") @db.Uuid
+  criterionName String   @map("criterion_name")
+  score         Decimal? @db.Decimal(10, 2)
+  weight        Decimal? @db.Decimal(10, 2)
+  comment       String?  @db.Text
+  evidence      String?  @db.Text
+
+  evaluation PerformanceEvaluation @relation(fields: [evaluationId, companyId, employeeId, cycleId], references: [id, companyId, employeeId, cycleId], onDelete: Cascade, onUpdate: Restrict)
+  assignment EvaluationAssignment? @relation(fields: [assignmentId, companyId, employeeId, cycleId], references: [id, companyId, evaluateeEmployeeId, cycleId], onDelete: Restrict, onUpdate: Restrict)
+  competency Competency?           @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  goal       PerformanceGoal?      @relation(fields: [goalId, companyId, employeeId, cycleId], references: [id, companyId, employeeId, cycleId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([evaluationId])
+  @@index([assignmentId])
+  @@index([goalId])
+  @@index([competencyId])
+  @@map("performance_evaluation_items")
+}
+
+model PerformanceDevelopmentPlan {
+  id                  String     @id @default(uuid()) @db.Uuid
+  companyId           String     @map("company_id") @db.Uuid
+  employeeId          String     @map("employee_id") @db.Uuid
+  evaluationId        String?    @map("evaluation_id") @db.Uuid
+  title               String
+  identifiedGap       String?    @map("identified_gap") @db.Text
+  actionPlan          String?    @map("action_plan") @db.Text
+  responsiblePersonId String?    @map("responsible_person_id") @db.Uuid
+  startDate           DateTime?  @map("start_date") @db.Date
+  dueDate             DateTime?  @map("due_date") @db.Date
+  status              PlanStatus @default(PLANNED)
+
+  employee    Employee               @relation("DevPlanEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluation  PerformanceEvaluation? @relation(fields: [evaluationId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+  responsible Employee?              @relation("DevPlanResponsible", fields: [responsiblePersonId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([companyId, employeeId, status])
+  @@index([responsiblePersonId])
+  @@index([evaluationId])
+  @@map("performance_development_plans")
+}
+
+// ============================================================
+// 7) Competency assessment
+// ============================================================
+
+model CompetencyAssessment {
+  id                   String               @id @default(uuid()) @db.Uuid
+  companyId            String               @map("company_id") @db.Uuid
+  employeeId           String               @map("employee_id") @db.Uuid
+  positionAssignmentId String?              @map("position_assignment_id") @db.Uuid
+  cycleId              String               @map("cycle_id") @db.Uuid
+  status               EvaluationFileStatus @default(CREATED)
+  overallScore         Decimal?             @map("overall_score") @db.Decimal(10, 2)
+  createdAt            DateTime             @default(now()) @map("created_at")
+
+  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee           Employee                    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  positionAssignment EmployeePositionAssignment? @relation(fields: [positionAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+  cycle              EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  items CompetencyAssessmentItem[]
+
+  @@unique([cycleId, employeeId, positionAssignmentId])
+  @@unique([id, companyId, employeeId, cycleId])
+  @@index([companyId, cycleId, status])
+  @@index([employeeId, cycleId])
+  @@index([positionAssignmentId])
+  @@map("competency_assessments")
+}
+
+model CompetencyAssessmentItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  assessmentId    String   @map("assessment_id") @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  employeeId      String   @map("employee_id") @db.Uuid
+  cycleId         String   @map("cycle_id") @db.Uuid
+  assignmentId    String?  @map("assignment_id") @db.Uuid
+  competencyId    String   @map("competency_id") @db.Uuid
+  expectedLevelId String?  @map("expected_level_id") @db.Uuid
+  assessedLevelId String?  @map("assessed_level_id") @db.Uuid
+  score           Decimal? @db.Decimal(10, 2)
+  evidence        String?  @db.Text
+  comment         String?  @db.Text
+
+  assessment    CompetencyAssessment  @relation(fields: [assessmentId, companyId, employeeId, cycleId], references: [id, companyId, employeeId, cycleId], onDelete: Cascade, onUpdate: Restrict)
+  assignment    EvaluationAssignment? @relation(fields: [assignmentId, companyId, employeeId, cycleId], references: [id, companyId, evaluateeEmployeeId, cycleId], onDelete: Restrict, onUpdate: Restrict)
+  competency    Competency            @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  expectedLevel CompetencyLevel?      @relation("AssessmentExpectedLevel", fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  assessedLevel CompetencyLevel?      @relation("AssessmentAssessedLevel", fields: [assessedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([assessmentId])
+  @@index([assignmentId])
+  @@index([competencyId, expectedLevelId])
+  @@index([competencyId, assessedLevelId])
+  @@map("competency_assessment_items")
+}
+
+model CompetencyDevelopmentPlan {
+  id                String     @id @default(uuid()) @db.Uuid
+  companyId         String     @map("company_id") @db.Uuid
+  employeeId        String     @map("employee_id") @db.Uuid
+  competencyId      String     @map("competency_id") @db.Uuid
+  currentLevelId    String?    @map("current_level_id") @db.Uuid
+  targetLevelId     String     @map("target_level_id") @db.Uuid
+  developmentAction String?    @map("development_action") @db.Text
+  // No training_courses table exists yet. This column is not a foreign key.
+  trainingId        String?    @map("training_id") @db.Uuid
+  startDate         DateTime?  @map("start_date") @db.Date
+  dueDate           DateTime?  @map("due_date") @db.Date
+  status            PlanStatus @default(PLANNED)
+
+  employee     Employee         @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  competency   Competency       @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  currentLevel CompetencyLevel? @relation("PlanCurrentLevel", fields: [currentLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  targetLevel  CompetencyLevel  @relation("PlanTargetLevel", fields: [targetLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([companyId, employeeId, status])
+  @@index([competencyId, currentLevelId])
+  @@index([competencyId, targetLevelId])
+  @@map("competency_development_plans")
+}
+
+// ============================================================
+// 8) Job analysis
+// ============================================================
+
+model JobAnalysis {
+  id              String            @id @default(uuid()) @db.Uuid
+  jobId           String            @map("job_id") @db.Uuid
+  companyId       String            @map("company_id") @db.Uuid
+  analysisVersion Int               @default(1) @map("analysis_version")
+  analysisMethod  JobAnalysisMethod @map("analysis_method")
+  status          JobAnalysisStatus @default(DRAFT)
+  purpose         String?           @db.Text
+  analyzedById    String?           @map("analyzed_by") @db.Uuid
+  approvedById    String?           @map("approved_by") @db.Uuid
+  approvedAt      DateTime?         @map("approved_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  job        Job     @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  analyzedBy User?   @relation("JobAnalysisAnalyst", fields: [analyzedById], references: [id], onDelete: Restrict)
+  approvedBy User?   @relation("JobAnalysisApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  tasks               JobAnalysisTask[]
+  knowledgeSkills     JobAnalysisKnowledgeSkill[]
+  tools               JobAnalysisTool[]
+  workConditions      JobAnalysisWorkCondition[]
+  decisionAuthorities JobAnalysisDecisionAuthority[]
+  interactions        JobAnalysisInteraction[]
+
+  @@unique([jobId, analysisVersion])
+  @@index([companyId, status])
+  @@index([analyzedById])
+  @@index([approvedById])
+  @@map("job_analyses")
+}
+
+model JobAnalysisTask {
+  id             String         @id @default(uuid()) @db.Uuid
+  analysisId     String         @map("analysis_id") @db.Uuid
+  title          String
+  description    String?        @db.Text
+  frequency      TaskFrequency?
+  importance     Int?
+  difficulty     Int?
+  timePercentage Decimal?       @map("time_percentage") @db.Decimal(10, 2)
+  output         String?        @db.Text
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@map("job_analysis_tasks")
+}
+
+model JobAnalysisKnowledgeSkill {
+  id            String                 @id @default(uuid()) @db.Uuid
+  analysisId    String                 @map("analysis_id") @db.Uuid
+  title         String
+  description   String?                @db.Text
+  category      KnowledgeSkillCategory
+  importance    Int?
+  requiredLevel Int?                   @map("required_level")
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@map("job_analysis_knowledge_skills")
+}
+
+model JobAnalysisTool {
+  id               String  @id @default(uuid()) @db.Uuid
+  analysisId       String  @map("analysis_id") @db.Uuid
+  name             String
+  category         String?
+  proficiencyLevel Int?    @map("proficiency_level")
+  importance       Int?
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@map("job_analysis_tools")
+}
+
+model JobAnalysisWorkCondition {
+  id            String            @id @default(uuid()) @db.Uuid
+  analysisId    String            @map("analysis_id") @db.Uuid
+  conditionType WorkConditionType @map("condition_type")
+  title         String
+  description   String?           @db.Text
+  intensity     Int?
+  frequency     String?
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@map("job_analysis_work_conditions")
+}
+
+model JobAnalysisDecisionAuthority {
+  id             String           @id @default(uuid()) @db.Uuid
+  analysisId     String           @map("analysis_id") @db.Uuid
+  decisionTitle  String           @map("decision_title")
+  description    String?          @db.Text
+  authorityLevel Int?             @map("authority_level")
+  impact         ImportanceLevel?
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@map("job_analysis_decision_authorities")
+}
+
+model JobAnalysisInteraction {
+  id              String          @id @default(uuid()) @db.Uuid
+  analysisId      String          @map("analysis_id") @db.Uuid
+  interactionType InteractionType @map("interaction_type")
+  targetTitle     String          @map("target_title")
+  purpose         String?         @db.Text
+  frequency       TaskFrequency?
+
+  analysis JobAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@map("job_analysis_interactions")
+}
+
+// ============================================================
+// 9) Users, roles, permissions
+// ============================================================
+
+// User is global and belongs to one Person. Company access is UserCompanyRole.
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  personId     String    @unique @map("person_id") @db.Uuid
+  username     String    @unique
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+
+  companyRoles                 UserCompanyRole[]
+  positionScopes               UserPositionScope[]
+  sessions                     UserSession[]
+  evaluationCyclesCreated      EvaluationCycle[]
+  goalsCreated                 PerformanceGoal[]
+  goalUpdates                  PerformanceGoalUpdate[]
+  competencyHistoryChanges     EmployeeCompetencyHistory[]
+  analysesAnalyzed             JobAnalysis[]                @relation("JobAnalysisAnalyst")
+  analysesApproved             JobAnalysis[]                @relation("JobAnalysisApprover")
+  workflowTasks                WorkflowTask[]
+  workflowTaskHistory          WorkflowTaskHistory[]
+  files                        File[]
+  notifications                Notification[]
+  auditLogs                    AuditLog[]
+  cancelledPositionAssignments EmployeePositionAssignment[] @relation("EmployeePositionAssignmentCancelledBy")
+  deletedPositionAssignments   EmployeePositionAssignment[] @relation("EmployeePositionAssignmentDeletedBy")
+
+  @@map("users")
+}
+
+// Only two system roles exist:
+// SUPER_ADMIN: global system administrator.
+// COMPANY_ADMIN: administrator of a specific company.
+//
+// Both system role definitions have companyId = null.
+// SUPER_ADMIN assignment uses UserCompanyRole.companyId = null.
+// COMPANY_ADMIN assignment uses UserCompanyRole.companyId = a valid company ID.
+//
+// HR_MANAGER, HR_SPECIALIST, EMPLOYEE, and other organizational titles
+// are not system roles. They are represented by Position.
+model Role {
+  id          String  @id @default(uuid()) @db.Uuid
+  companyId   String? @map("company_id") @db.Uuid
+  name        String
+  code        String
+  description String? @db.Text
+  isSystem    Boolean @default(false) @map("is_system")
+
+  company     Company?          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  permissions RolePermission[]
+  userRoles   UserCompanyRole[]
+
+  @@unique([companyId, code])
+  @@index([companyId, isSystem])
+  @@map("roles")
+}
+
+model Permission {
+  id          String  @id @default(uuid()) @db.Uuid
+  code        String  @unique
+  module      String
+  action      String
+  description String? @db.Text
+
+  rolePermissions     RolePermission[]
+  positionPermissions PositionPermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String          @id @default(uuid()) @db.Uuid
+  roleId       String          @map("role_id") @db.Uuid
+  permissionId String          @map("permission_id") @db.Uuid
+  scope        PermissionScope @default(COMPANY)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId, scope])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model PositionPermission {
+  id           String          @id @default(uuid()) @db.Uuid
+  companyId    String          @map("company_id") @db.Uuid
+  positionId   String          @map("position_id") @db.Uuid
+  permissionId String          @map("permission_id") @db.Uuid
+  scope        PermissionScope @default(COMPANY)
+
+  position   Position   @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([positionId, permissionId, scope])
+  @@index([companyId, positionId])
+  @@index([permissionId])
+  @@map("position_permissions")
+}
+
+model UserCompanyRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  // Null only for a global SUPER_ADMIN assignment.
+  companyId String?  @map("company_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  role    Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, companyId, roleId])
+  @@index([userId, companyId])
+  @@index([companyId, userId])
+  @@index([roleId])
+  @@map("user_company_roles")
+}
+
+// positionId is required for every scope type.
+// DEPARTMENT requires departmentId. When departmentId is set, that department
+// must be the position's department or the department this position manages.
+model UserPositionScope {
+  id           String            @id @default(uuid()) @db.Uuid
+  userId       String            @map("user_id") @db.Uuid
+  companyId    String            @map("company_id") @db.Uuid
+  positionId   String            @map("position_id") @db.Uuid
+  departmentId String?           @map("department_id") @db.Uuid
+  scopeType    PositionScopeType @map("scope_type")
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  position   Position    @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  department Department? @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([companyId, userId])
+  @@index([positionId])
+  @@index([departmentId])
+  @@map("user_position_scopes")
+}
+
+model UserSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  ipAddress String?   @map("ip_address")
+  userAgent String?   @map("user_agent") @db.Text
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([tokenHash])
+  @@map("user_sessions")
+}
+
+// ============================================================
+// 10) Workflow
+// ============================================================
+
+model WorkflowDefinition {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  name        String
+  module      WorkflowModule
+  description String?        @db.Text
+  version     Int            @default(1)
+  // isActive may change while instances are open. name, module, description,
+  // version, and company are frozen by database_constraints.sql.
+  isActive    Boolean        @default(true) @map("is_active")
+
+  company   Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  steps     WorkflowStep[]
+  instances WorkflowInstance[]
+
+  @@unique([id, companyId])
+  @@index([companyId, module, isActive])
+  @@map("workflow_definitions")
+}
+
+model WorkflowStep {
+  id            String            @id @default(uuid()) @db.Uuid
+  companyId     String            @map("company_id") @db.Uuid
+  workflowId    String            @map("workflow_id") @db.Uuid
+  name          String
+  stepCode      String            @map("step_code")
+  actorType     WorkflowActorType @map("actor_type")
+  sequence      Int
+  isRequired    Boolean           @default(true) @map("is_required")
+  configuration Json?
+
+  workflow WorkflowDefinition @relation(fields: [workflowId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  tasks    WorkflowTask[]
+
+  @@unique([workflowId, stepCode])
+  @@unique([workflowId, sequence])
+  @@unique([id, workflowId, companyId])
+  @@map("workflow_steps")
+}
+
+model WorkflowInstance {
+  id            String                 @id @default(uuid()) @db.Uuid
+  companyId     String                 @map("company_id") @db.Uuid
+  workflowId    String                 @map("workflow_id") @db.Uuid
+  // Polymorphic. referenceType + referenceId are not a foreign key.
+  referenceType String                 @map("reference_type")
+  referenceId   String                 @map("reference_id") @db.Uuid
+  status        WorkflowInstanceStatus @default(PENDING)
+  startedAt     DateTime               @default(now()) @map("started_at")
+  completedAt   DateTime?              @map("completed_at")
+
+  workflow WorkflowDefinition @relation(fields: [workflowId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  tasks    WorkflowTask[]
+
+  @@unique([id, workflowId, companyId])
+  @@index([companyId, status, startedAt])
+  @@index([workflowId, status])
+  @@index([referenceType, referenceId])
+  @@map("workflow_instances")
+}
+
+model WorkflowTask {
+  id                 String             @id @default(uuid()) @db.Uuid
+  companyId          String             @map("company_id") @db.Uuid
+  workflowId         String             @map("workflow_id") @db.Uuid
+  instanceId         String             @map("instance_id") @db.Uuid
+  stepId             String             @map("step_id") @db.Uuid
+  // At most one assignee. Pending may have neither. Later statuses need one.
+  // History may record both a user and an employee when they are the same person.
+  assignedUserId     String?            @map("assigned_user_id") @db.Uuid
+  assignedEmployeeId String?            @map("assigned_employee_id") @db.Uuid
+  taskType           WorkflowTaskType   @map("task_type")
+  status             WorkflowTaskStatus @default(PENDING)
+  dueDate            DateTime?          @map("due_date")
+  completedAt        DateTime?          @map("completed_at")
+
+  instance         WorkflowInstance      @relation(fields: [instanceId, workflowId, companyId], references: [id, workflowId, companyId], onDelete: Restrict, onUpdate: Restrict)
+  step             WorkflowStep          @relation(fields: [stepId, workflowId, companyId], references: [id, workflowId, companyId], onDelete: Restrict, onUpdate: Restrict)
+  assignedUser     User?                 @relation(fields: [assignedUserId], references: [id], onDelete: Restrict)
+  assignedEmployee Employee?             @relation(fields: [assignedEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  history          WorkflowTaskHistory[]
+
+  @@unique([id, companyId])
+  @@index([assignedUserId, status])
+  @@index([assignedEmployeeId, status])
+  @@index([instanceId, status])
+  @@index([stepId])
+  @@index([companyId, status])
+  @@map("workflow_tasks")
+}
+
+// Append-only trail of workflow task transitions.
+// A suitable history model already existed; company and acting employee were added.
+model WorkflowTaskHistory {
+  id                  String              @id @default(uuid()) @db.Uuid
+  companyId           String              @map("company_id") @db.Uuid
+  taskId              String              @map("task_id") @db.Uuid
+  changedByUserId     String?             @map("changed_by_user_id") @db.Uuid
+  changedByEmployeeId String?             @map("changed_by_employee_id") @db.Uuid
+  fromStatus          WorkflowTaskStatus? @map("from_status")
+  toStatus            WorkflowTaskStatus  @map("to_status")
+  action              String
+  comment             String?             @db.Text
+  metadata            Json?
+  createdAt           DateTime            @default(now()) @map("created_at")
+
+  task              WorkflowTask @relation(fields: [taskId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  changedBy         User?        @relation(fields: [changedByUserId], references: [id], onDelete: Restrict)
+  changedByEmployee Employee?    @relation("WorkflowTaskHistoryEmployee", fields: [changedByEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([taskId, createdAt])
+  @@index([companyId, createdAt])
+  @@index([changedByUserId, createdAt])
+  @@index([changedByEmployeeId])
+  @@map("workflow_task_history")
+}
+
+// ============================================================
+// 11) Files, notifications, audit
+// ============================================================
+
+model File {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  uploadedById String?  @map("uploaded_by") @db.Uuid
+  fileName     String   @map("file_name")
+  storagePath  String   @map("storage_path") @db.Text
+  mimeType     String?  @map("mime_type")
+  fileSize     BigInt?  @map("file_size")
+  checksum     String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  uploadedBy User?   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  profilePerformanceEntries ProfilePerformanceEntry[]
+
+  @@unique([id, companyId])
+  @@index([companyId, createdAt])
+  @@index([uploadedById])
+  @@map("files")
+}
+
+model Notification {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @map("company_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  title            String
+  body             String?   @db.Text
+  notificationType String?   @map("notification_type")
+  // Polymorphic. referenceType + referenceId are not a foreign key.
+  referenceType    String?   @map("reference_type")
+  referenceId      String?   @map("reference_id") @db.Uuid
+  isRead           Boolean   @default(false) @map("is_read")
+  readAt           DateTime? @map("read_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([companyId, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String?  @map("company_id") @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  // Polymorphic. entityType + entityId are not a foreign key.
+  entityId   String?  @map("entity_id") @db.Uuid
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, entityType, entityId, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// 12) Employee profile (self-filled)
+// ============================================================
+//
+// Every employee has ONE profile split into three subjects:
+//   PERSON   - the human (company-level expectations: CompanyCompetency)
+//   JOB      - one section pair per EmployeeJobAssignment
+//   POSITION - one section pair per EmployeePositionAssignment
+//
+// Each subject has two sections (ProfileSection.kind):
+//   PERFORMANCE - rows in ProfilePerformanceEntry
+//   COMPETENCY  - rows in ProfileCompetencyEntry
+//
+// Every ProfileSection carries:
+//   description - free text the employee writes for that section
+//   aiAnalysis  - JSON result of the AI analysis of that section
+//                 (employee-filled data in, AI output out)
+//
+// Job and Position stay independent: a JOB section never references a position
+// assignment and a POSITION section never references a job assignment.
+
+model EmployeeProfile {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  employee Employee         @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  sections ProfileSection[]
+
+  // One profile per employee.
+  @@unique([employeeId])
+  @@unique([employeeId, companyId])
+  @@unique([id, companyId, employeeId])
+  @@map("employee_profiles")
+}
+
+// One row per (profile, subject, kind[, assignment]).
+// PERSON:   jobAssignmentId = null, positionAssignmentId = null
+// JOB:      jobAssignmentId set,    positionAssignmentId = null
+// POSITION: positionAssignmentId set, jobAssignmentId = null
+// The POSITION-section CHECK and unique index are maintained by SQL migrations.
+model ProfileSection {
+  id                   String             @id @default(uuid()) @db.Uuid
+  companyId            String             @map("company_id") @db.Uuid
+  profileId            String             @map("profile_id") @db.Uuid
+  employeeId           String             @map("employee_id") @db.Uuid
+  subject              ProfileSubject
+  kind                 ProfileSectionKind
+  jobAssignmentId      String?            @map("job_assignment_id") @db.Uuid
+  positionAssignmentId String?            @map("position_assignment_id") @db.Uuid
+  completionPercent    Decimal            @default(0) @map("completion_percent") @db.Decimal(5, 2)
+
+  // Free-text description written by the employee for this section.
+  description  String?         @db.Text
+  // AI analysis of this section's data. Shape is owned by the AI layer.
+  aiAnalysis   Json?           @map("ai_analysis")
+  aiStatus     ProfileAiStatus @default(PENDING) @map("ai_status")
+  aiAnalyzedAt DateTime?       @map("ai_analyzed_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  profile            EmployeeProfile             @relation(fields: [profileId, companyId, employeeId], references: [id, companyId, employeeId], onDelete: Cascade, onUpdate: Restrict)
+  jobAssignment      EmployeeJobAssignment?      @relation(fields: [jobAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+  positionAssignment EmployeePositionAssignment? @relation(fields: [positionAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  performanceEntries ProfilePerformanceEntry[]
+  competencyEntries  ProfileCompetencyEntry[]
+
+  @@unique([id, companyId, employeeId])
+  @@index([profileId, subject, kind])
+  @@index([jobAssignmentId])
+  @@index([positionAssignmentId])
+  @@map("profile_sections")
+}
+
+// Rows of a PERFORMANCE section. Filled by the employee.
+// Only valid inside a section whose kind = PERFORMANCE (enforced by trigger/backend).
+model ProfilePerformanceEntry {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  sectionId      String    @map("section_id") @db.Uuid
+  // Optional link to an existing goal of the same employee.
+  goalId         String?   @map("goal_id") @db.Uuid
+  title          String
+  description    String?   @db.Text
+  expectedResult String?   @map("expected_result") @db.Text
+  actualResult   String?   @map("actual_result") @db.Text
+  selfScore      Decimal?  @map("self_score") @db.Decimal(10, 2)
+  periodStart    DateTime? @map("period_start") @db.Date
+  periodEnd      DateTime? @map("period_end") @db.Date
+  evidenceFileId String?   @map("evidence_file_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  section      ProfileSection   @relation(fields: [sectionId, companyId, employeeId], references: [id, companyId, employeeId], onDelete: Cascade, onUpdate: Restrict)
+  goal         PerformanceGoal? @relation(fields: [goalId, companyId, employeeId], references: [id, companyId, employeeId], onDelete: Restrict, onUpdate: Restrict)
+  evidenceFile File?            @relation(fields: [evidenceFileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([sectionId])
+  @@index([goalId])
+  @@index([evidenceFileId])
+  @@map("profile_performance_entries")
+}
+
+// Rows of a COMPETENCY section. Employee picks a competency from the catalog
+// and declares a level. Only valid inside a section whose kind = COMPETENCY.
+model ProfileCompetencyEntry {
+  id           String           @id @default(uuid()) @db.Uuid
+  companyId    String           @map("company_id") @db.Uuid
+  sectionId    String           @map("section_id") @db.Uuid
+  employeeId   String           @map("employee_id") @db.Uuid
+  competencyId String           @map("competency_id") @db.Uuid
+  selfLevelId  String           @map("self_level_id") @db.Uuid
+  evidence     String?          @db.Text
+  source       CompetencySource @default(SELF_DECLARED)
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  section    ProfileSection  @relation(fields: [sectionId, companyId, employeeId], references: [id, companyId, employeeId], onDelete: Cascade, onUpdate: Restrict)
+  competency Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  selfLevel  CompetencyLevel @relation(fields: [selfLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([sectionId, competencyId])
+  @@index([competencyId, selfLevelId])
+  @@map("profile_competency_entries")
+}

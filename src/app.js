@@ -1,0 +1,142 @@
+import Fastify from "fastify";
+import prismaPlugin from "./plugins/prisma.js";
+import jwtPlugin from "./plugins/jwt.js";
+import cookiePlugin from "./plugins/cookie.js";
+import corsPlugin from "./plugins/cors.js";
+import helmetPlugin from "./plugins/helmet.js";
+import multipartPlugin from "./plugins/multipart.js";
+import staticPlugin from "./plugins/static.js";
+import authRoutes from "./modules/auth/auth.route.js";
+import companyRoutes from "./modules/company/company.route.js";
+import companyProfileRoutes from "./modules/company-profile/companyProfile.route.js";
+import employeeRoutes from "./modules/employee/employee.route.js";
+import competencyRoutes from "./modules/competencies/competency.routes.js";
+import competencyCategoryRoutes from "./modules/competency-categories/competency-category.routes.js";
+import competencyLevelRoutes from "./modules/competency-levels/competencyLevel.routes.js";
+import positionRoutes from "./modules/positions/position.routes.js";
+import jobRoutes from "./modules/jobs/job.routes.js";
+import personProfileRoutes from "./modules/person-profile/personProfile.routes.js";
+import positionAssignmentRoutes from "./modules/position-assignments/position-assignment.routes.js";
+import authPlugin from "./plugins/auth.js";
+import rateLimit from "@fastify/rate-limit";
+
+// import redisPlugin from "./plugins/redis.js";
+
+const app = Fastify({
+  logger: true,
+  disableRequestLogging: true,
+  trustProxy: 0,
+});
+
+// Plugins
+
+await app.register(cookiePlugin);
+await app.register(corsPlugin);
+await app.register(helmetPlugin);
+await app.register(jwtPlugin);
+await app.register(prismaPlugin);
+
+await app.register(authPlugin);
+
+await app.register(multipartPlugin);
+await app.register(staticPlugin);
+
+await app.register(rateLimit, {
+  global: false,
+});
+// Health check
+app.get("/health", async () => {
+  return {
+    status: "ok",
+  };
+});
+
+await app.register(authRoutes, {
+  prefix: "/api/auth",
+});
+
+await app.register(companyRoutes, {
+  prefix: "/api/admin/companies",
+});
+
+await app.register(companyProfileRoutes, {
+  prefix: "/api/company",
+});
+
+await app.register(employeeRoutes, {
+  prefix: "/api/companies/:companyId/employees",
+});
+
+await app.register(competencyRoutes, {
+  prefix: "/api/companies/:companyId/competencies",
+});
+
+await app.register(competencyCategoryRoutes, {
+  prefix: "/api/company/competency-categories",
+});
+
+await app.register(competencyLevelRoutes, {
+  prefix: "/api/company/competencies/:id/levels",
+});
+
+await app.register(positionRoutes, {
+  prefix: "/api/company/positions",
+});
+
+await app.register(positionAssignmentRoutes, {
+  prefix: "/api/company/position-assignments",
+});
+
+await app.register(jobRoutes, {
+  prefix: "/api/company/jobs",
+});
+
+await app.register(personProfileRoutes, {
+  prefix: "/api/me/profile/person",
+});
+
+app.setErrorHandler((error, request, reply) => {
+  request.log.error(error);
+
+  if (
+    error.code === "FST_REQ_FILE_TOO_LARGE" ||
+    error.code === "FILE_TOO_LARGE"
+  ) {
+    return reply.code(413).send({
+      success: false,
+
+      message: "حجم فایل بیشتر از حد مجاز است",
+    });
+  }
+
+  if (error.name === "ValidationError") {
+    return reply.code(422).send({
+      success: false,
+
+      message: "خطا در اعتبارسنجی",
+
+      errors: error.errors,
+    });
+  }
+
+  if (error.statusCode) {
+    return reply.code(error.statusCode).send({
+      success: false,
+
+      message: error.message,
+
+      code: error.code,
+
+      ...(error.details ? { details: error.details } : {}),
+    });
+  }
+
+  return reply.code(500).send({
+    success: false,
+
+    message: "خطای داخلی سرور",
+
+    code: "INTERNAL_ERROR",
+  });
+});
+export default app;
