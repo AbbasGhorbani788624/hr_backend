@@ -1,4 +1,6 @@
-import requireCompanyAdmin from "../../middleware/companyAdmin.js";
+import requireGoalDefinitionTenantGate from "../../middleware/goalDefinitionTenantGate.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as employeeController from "./employee.controller.js";
 
 const createEmployeeSchema = {
@@ -133,11 +135,21 @@ const passwordSchema = {
 };
 
 export default async function employeeRoutes(fastify) {
+  const tenantAuth = [fastify.authenticate, requireGoalDefinitionTenantGate];
+  const readAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.EMPLOYEES_READ),
+  ];
+  const writeAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.EMPLOYEES_WRITE),
+  ];
+
   fastify.get(
     "/",
     {
       schema: employeeListSchema,
-      preHandler: [fastify.authenticate, requireCompanyAdmin],
+      preHandler: readAuth,
     },
     employeeController.list,
   );
@@ -146,7 +158,7 @@ export default async function employeeRoutes(fastify) {
     "/",
     {
       schema: createEmployeeSchema,
-      preHandler: [fastify.authenticate, requireCompanyAdmin],
+      preHandler: writeAuth,
     },
     employeeController.create,
   );
@@ -155,7 +167,7 @@ export default async function employeeRoutes(fastify) {
     "/:employeeId/username",
     {
       schema: usernameSchema,
-      preHandler: [fastify.authenticate, requireCompanyAdmin],
+      preHandler: writeAuth,
     },
     employeeController.updateUsername,
   );
@@ -164,7 +176,7 @@ export default async function employeeRoutes(fastify) {
     "/:employeeId/password",
     {
       schema: passwordSchema,
-      preHandler: [fastify.authenticate, requireCompanyAdmin],
+      preHandler: writeAuth,
     },
     employeeController.updatePassword,
   );

@@ -1,7 +1,8 @@
 import { createError } from "../../errors/error.js";
 import { hashPassword } from "../../utils/auth.js";
 import { parseDate } from "../../utils/dates.js";
-import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
+import { assertOrganizationPermission } from "../rbac/organization.authorization.js";
 import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
 import {
   normalizeEmail,
@@ -136,7 +137,12 @@ export const getCompanyEmployees = async (
   companyId,
   query,
 ) => {
-  await assertCompanyAdmin(fastify.prisma, userId, companyId);
+  await assertOrganizationPermission(
+    fastify.prisma,
+    userId,
+    companyId,
+    PERMISSIONS.EMPLOYEES_READ,
+  );
   const { page, limit, skip } = getPagination(query);
   const where = employeeSearchWhere(companyId, query.search);
 
@@ -187,7 +193,12 @@ export const updateCompanyEmployeeUsername = async (
 
   try {
     return await fastify.prisma.$transaction(async (tx) => {
-      await assertCompanyAdmin(tx, actorId, companyId);
+      await assertOrganizationPermission(
+        tx,
+        actorId,
+        companyId,
+        PERMISSIONS.EMPLOYEES_WRITE,
+      );
       const { employee, user } = await findCompanyEmployeeAccount(
         tx,
         companyId,
@@ -235,7 +246,12 @@ export const updateCompanyEmployeePassword = async (
     );
   }
 
-  await assertCompanyAdmin(fastify.prisma, actorId, companyId);
+  await assertOrganizationPermission(
+    fastify.prisma,
+    actorId,
+    companyId,
+    PERMISSIONS.EMPLOYEES_WRITE,
+  );
   const { user } = await findCompanyEmployeeAccount(
     fastify.prisma,
     companyId,
@@ -245,7 +261,12 @@ export const updateCompanyEmployeePassword = async (
 
   try {
     await fastify.prisma.$transaction(async (tx) => {
-      await assertCompanyAdmin(tx, actorId, companyId);
+      await assertOrganizationPermission(
+        tx,
+        actorId,
+        companyId,
+        PERMISSIONS.EMPLOYEES_WRITE,
+      );
       const { employee: verifiedEmployee, user: verifiedUser } =
         await findCompanyEmployeeAccount(tx, companyId, employeeId);
 
@@ -528,7 +549,12 @@ export const createEmployee = async (
 
   // 6. Check company admin permission before hashing
 
-  await assertCompanyAdmin(fastify.prisma, createdById, companyId);
+  await assertOrganizationPermission(
+    fastify.prisma,
+    createdById,
+    companyId,
+    PERMISSIONS.EMPLOYEES_WRITE,
+  );
 
   // 7. Hash password outside transaction
 
@@ -538,7 +564,12 @@ export const createEmployee = async (
     return await fastify.prisma.$transaction(async (tx) => {
       // 8. Check permission again inside transaction
 
-      await assertCompanyAdmin(tx, createdById, companyId);
+      await assertOrganizationPermission(
+        tx,
+        createdById,
+        companyId,
+        PERMISSIONS.EMPLOYEES_WRITE,
+      );
 
       // 9. Find system EMPLOYEE role
 

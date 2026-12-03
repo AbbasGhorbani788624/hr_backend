@@ -3,6 +3,7 @@ import { formatDate, parseDate } from "../../utils/dates.js";
 import { hasOwn } from "../../utils/object.js";
 import { normalizeNullableText } from "../../utils/text.js";
 import { getAuthenticatedEmployee } from "./personProfileContext.js";
+import { demoteOverlappingPrimaryJobAssignments } from "../employee-assignments/assignment-primary.js";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const DAYS_PER_YEAR = 365.2425;
@@ -272,11 +273,10 @@ const mapAssignment = (assignment, totalExperienceYears, today) => {
     (section) => section.kind === "COMPETENCY",
   );
 
-  return {
+  const mapped = {
     id: assignment.id,
     jobId: assignment.jobId,
     isPrimary: assignment.isPrimary,
-    proficiencyLevel: assignment.proficiencyLevel,
     startDate: formatDate(assignment.startDate),
     endDate: formatDate(assignment.endDate),
     status: assignment.status,
@@ -325,6 +325,12 @@ const mapAssignment = (assignment, totalExperienceYears, today) => {
       ),
     },
   };
+
+  if (assignment.proficiencyLevel != null) {
+    mapped.proficiencyLevel = assignment.proficiencyLevel;
+  }
+
+  return mapped;
 };
 
 const handleDatabaseError = (error) => {
@@ -538,43 +544,13 @@ const demoteOverlappingPrimaryAssignments = async (
   context,
   assignmentRange,
   excludedAssignmentId = null,
-) => {
-  await tx.employeeJobAssignment.updateMany({
-    where: {
-      companyId: context.companyId,
-      employeeId: context.id,
-      isPrimary: true,
-      status: "ACTIVE",
-      ...(excludedAssignmentId
-        ? {
-            id: {
-              not: excludedAssignmentId,
-            },
-          }
-        : {}),
-      ...(assignmentRange.endDate
-        ? {
-            startDate: {
-              lte: assignmentRange.endDate,
-            },
-          }
-        : {}),
-      OR: [
-        {
-          endDate: null,
-        },
-        {
-          endDate: {
-            gte: assignmentRange.startDate,
-          },
-        },
-      ],
-    },
-    data: {
-      isPrimary: false,
-    },
-  });
-};
+) =>
+  demoteOverlappingPrimaryJobAssignments(
+    tx,
+    { companyId: context.companyId, employeeId: context.id },
+    assignmentRange,
+    excludedAssignmentId,
+  );
 
 const validateJobCompetencies = async (
   tx,

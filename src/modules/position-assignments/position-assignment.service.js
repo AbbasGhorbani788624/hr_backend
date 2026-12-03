@@ -1,5 +1,8 @@
 import { createError } from "../../errors/error.js";
-import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
+import { assertOrganizationPermission } from "../rbac/organization.authorization.js";
+import { assertValidWorkDepartment } from "../departments/department.validation.js";
+import { resolveWorkDepartmentId } from "../departments/work-department.js";
 
 const assignmentSelect = {
   id: true,
@@ -15,11 +18,13 @@ const assignmentSelect = {
   deletionReason: true,
   deletedAt: true,
   deletedById: true,
+  workDepartmentId: true,
   position: {
     select: {
       id: true,
       positionCode: true,
       title: true,
+      departmentId: true,
     },
   },
 };
@@ -61,7 +66,12 @@ const lockAssignmentForOperation = async (
   companyId,
   assignmentId,
 ) => {
-  await assertCompanyAdmin(tx, userId, companyId);
+  await assertOrganizationPermission(
+    tx,
+    userId,
+    companyId,
+    PERMISSIONS.POSITION_ASSIGNMENTS_WRITE,
+  );
 
   const initial = await tx.employeePositionAssignment.findFirst({
     where: {
@@ -387,6 +397,75 @@ export const cancelPositionAssignment = async (
         cancelledAt: cancelledAt.toISOString(),
         historyId: history.id,
         historyCreatedAt: history.createdAt,
+      };
+    });
+  } catch (error) {
+    handleDatabaseError(error);
+  }
+};
+
+export const patchAssignmentWorkDepartment = async (
+  fastify,
+  { userId, companyId, assignmentId, workDepartmentId, ipAddress },
+) => {
+  try {
+    return await fastify.prisma.$transaction(async (tx) => {
+      const assignment = await lockAssignmentForOperation(
+        tx,
+        userId,
+        companyId,
+        assignmentId,
+      );
+      raiseAssignmentStateError(assignment);
+
+      const normalizedWorkDept =
+        workDepartmentId == null
+          ? null
+          : await assertValidWorkDepartment(tx, companyId, workDepartmentId);
+
+      if (assignment.workDepartmentId === normalizedWorkDept) {
+        throw createError(
+          "واحد کاری انتخاب‌شده با مقدار فعلی یکسان است",
+          409,
+          "POSITION_ASSIGNMENT_WORK_DEPARTMENT_UNCHANGED",
+        );
+      }
+
+      await tx.employeePositionAssignment.update({
+        where: { id: assignment.id },
+        data: { workDepartmentId: normalizedWorkDept },
+      });
+
+      const effectiveWorkDepartmentId = resolveWorkDepartmentId(
+        { workDepartmentId: normalizedWorkDept },
+        assignment.position,
+      );
+
+      const history = await tx.auditLog.create({
+        data: {
+          companyId,
+          userId,
+          action: "POSITION_ASSIGNMENT_WORK_DEPARTMENT_UPDATED",
+          entityType: "EMPLOYEE_POSITION_ASSIGNMENT",
+          entityId: assignment.id,
+          oldValues: {
+            workDepartmentId: assignment.workDepartmentId,
+          },
+          newValues: {
+            workDepartmentId: normalizedWorkDept,
+            effectiveWorkDepartmentId,
+          },
+          ipAddress,
+        },
+        select: { id: true, createdAt: true },
+      });
+
+      return {
+        assignmentId: assignment.id,
+        workDepartmentId: normalizedWorkDept,
+        effectiveWorkDepartmentId,
+        changedById: userId,
+        changedAt: history.createdAt,
       };
     });
   } catch (error) {

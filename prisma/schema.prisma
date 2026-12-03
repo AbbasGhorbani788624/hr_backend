@@ -340,6 +340,88 @@ enum ProfileSectionKind {
   COMPETENCY
 }
 
+// Versioned organizational profile (Phase 2). Distinct from EmployeeProfile input layer.
+enum EntityProfileScope {
+  COMPANY
+  DEPARTMENT
+  POSITION
+  JOB
+  EMPLOYEE
+}
+
+enum EntityProfileStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum DepartmentCompetencyPropagationScopeMode {
+  DIRECT_POSITIONS
+  SUBTREE_POSITIONS
+  SELECTED_POSITIONS
+}
+
+enum DepartmentCompetencyPropagationStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum EntityProfileSectionType {
+  PERFORMANCE
+  COMPETENCY
+}
+
+enum EntityProfileSectionStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  SUPERSEDED
+}
+
+enum EntityProfileContentSource {
+  ADMIN
+  AI
+  EMPLOYEE_INPUT
+}
+
+enum AiRunTargetSection {
+  PERFORMANCE
+  COMPETENCY
+}
+
+enum AiRunStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  APPLIED
+}
+
+enum PerformanceGoalDefinitionStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum GoalAlignmentType {
+  VERTICAL
+  HORIZONTAL
+}
+
+enum CompetencyExpectationStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  SUPERSEDED
+}
+
 // ============================================================
 // 1) Company & organization
 // ============================================================
@@ -364,7 +446,8 @@ model Company {
   createdAt              DateTime      @default(now()) @map("created_at")
   updatedAt              DateTime      @updatedAt @map("updated_at")
 
-  departments            Department[]
+  departments                     Department[]
+  departmentOrganizationalLevels  DepartmentOrganizationalLevel[]
   employees              Employee[]
   jobFamilies            JobFamily[]
   jobLevels              JobLevel[]
@@ -386,35 +469,69 @@ model Company {
   files                  File[]
   notifications          Notification[]
   auditLogs              AuditLog[]
+  entityProfiles              EntityProfile[]
+  aiRuns                      AiRun[]
+  performanceGoalDefinitions  PerformanceGoalDefinition[]
+  goalAlignments              GoalAlignment[]
+  departmentCompetencyPropagations DepartmentCompetencyPropagation[]
+  departmentCompetencyPropagationPositions DepartmentCompetencyPropagationPosition[]
 
   @@map("companies")
 }
 
-model Department {
-  id                String       @id @default(uuid()) @db.Uuid
-  companyId         String       @map("company_id") @db.Uuid
-  parentId          String?      @map("parent_id") @db.Uuid
-  name              String
-  code              String?
-  description       String?      @db.Text
-  managerPositionId String?      @map("manager_position_id") @db.Uuid
-  status            ActiveStatus @default(ACTIVE)
-  createdAt         DateTime     @default(now()) @map("created_at")
-  updatedAt         DateTime     @updatedAt @map("updated_at")
+model DepartmentOrganizationalLevel {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  code        String
+  rank        Int
+  description String?  @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
-  company                Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  parent                 Department?            @relation("DepartmentHierarchy", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  children               Department[]           @relation("DepartmentHierarchy")
-  managerPosition        Position?              @relation("DepartmentManagerPosition", fields: [managerPositionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  positions              Position[]             @relation("PositionDepartment")
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  departments Department[]
+
+  @@unique([companyId, code])
+  @@unique([companyId, rank])
+  @@unique([id, companyId])
+  @@index([companyId, isActive])
+  @@map("department_organizational_levels")
+}
+
+model Department {
+  id                    String       @id @default(uuid()) @db.Uuid
+  companyId             String       @map("company_id") @db.Uuid
+  parentId              String?      @map("parent_id") @db.Uuid
+  organizationalLevelId String?      @map("organizational_level_id") @db.Uuid
+  name                  String
+  code                  String?
+  description           String?      @db.Text
+  managerPositionId     String?      @map("manager_position_id") @db.Uuid
+  status                ActiveStatus @default(ACTIVE)
+  createdAt             DateTime     @default(now()) @map("created_at")
+  updatedAt             DateTime     @updatedAt @map("updated_at")
+
+  company                Company                        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parent                 Department?                    @relation("DepartmentHierarchy", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  children               Department[]                   @relation("DepartmentHierarchy")
+  organizationalLevel    DepartmentOrganizationalLevel? @relation(fields: [organizationalLevelId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  managerPosition        Position?                      @relation("DepartmentManagerPosition", fields: [managerPositionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  positions              Position[]                     @relation("PositionDepartment")
   departmentCompetencies DepartmentCompetency[]
+  competencyPropagations DepartmentCompetencyPropagation[]
+  workAssignments        EmployeePositionAssignment[]   @relation("AssignmentWorkDepartment")
   userPositionScopes     UserPositionScope[]
+  entityProfiles         EntityProfile[]
+  aiRuns                 AiRun[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
   @@index([companyId, status])
   @@index([parentId, companyId])
   @@index([managerPositionId, companyId])
+  @@index([organizationalLevelId, companyId])
   @@map("departments")
 }
 
@@ -482,6 +599,8 @@ model Employee {
   workflowTaskHistoryChanges  WorkflowTaskHistory[]        @relation("WorkflowTaskHistoryEmployee")
   personCompetencies          PersonCompetency[]
   profile                     EmployeeProfile?
+  entityProfiles              EntityProfile[]
+  aiRuns                      AiRun[]
 
   // A person works for exactly one company: personId is globally unique,
   // so one Person has at most one Employee row. company_id is immutable
@@ -612,6 +731,8 @@ model Job {
   employeeAssignments  EmployeeJobAssignment[]
   competencies         JobCompetency[]
   analyses             JobAnalysis[]
+  entityProfiles       EntityProfile[]
+  aiRuns               AiRun[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -650,8 +771,11 @@ model Position {
   authorities         PositionAuthority[]
   conditions          PositionCondition[]
   competencies        PositionCompetency[]
+  competencyPropagationTargets DepartmentCompetencyPropagationPosition[]
   userPositionScopes  UserPositionScope[]
   positionPermissions PositionPermission[]
+  entityProfiles      EntityProfile[]
+  aiRuns              AiRun[]
 
   @@unique([id, companyId])
   @@unique([companyId, positionCode])
@@ -715,6 +839,7 @@ model EmployeePositionAssignment {
   companyId            String           @map("company_id") @db.Uuid
   employeeId           String           @map("employee_id") @db.Uuid
   positionId           String           @map("position_id") @db.Uuid
+  workDepartmentId     String?          @map("work_department_id") @db.Uuid
   assignmentType       AssignmentType   @default(PRIMARY) @map("assignment_type")
   isPrimary            Boolean          @default(false) @map("is_primary")
   startDate            DateTime         @map("start_date") @db.Date
@@ -730,10 +855,11 @@ model EmployeePositionAssignment {
   deletedById          String?          @map("deleted_by_id") @db.Uuid
   createdAt            DateTime         @default(now()) @map("created_at")
 
-  employee    Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  position    Position @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  cancelledBy User?    @relation("EmployeePositionAssignmentCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  deletedBy   User?    @relation("EmployeePositionAssignmentDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee       Employee    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  position       Position    @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  workDepartment Department? @relation("AssignmentWorkDepartment", fields: [workDepartmentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy    User?       @relation("EmployeePositionAssignmentCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  deletedBy      User?       @relation("EmployeePositionAssignmentDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   performanceGoals       PerformanceGoal[]
   performanceEvaluations PerformanceEvaluation[]
@@ -747,6 +873,7 @@ model EmployeePositionAssignment {
   @@index([positionId, status, assignmentType, startDate])
   @@index([companyId, employeeId, status])
   @@index([companyId, employeeId, deletedAt])
+  @@index([workDepartmentId, companyId])
   @@map("employee_position_assignments")
 }
 
@@ -906,99 +1033,191 @@ model CompetencyLevel {
 }
 
 model JobCompetency {
-  id              String                @id @default(uuid()) @db.Uuid
-  companyId       String                @map("company_id") @db.Uuid
-  jobId           String                @map("job_id") @db.Uuid
-  competencyId    String                @map("competency_id") @db.Uuid
-  requiredLevelId String                @map("required_level_id") @db.Uuid
-  importance      RequirementImportance @default(IMPORTANT)
-  weight          Decimal?              @db.Decimal(10, 2)
-  description     String?               @db.Text
+  id              String                      @id @default(uuid()) @db.Uuid
+  companyId       String                      @map("company_id") @db.Uuid
+  jobId           String                      @map("job_id") @db.Uuid
+  competencyId    String                      @map("competency_id") @db.Uuid
+  requiredLevelId String                      @map("required_level_id") @db.Uuid
+  profileId       String?                     @map("profile_id") @db.Uuid
+  source          EntityProfileContentSource  @default(ADMIN)
+  status          CompetencyExpectationStatus @default(DRAFT)
+  aiRunId         String?                     @map("ai_run_id") @db.Uuid
+  importance      RequirementImportance       @default(IMPORTANT)
+  weight          Decimal?                    @db.Decimal(10, 2)
+  description     String?                     @db.Text
 
   job           Job             @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
   competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   requiredLevel CompetencyLevel @relation(fields: [requiredLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  profile       EntityProfile?  @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  aiRun         AiRun?          @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
-  @@unique([jobId, competencyId])
+  @@unique([jobId, competencyId, profileId])
   @@index([companyId, jobId])
+  @@index([companyId, jobId, status])
+  @@index([profileId, status])
   @@index([competencyId, requiredLevelId])
+  @@index([aiRunId])
   @@map("job_competencies")
 }
 
 model PositionCompetency {
-  id              String                @id @default(uuid()) @db.Uuid
-  companyId       String                @map("company_id") @db.Uuid
-  positionId      String                @map("position_id") @db.Uuid
-  competencyId    String                @map("competency_id") @db.Uuid
-  requiredLevelId String                @map("required_level_id") @db.Uuid
-  importance      RequirementImportance @default(IMPORTANT)
-  weight          Decimal?              @db.Decimal(10, 2)
-  description     String?               @db.Text
+  id              String                      @id @default(uuid()) @db.Uuid
+  companyId       String                      @map("company_id") @db.Uuid
+  positionId      String                      @map("position_id") @db.Uuid
+  competencyId    String                      @map("competency_id") @db.Uuid
+  requiredLevelId String                      @map("required_level_id") @db.Uuid
+  profileId       String?                     @map("profile_id") @db.Uuid
+  source          EntityProfileContentSource  @default(ADMIN)
+  status          CompetencyExpectationStatus @default(DRAFT)
+  aiRunId         String?                     @map("ai_run_id") @db.Uuid
+  importance      RequirementImportance       @default(IMPORTANT)
+  weight          Decimal?                    @db.Decimal(10, 2)
+  description     String?                     @db.Text
 
   position      Position        @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
   competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   requiredLevel CompetencyLevel @relation(fields: [requiredLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  profile       EntityProfile?  @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  aiRun         AiRun?          @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
-  @@unique([positionId, competencyId])
+  @@unique([positionId, competencyId, profileId])
   @@index([companyId, positionId])
+  @@index([companyId, positionId, status])
+  @@index([profileId, status])
   @@index([competencyId, requiredLevelId])
+  @@index([aiRunId])
   @@map("position_competencies")
 }
 
 // Expected competencies at company level.
 model CompanyCompetency {
-  id              String   @id @default(uuid()) @db.Uuid
-  companyId       String   @map("company_id") @db.Uuid
-  competencyId    String   @map("competency_id") @db.Uuid
-  expectedLevelId String   @map("expected_level_id") @db.Uuid
-  createdAt       DateTime @default(now()) @map("created_at")
+  id              String                      @id @default(uuid()) @db.Uuid
+  companyId       String                      @map("company_id") @db.Uuid
+  competencyId    String                      @map("competency_id") @db.Uuid
+  expectedLevelId String                      @map("expected_level_id") @db.Uuid
+  profileId       String?                     @map("profile_id") @db.Uuid
+  source          EntityProfileContentSource  @default(ADMIN)
+  status          CompetencyExpectationStatus @default(DRAFT)
+  aiRunId         String?                     @map("ai_run_id") @db.Uuid
+  createdAt       DateTime                    @default(now()) @map("created_at")
 
   company       Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   expectedLevel CompetencyLevel @relation(fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  profile       EntityProfile?  @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  aiRun         AiRun?          @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
-  @@unique([companyId, competencyId])
+  @@unique([companyId, competencyId, profileId])
   @@index([competencyId, expectedLevelId])
+  @@index([profileId, status])
+  @@index([aiRunId])
   @@map("company_competencies")
 }
 
 // Expected competencies for members of a department.
 model DepartmentCompetency {
-  id              String   @id @default(uuid()) @db.Uuid
-  companyId       String   @map("company_id") @db.Uuid
-  departmentId    String   @map("department_id") @db.Uuid
-  competencyId    String   @map("competency_id") @db.Uuid
-  expectedLevelId String   @map("expected_level_id") @db.Uuid
-  createdAt       DateTime @default(now()) @map("created_at")
+  id              String                      @id @default(uuid()) @db.Uuid
+  companyId       String                      @map("company_id") @db.Uuid
+  departmentId    String                      @map("department_id") @db.Uuid
+  competencyId    String                      @map("competency_id") @db.Uuid
+  expectedLevelId String                      @map("expected_level_id") @db.Uuid
+  profileId       String?                     @map("profile_id") @db.Uuid
+  source          EntityProfileContentSource  @default(ADMIN)
+  status          CompetencyExpectationStatus @default(DRAFT)
+  aiRunId         String?                     @map("ai_run_id") @db.Uuid
+  createdAt       DateTime                    @default(now()) @map("created_at")
 
   department    Department      @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
   competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   expectedLevel CompetencyLevel @relation(fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  profile       EntityProfile?  @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  aiRun         AiRun?          @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
-  @@unique([departmentId, competencyId])
+  @@unique([departmentId, competencyId, profileId])
   @@index([companyId, departmentId])
+  @@index([companyId, departmentId, status])
+  @@index([profileId, status])
   @@index([competencyId, expectedLevelId])
+  @@index([aiRunId])
   @@map("department_competencies")
+}
+
+// Links an ACTIVE department EntityProfile competency set to positions (no line copy).
+model DepartmentCompetencyPropagation {
+  id                     String                                 @id @default(uuid()) @db.Uuid
+  companyId              String                                 @map("company_id") @db.Uuid
+  departmentId           String                                 @map("department_id") @db.Uuid
+  sourceProfileId        String                                 @map("source_profile_id") @db.Uuid
+  scopeMode              DepartmentCompetencyPropagationScopeMode @map("scope_mode")
+  includeFuturePositions Boolean                                @default(true) @map("include_future_positions")
+  effectiveFrom          DateTime?                              @map("effective_from") @db.Date
+  effectiveTo            DateTime?                              @map("effective_to") @db.Date
+  status                 DepartmentCompetencyPropagationStatus  @default(ACTIVE)
+  createdById            String                                 @map("created_by") @db.Uuid
+  createdAt              DateTime                               @default(now()) @map("created_at")
+  updatedAt              DateTime                               @updatedAt @map("updated_at")
+  cancelledAt            DateTime?                              @map("cancelled_at")
+  cancelledById          String?                                @map("cancelled_by") @db.Uuid
+
+  company        Company                                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department     Department                                 @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  sourceProfile  EntityProfile                              @relation("DepartmentCompetencyPropagationSourceProfile", fields: [sourceProfileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  createdBy      User                                       @relation("DepartmentCompetencyPropagationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy    User?                                      @relation("DepartmentCompetencyPropagationCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  positionTargets DepartmentCompetencyPropagationPosition[]
+
+  @@unique([id, companyId])
+  @@index([companyId, departmentId, status])
+  @@index([companyId, sourceProfileId, status])
+  @@index([companyId, status, scopeMode])
+  @@map("department_competency_propagations")
+}
+
+model DepartmentCompetencyPropagationPosition {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  propagationId String   @map("propagation_id") @db.Uuid
+  positionId    String   @map("position_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  company     Company                           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  propagation DepartmentCompetencyPropagation   @relation(fields: [propagationId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  position    Position                          @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([propagationId, positionId])
+  @@unique([id, companyId])
+  @@index([companyId, positionId])
+  @@map("department_competency_propagation_positions")
 }
 
 // Individual expected competencies for one employee (an override on top of
 // company / department / job / position expectations). The employee and the
 // competency are pinned to the same company by composite foreign keys.
 model PersonCompetency {
-  id              String   @id @default(uuid()) @db.Uuid
-  companyId       String   @map("company_id") @db.Uuid
-  employeeId      String   @map("employee_id") @db.Uuid
-  competencyId    String   @map("competency_id") @db.Uuid
-  expectedLevelId String   @map("expected_level_id") @db.Uuid
-  createdAt       DateTime @default(now()) @map("created_at")
+  id              String                      @id @default(uuid()) @db.Uuid
+  companyId       String                      @map("company_id") @db.Uuid
+  employeeId      String                      @map("employee_id") @db.Uuid
+  competencyId    String                      @map("competency_id") @db.Uuid
+  expectedLevelId String                      @map("expected_level_id") @db.Uuid
+  profileId       String?                     @map("profile_id") @db.Uuid
+  source          EntityProfileContentSource  @default(ADMIN)
+  status          CompetencyExpectationStatus @default(DRAFT)
+  aiRunId         String?                     @map("ai_run_id") @db.Uuid
+  createdAt       DateTime                    @default(now()) @map("created_at")
 
   employee      Employee        @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   competency    Competency      @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   expectedLevel CompetencyLevel @relation(fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
+  profile       EntityProfile?  @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  aiRun         AiRun?          @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
-  @@unique([employeeId, competencyId])
+  @@unique([employeeId, competencyId, profileId])
   @@index([companyId, employeeId])
+  @@index([companyId, employeeId, status])
+  @@index([profileId, status])
   @@index([competencyId, expectedLevelId])
+  @@index([aiRunId])
   @@map("person_competencies")
 }
 
@@ -1147,6 +1366,8 @@ model PerformanceGoal {
   startDate            DateTime?  @map("start_date") @db.Date
   dueDate              DateTime?  @map("due_date") @db.Date
   status               GoalStatus @default(DRAFT)
+  goalDefinitionId     String?    @map("goal_definition_id") @db.Uuid
+  definitionSnapshot   Json?      @map("definition_snapshot")
   createdById          String     @map("created_by") @db.Uuid
 
   company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -1161,6 +1382,7 @@ model PerformanceGoal {
   updates                   PerformanceGoalUpdate[]
   evaluationItems           PerformanceEvaluationItem[]
   profilePerformanceEntries ProfilePerformanceEntry[]
+  goalDefinition            PerformanceGoalDefinition?  @relation(fields: [goalDefinitionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([id, companyId])
   @@unique([id, companyId, employeeId])
@@ -1170,6 +1392,7 @@ model PerformanceGoal {
   @@index([parentGoalId])
   @@index([positionAssignmentId])
   @@index([createdById])
+  @@index([goalDefinitionId])
   @@map("performance_goals")
 }
 
@@ -1531,6 +1754,15 @@ model User {
   auditLogs                    AuditLog[]
   cancelledPositionAssignments EmployeePositionAssignment[] @relation("EmployeePositionAssignmentCancelledBy")
   deletedPositionAssignments   EmployeePositionAssignment[] @relation("EmployeePositionAssignmentDeletedBy")
+  entityProfilesCreated        EntityProfile[]                @relation("EntityProfileCreatedBy")
+  entityProfilesApproved       EntityProfile[]                @relation("EntityProfileApprovedBy")
+  aiRunsRequested              AiRun[]                        @relation("AiRunRequestedBy")
+  aiRunsApproved               AiRun[]                        @relation("AiRunApprovedBy")
+  goalDefinitionsCreated       PerformanceGoalDefinition[]    @relation("GoalDefinitionCreatedBy")
+  goalDefinitionsApproved      PerformanceGoalDefinition[]    @relation("GoalDefinitionApprovedBy")
+  goalAlignmentsCreated        GoalAlignment[]
+  departmentCompetencyPropagationsCreated  DepartmentCompetencyPropagation[] @relation("DepartmentCompetencyPropagationCreatedBy")
+  departmentCompetencyPropagationsCancelled DepartmentCompetencyPropagation[] @relation("DepartmentCompetencyPropagationCancelledBy")
 
   @@map("users")
 }
@@ -1543,7 +1775,7 @@ model User {
 // SUPER_ADMIN assignment uses UserCompanyRole.companyId = null.
 // COMPANY_ADMIN assignment uses UserCompanyRole.companyId = a valid company ID.
 //
-// HR_MANAGER, HR_SPECIALIST, EMPLOYEE, and other organizational titles
+// System roles (global): SUPER_ADMIN, COMPANY_ADMIN, EMPLOYEE. Other titles are company-owned custom roles.
 // are not system roles. They are represented by Position.
 model Role {
   id          String  @id @default(uuid()) @db.Uuid
@@ -1852,6 +2084,193 @@ model AuditLog {
   @@index([companyId, entityType, entityId, createdAt])
   @@index([userId, createdAt])
   @@map("audit_logs")
+}
+
+// ============================================================
+// 11) Versioned entity profiles & AI runs (Phase 2)
+// ============================================================
+//
+// Organizational profile versions per owner (Company / Department / Position /
+// Job / Employee). Independent from EmployeeProfile human-input layer.
+// Owner CHECK and partial ACTIVE uniques live in database_constraints.sql.
+
+model EntityProfile {
+  id            String              @id @default(uuid()) @db.Uuid
+  companyId     String              @map("company_id") @db.Uuid
+  scope         EntityProfileScope
+  departmentId  String?             @map("department_id") @db.Uuid
+  positionId    String?             @map("position_id") @db.Uuid
+  jobId         String?             @map("job_id") @db.Uuid
+  employeeId    String?             @map("employee_id") @db.Uuid
+  version       Int                 @default(1)
+  status        EntityProfileStatus @default(DRAFT)
+  effectiveFrom DateTime?           @map("effective_from") @db.Date
+  effectiveTo   DateTime?           @map("effective_to") @db.Date
+  createdById   String              @map("created_by") @db.Uuid
+  approvedById  String?             @map("approved_by") @db.Uuid
+  approvedAt    DateTime?           @map("approved_at")
+  activatedAt   DateTime?           @map("activated_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department Department? @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  position   Position?   @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  job        Job?        @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  employee   Employee?   @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  createdBy  User        @relation("EntityProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User?       @relation("EntityProfileApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  sections             EntityProfileSection[]
+  aiRuns               AiRun[]
+  goalDefinitions      PerformanceGoalDefinition[]
+  jobCompetencies      JobCompetency[]
+  positionCompetencies PositionCompetency[]
+  companyCompetencies  CompanyCompetency[]
+  departmentCompetencies DepartmentCompetency[]
+  personCompetencies   PersonCompetency[]
+  departmentCompetencyPropagations DepartmentCompetencyPropagation[] @relation("DepartmentCompetencyPropagationSourceProfile")
+
+  @@unique([id, companyId])
+  @@index([companyId, scope, status])
+  @@index([companyId, departmentId, status])
+  @@index([companyId, positionId, status])
+  @@index([companyId, jobId, status])
+  @@index([companyId, employeeId, status])
+  @@index([createdById])
+  @@index([approvedById])
+  @@map("entity_profiles")
+}
+
+// companyId is pinned to the parent EntityProfile via composite FK
+// (profile_id, company_id) -> entity_profiles(id, company_id).
+model EntityProfileSection {
+  id          String                     @id @default(uuid()) @db.Uuid
+  companyId   String                     @map("company_id") @db.Uuid
+  profileId   String                     @map("profile_id") @db.Uuid
+  sectionType EntityProfileSectionType   @map("section_type")
+  source      EntityProfileContentSource
+  status      EntityProfileSectionStatus @default(DRAFT)
+  summary     String?                    @db.Text
+  aiRunId     String?                    @map("ai_run_id") @db.Uuid
+  metadata    Json?
+  createdAt   DateTime                   @default(now()) @map("created_at")
+  updatedAt   DateTime                   @updatedAt @map("updated_at")
+
+  profile EntityProfile @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  aiRun   AiRun?        @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([profileId, sectionType])
+  @@unique([id, companyId])
+  @@index([profileId, status])
+  @@index([aiRunId])
+  @@map("entity_profile_sections")
+}
+
+model AiRun {
+  id              String               @id @default(uuid()) @db.Uuid
+  companyId       String               @map("company_id") @db.Uuid
+  scope           EntityProfileScope
+  departmentId    String?              @map("department_id") @db.Uuid
+  positionId      String?              @map("position_id") @db.Uuid
+  jobId           String?              @map("job_id") @db.Uuid
+  employeeId      String?              @map("employee_id") @db.Uuid
+  entityProfileId String?              @map("entity_profile_id") @db.Uuid
+  targetSection   AiRunTargetSection   @map("target_section")
+  status          AiRunStatus          @default(PENDING)
+  inputSnapshot   Json                 @map("input_snapshot")
+  inputHash       String               @map("input_hash")
+  output          Json?
+  model           String?
+  promptVersion   String?              @map("prompt_version")
+  error           String?              @db.Text
+  idempotencyKey  String?              @map("idempotency_key")
+  requestedById   String               @map("requested_by") @db.Uuid
+  approvedById    String?              @map("approved_by") @db.Uuid
+  appliedAt       DateTime?            @map("applied_at")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department    Department?   @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  position      Position?     @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  job           Job?          @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  employee      Employee?     @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  entityProfile EntityProfile? @relation(fields: [entityProfileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  requestedBy   User          @relation("AiRunRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy    User?         @relation("AiRunApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  sections               EntityProfileSection[]
+  jobCompetencies        JobCompetency[]
+  positionCompetencies   PositionCompetency[]
+  companyCompetencies    CompanyCompetency[]
+  departmentCompetencies DepartmentCompetency[]
+  personCompetencies     PersonCompetency[]
+
+  @@unique([id, companyId])
+  @@index([companyId, scope, status])
+  @@index([companyId, entityProfileId])
+  @@index([requestedById])
+  @@index([approvedById])
+  @@map("ai_runs")
+}
+
+// Phase 3: organizational performance goal definitions (per EntityProfile version).
+model PerformanceGoalDefinition {
+  id                String                          @id @default(uuid()) @db.Uuid
+  companyId         String                          @map("company_id") @db.Uuid
+  profileId         String                          @map("profile_id") @db.Uuid
+  title             String
+  description       String?                         @db.Text
+  measurementMethod String?                         @map("measurement_method") @db.Text
+  targetValue       Decimal?                        @map("target_value") @db.Decimal(18, 4)
+  unit              String?
+  weight            Decimal?                        @db.Decimal(10, 2)
+  priority          Int?
+  sortOrder         Int                             @default(0) @map("sort_order")
+  source            EntityProfileContentSource
+  status            PerformanceGoalDefinitionStatus @default(DRAFT)
+  createdById       String                          @map("created_by") @db.Uuid
+  approvedById      String?                         @map("approved_by") @db.Uuid
+  approvedAt        DateTime?                       @map("approved_at")
+  createdAt         DateTime                        @default(now()) @map("created_at")
+  updatedAt         DateTime                        @updatedAt @map("updated_at")
+
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  profile          EntityProfile    @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  createdBy        User             @relation("GoalDefinitionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy       User?            @relation("GoalDefinitionApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  operationalGoals PerformanceGoal[]
+  alignmentsFrom   GoalAlignment[]  @relation("GoalAlignmentFrom")
+  alignmentsTo     GoalAlignment[]  @relation("GoalAlignmentTo")
+
+  @@unique([id, companyId])
+  @@index([profileId, status])
+  @@index([companyId, status])
+  @@index([createdById])
+  @@index([approvedById])
+  @@map("performance_goal_definitions")
+}
+
+model GoalAlignment {
+  id               String            @id @default(uuid()) @db.Uuid
+  companyId        String            @map("company_id") @db.Uuid
+  fromDefinitionId String            @map("from_definition_id") @db.Uuid
+  toDefinitionId   String            @map("to_definition_id") @db.Uuid
+  alignmentType    GoalAlignmentType @map("alignment_type")
+  createdById      String            @map("created_by") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  company        Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  fromDefinition PerformanceGoalDefinition @relation("GoalAlignmentFrom", fields: [fromDefinitionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  toDefinition   PerformanceGoalDefinition @relation("GoalAlignmentTo", fields: [toDefinitionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  createdBy      User                      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, fromDefinitionId, toDefinitionId, alignmentType])
+  @@index([fromDefinitionId])
+  @@index([toDefinitionId])
+  @@index([createdById])
+  @@map("goal_alignments")
 }
 
 // ============================================================

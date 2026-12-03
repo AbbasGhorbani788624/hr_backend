@@ -1,5 +1,6 @@
 import { createError } from "../../errors/error.js";
-import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
+import { assertOrganizationPermission } from "../rbac/organization.authorization.js";
 
 const profileSelect = {
   name: true,
@@ -105,7 +106,12 @@ const handlePrismaError = (error) => {
 };
 
 export const getCompanyProfile = async (fastify, userId, companyId) => {
-  await assertCompanyAdmin(fastify.prisma, userId, companyId);
+  await assertOrganizationPermission(
+    fastify.prisma,
+    userId,
+    companyId,
+    PERMISSIONS.COMPANY_PROFILE_READ,
+  );
 
   return findCompanyProfile(fastify.prisma, companyId);
 };
@@ -120,7 +126,12 @@ export const updateCompanyProfile = async (
 
   try {
     return await fastify.prisma.$transaction(async (tx) => {
-      await assertCompanyAdmin(tx, userId, companyId);
+      await assertOrganizationPermission(
+        tx,
+        userId,
+        companyId,
+        PERMISSIONS.COMPANY_PROFILE_WRITE,
+      );
 
       return tx.company.update({
         where: {

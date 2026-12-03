@@ -1,4 +1,8 @@
 import { createError } from "../../errors/error.js";
+import {
+  effectiveCompetencyLineWhere,
+  replaceAndApplyOwnerCompetenciesTx,
+} from "../entity-profile/competency-profile.service.js";
 import { hasOwn } from "../../utils/object.js";
 import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
 import { generateTitleCode } from "../../utils/titleCode.js";
@@ -424,10 +428,7 @@ export const listJobCompetencies = async (fastify, companyId, jobId) => {
   await findJob(fastify.prisma, companyId, jobId, { id: true });
 
   const competencies = await fastify.prisma.jobCompetency.findMany({
-    where: {
-      companyId,
-      jobId,
-    },
+    where: effectiveCompetencyLineWhere({ companyId, jobId }),
     orderBy: [{ competency: { name: "asc" } }, { id: "asc" }],
     select: jobCompetencySelect,
   });
@@ -440,6 +441,7 @@ export const replaceJobCompetencies = async (
   companyId,
   jobId,
   input,
+  createdById,
 ) => {
   const competencyIds = input.competencies.map((item) => item.competencyId);
 
@@ -513,46 +515,37 @@ export const replaceJobCompetencies = async (
       }
 
       const existingWeights = await tx.jobCompetency.findMany({
-        where: { companyId, jobId },
+        where: effectiveCompetencyLineWhere({ companyId, jobId }),
         select: { competencyId: true, weight: true },
       });
       const weightsByCompetencyId = new Map(
         existingWeights.map((item) => [item.competencyId, item.weight]),
       );
 
-      await tx.jobCompetency.deleteMany({
-        where: {
-          companyId,
-          jobId,
-        },
-      });
+      const lines = input.competencies.map((item) => ({
+        competencyId: item.competencyId,
+        requiredLevelId: item.requiredLevelId,
+        importance: item.importance ?? "IMPORTANT",
+        weight: hasOwn(item, "weight")
+          ? item.weight ?? null
+          : (weightsByCompetencyId.get(item.competencyId) ?? null),
+        description: normalizeNullableText(item.description),
+      }));
 
-      if (input.competencies.length > 0) {
-        await tx.jobCompetency.createMany({
-          data: input.competencies.map((item) => ({
-            companyId,
-            jobId,
-            competencyId: item.competencyId,
-            requiredLevelId: item.requiredLevelId,
-            importance: item.importance ?? "IMPORTANT",
-            weight: hasOwn(item, "weight")
-              ? item.weight ?? null
-              : (weightsByCompetencyId.get(item.competencyId) ?? null),
-            description: normalizeNullableText(item.description),
-          })),
-        });
-      }
-
-      const updated = await tx.jobCompetency.findMany({
-        where: {
-          companyId,
-          jobId,
-        },
-        orderBy: [{ competency: { name: "asc" } }, { id: "asc" }],
+      return replaceAndApplyOwnerCompetenciesTx(tx, {
+        companyId,
+        scope: "JOB",
+        owner: { jobId },
+        createdById: createdById ?? companyId,
+        lines,
+        extraLineFields: (item) => ({
+          importance: item.importance,
+          weight: item.weight,
+          description: item.description,
+        }),
         select: jobCompetencySelect,
+        mapRow: mapJobCompetencyWeight,
       });
-
-      return updated.map(mapJobCompetencyWeight);
     });
   } catch (error) {
     if (error?.code === "P2002") {

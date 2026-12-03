@@ -98,6 +98,9 @@ const createAssignmentSchema = {
           { type: "null" },
         ],
       },
+      workDepartmentId: {
+        anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
+      },
     },
   },
 };
@@ -131,6 +134,9 @@ const updateAssignmentSchema = {
         type: "string",
         enum: ["ACTIVE", "SUSPENDED", "ENDED"],
       },
+      workDepartmentId: {
+        anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
+      },
     },
   },
 };
@@ -143,6 +149,7 @@ const rejectUnknownAssignmentFields = async (request) => {
     "endDate",
     "allocationPercentage",
     "status",
+    "workDepartmentId",
   ]);
   const unknownFields = Object.keys(request.body ?? {}).filter(
     (field) => !allowedFields.has(field),

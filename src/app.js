@@ -17,6 +17,17 @@ import positionRoutes from "./modules/positions/position.routes.js";
 import jobRoutes from "./modules/jobs/job.routes.js";
 import personProfileRoutes from "./modules/person-profile/personProfile.routes.js";
 import positionAssignmentRoutes from "./modules/position-assignments/position-assignment.routes.js";
+import goalDefinitionRoutes from "./modules/goal-definitions/goal-definition.routes.js";
+import entityProfileRoutes from "./modules/entity-profile/entity-profile.routes.js";
+import departmentRoutes from "./modules/departments/department.routes.js";
+import roleRoutes from "./modules/rbac/role.routes.js";
+import profileResolutionRoutes from "./modules/profile-resolution/profile-resolution.routes.js";
+import evaluationRoutes from "./modules/evaluations/evaluation.routes.js";
+import employeeCompetencyRoutes from "./modules/employee-competencies/employee-competency.routes.js";
+import positionJobRequirementRoutes from "./modules/position-job-requirements/position-job-requirement.routes.js";
+import employeeAssignmentAdminRoutes from "./modules/employee-assignments/employee-assignment.admin.routes.js";
+import departmentCompetencyPropagationRoutes from "./modules/competency-propagation/department-competency-propagation.routes.js";
+import competencyEffectiveRoutes from "./modules/competency-effective/competency-effective.routes.js";
 import authPlugin from "./plugins/auth.js";
 import rateLimit from "@fastify/rate-limit";
 
@@ -93,6 +104,50 @@ await app.register(jobRoutes, {
 
 await app.register(personProfileRoutes, {
   prefix: "/api/me/profile/person",
+});
+
+await app.register(goalDefinitionRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(entityProfileRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(departmentRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(roleRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(profileResolutionRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(evaluationRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(employeeCompetencyRoutes, {
+  prefix: "/api/companies/:companyId/employee-competencies",
+});
+
+await app.register(positionJobRequirementRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(employeeAssignmentAdminRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(departmentCompetencyPropagationRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(competencyEffectiveRoutes, {
+  prefix: "/api/companies/:companyId",
 });
 
 app.setErrorHandler((error, request, reply) => {

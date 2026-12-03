@@ -148,9 +148,24 @@ test("hard delete is rejected when job or position history exists", async () => 
 test("replacing job and position requirements preserves stored weights", async () => {
   const competencyId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const levelId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const actorUserId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
   const jobRows = [];
   const positionRows = [];
   const makeRequirementsPrisma = (modelName, rows) => {
+    let profileCounter = 0;
+    const profiles = [];
+    const createProfile = (data) => {
+      const profile = {
+        id: `profile-${++profileCounter}`,
+        ...data,
+        sections: [
+          { sectionType: "COMPETENCY", status: "DRAFT" },
+          { sectionType: "PERFORMANCE", status: "DRAFT" },
+        ],
+      };
+      profiles.push(profile);
+      return profile;
+    };
     const tx = {
       job: { findFirst: async () => ({ id: jobId }) },
       position: { findFirst: async () => ({ id: positionId }) },
@@ -158,18 +173,87 @@ test("replacing job and position requirements preserves stored weights", async (
       competencyLevel: {
         findMany: async () => [{ id: levelId, competencyId }],
       },
-      [modelName]: {
-        findMany: async () =>
-          rows.length
-            ? rows.map((row) => ({ competencyId: row.competencyId, weight: row.weight }))
-            : [{ competencyId, weight: 12.5 }],
-        deleteMany: async () => {
-          rows.splice(0, rows.length);
-          return { count: 1 };
+      entityProfile: {
+        findFirst: async ({ where }) => {
+          if (where?.id) {
+            const profile =
+              profiles.find(
+                (item) =>
+                  item.id === where.id &&
+                  (!where.companyId || item.companyId === where.companyId),
+              ) ?? null;
+            if (profile) {
+              return profile;
+            }
+          }
+          if (where?.status?.in) {
+            return (
+              profiles.find((profile) => where.status.in.includes(profile.status)) ??
+              null
+            );
+          }
+          return null;
         },
+        aggregate: async () => ({ _max: { version: profiles.length } }),
+        create: async ({ data }) => createProfile({ ...data, status: "DRAFT" }),
+        updateMany: async () => ({ count: 0 }),
+        update: async ({ data, where }) => {
+          const profile = profiles.find((item) => item.id === where.id);
+          Object.assign(profile, data);
+          return { ...profile, sections: profile.sections };
+        },
+        findUnique: async ({ where }) =>
+          profiles.find((profile) => profile.id === where.id) ?? null,
+      },
+      entityProfileSection: {
+        createMany: async () => ({}),
+        updateMany: async () => ({}),
+      },
+      [modelName]: {
+        findMany: async (args) => {
+          const selectKeys = args?.select ? Object.keys(args.select) : [];
+          const weightPreservationQuery =
+            selectKeys.length === 2 &&
+            selectKeys.includes("competencyId") &&
+            selectKeys.includes("weight");
+
+          if (weightPreservationQuery) {
+            return rows.length
+              ? rows
+                  .filter((row) => row.status === "ACTIVE")
+                  .map((row) => ({
+                    competencyId: row.competencyId,
+                    weight: row.weight,
+                  }))
+              : [{ competencyId, weight: 12.5 }];
+          }
+          if (args?.where?.profileId) {
+            return rows.filter((row) => row.profileId === args.where.profileId);
+          }
+          if (args?.where?.status === "ACTIVE" || args?.where?.OR) {
+            return rows.filter((row) => row.status === "ACTIVE");
+          }
+          return rows;
+        },
+        deleteMany: async () => ({ count: 0 }),
         createMany: async ({ data }) => {
           rows.push(...data);
           return { count: data.length };
+        },
+        updateMany: async ({ data, where }) => {
+          for (const row of rows) {
+            const statusFilter = where?.status?.in;
+            if (where?.profileId && row.profileId === where.profileId) {
+              if (!statusFilter || statusFilter.includes(row.status)) {
+                row.status = data.status;
+              }
+              continue;
+            }
+            if (where?.status === "ACTIVE" && row.status === "ACTIVE") {
+              row.status = data.status;
+            }
+          }
+          return { count: 1 };
         },
       },
     };
@@ -184,6 +268,7 @@ test("replacing job and position requirements preserves stored weights", async (
     companyId,
     jobId,
     input,
+    actorUserId,
   );
   await replacePositionCompetencies(
     {
@@ -192,8 +277,11 @@ test("replacing job and position requirements preserves stored weights", async (
     companyId,
     positionId,
     input,
+    actorUserId,
   );
 
-  assert.equal(jobRows[0].weight, 12.5);
-  assert.equal(positionRows[0].weight, 12.5);
+  const activeJob = jobRows.find((row) => row.status === "ACTIVE");
+  const activePosition = positionRows.find((row) => row.status === "ACTIVE");
+  assert.equal(activeJob.weight, 12.5);
+  assert.equal(activePosition.weight, 12.5);
 });

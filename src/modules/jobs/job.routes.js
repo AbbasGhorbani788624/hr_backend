@@ -1,4 +1,6 @@
 import resolveCompanyAdminContext from "../competency-categories/companyContext.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as jobController from "./job.controller.js";
 
 const statuses = ["ACTIVE", "INACTIVE"];
@@ -182,7 +184,15 @@ const jobCompetenciesSchema = {
 };
 
 export default async function jobRoutes(fastify) {
-  const preHandler = [fastify.authenticate, resolveCompanyAdminContext];
+  const tenantAuth = [fastify.authenticate, resolveCompanyAdminContext];
+  const readAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.JOBS_READ),
+  ];
+  const writeAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.JOBS_WRITE),
+  ];
 
   fastify.get(
     "/:jobId/competencies",
@@ -190,7 +200,7 @@ export default async function jobRoutes(fastify) {
       schema: {
         params: jobCompetenciesParamsSchema,
       },
-      preHandler,
+      preHandler: readAuth,
     },
     jobController.listCompetencies,
   );
@@ -199,7 +209,7 @@ export default async function jobRoutes(fastify) {
     "/:jobId/competencies",
     {
       schema: jobCompetenciesSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     jobController.updateCompetencies,
   );
@@ -208,7 +218,7 @@ export default async function jobRoutes(fastify) {
     "/",
     {
       schema: listJobsSchema,
-      preHandler,
+      preHandler: readAuth,
     },
     jobController.list,
   );
@@ -217,7 +227,7 @@ export default async function jobRoutes(fastify) {
     "/",
     {
       schema: createJobSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     jobController.create,
   );
@@ -226,7 +236,7 @@ export default async function jobRoutes(fastify) {
     "/:id",
     {
       schema: updateJobSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     jobController.update,
   );
@@ -235,7 +245,7 @@ export default async function jobRoutes(fastify) {
     "/:id",
     {
       schema: jobIdSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     jobController.remove,
   );

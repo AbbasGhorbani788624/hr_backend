@@ -69,6 +69,7 @@ export const updateCompetencies = async (request, reply) => {
     request.auth.companyId,
     request.params.id,
     request.body,
+    request.auth.userId,
   );
 
   return success(reply, result, "شایستگی‌های پست با موفقیت ویرایش شد");

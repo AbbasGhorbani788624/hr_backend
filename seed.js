@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
+import { PERMISSION_CATALOG, SYSTEM_ROLE_CODES } from "./src/modules/rbac/permissions.catalog.js";
 
 const prisma = new PrismaClient();
 
@@ -53,6 +54,54 @@ const ensureSystemRole = async (tx, roleData) => {
   return role;
 };
 
+const ensurePermissions = async (tx) => {
+  const permissionsByCode = {};
+
+  for (const entry of PERMISSION_CATALOG) {
+    const row = await tx.permission.upsert({
+      where: { code: entry.code },
+      create: {
+        code: entry.code,
+        module: entry.module,
+        action: entry.action,
+        description: entry.description,
+      },
+      update: {
+        module: entry.module,
+        action: entry.action,
+        description: entry.description,
+      },
+    });
+    permissionsByCode[entry.code] = row;
+  }
+
+  return permissionsByCode;
+};
+
+const syncCompanyAdminPermissions = async (tx, companyAdminRoleId, permissionsByCode) => {
+  for (const entry of PERMISSION_CATALOG) {
+    if (!entry.assignable) {
+      continue;
+    }
+    const permission = permissionsByCode[entry.code];
+    await tx.rolePermission.upsert({
+      where: {
+        roleId_permissionId_scope: {
+          roleId: companyAdminRoleId,
+          permissionId: permission.id,
+          scope: "COMPANY",
+        },
+      },
+      create: {
+        roleId: companyAdminRoleId,
+        permissionId: permission.id,
+        scope: "COMPANY",
+      },
+      update: {},
+    });
+  }
+};
+
 const seed = async () => {
   const firstName = process.env.SUPER_ADMIN_FIRST_NAME?.trim();
   const lastName = process.env.SUPER_ADMIN_LAST_NAME?.trim();
@@ -79,6 +128,13 @@ const seed = async () => {
     for (const roleData of systemRoles) {
       roles[roleData.code] = await ensureSystemRole(tx, roleData);
     }
+
+    const permissionsByCode = await ensurePermissions(tx);
+    await syncCompanyAdminPermissions(
+      tx,
+      roles[SYSTEM_ROLE_CODES.COMPANY_ADMIN].id,
+      permissionsByCode,
+    );
 
     // 2. Find Super Admin user
     const users = await tx.user.findMany({

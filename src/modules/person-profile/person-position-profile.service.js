@@ -1,80 +1,31 @@
 import { createError } from "../../errors/error.js";
+import { assertValidWorkDepartment } from "../departments/department.validation.js";
+import { resolveWorkDepartmentId } from "../departments/work-department.js";
 import { formatDate, parseDate } from "../../utils/dates.js";
 import { hasOwn } from "../../utils/object.js";
 import { normalizeNullableText } from "../../utils/text.js";
 import { getAuthenticatedEmployee } from "./personProfileContext.js";
-
-const todayUtc = () => {
-  const now = new Date();
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
-};
+import { demoteOverlappingPrimaryPositionAssignments } from "../employee-assignments/assignment-primary.js";
+import {
+  assertMutablePositionAssignment,
+  normalizePositionAssignmentState,
+  validatePositionAssignmentDateRange,
+} from "../employee-assignments/position-assignment.rules.js";
 
 const formatTimestamp = (value) =>
   value instanceof Date ? value.toISOString() : value;
 
-const validateAssignmentDateRange = (startDate, endDate) => {
-  if (endDate && endDate < startDate) {
-    throw createError(
-      "تاریخ پایان تصدی نمی‌تواند قبل از تاریخ شروع باشد",
-      400,
-      "INVALID_POSITION_ASSIGNMENT_DATES",
-    );
+const validateAssignmentDateRange = validatePositionAssignmentDateRange;
+
+const assertWorkDepartmentForCompany = async (tx, companyId, workDepartmentId) => {
+  if (workDepartmentId == null) {
+    return null;
   }
+  await assertValidWorkDepartment(tx, companyId, workDepartmentId);
+  return workDepartmentId;
 };
 
-const normalizeAssignmentState = (input, current) => {
-  const startDate = hasOwn(input, "startDate")
-    ? parseDate(input.startDate)
-    : current.startDate;
-  let endDate = hasOwn(input, "endDate")
-    ? parseDate(input.endDate)
-    : (current.endDate ?? null);
-  const status = input.status ?? current.status;
-  let isPrimary = input.isPrimary ?? current.isPrimary;
-
-  if (
-    status === "ENDED" &&
-    current.status !== "ENDED" &&
-    !hasOwn(input, "endDate") &&
-    !endDate
-  ) {
-    endDate = todayUtc();
-  }
-
-  if (
-    status === "ACTIVE" &&
-    current.status === "ENDED" &&
-    !hasOwn(input, "endDate")
-  ) {
-    endDate = null;
-  }
-
-  if (status === "ENDED" && !endDate) {
-    throw createError(
-      "برای انتساب خاتمه‌یافته، تاریخ پایان الزامی است",
-      400,
-      "POSITION_ASSIGNMENT_END_DATE_REQUIRED",
-    );
-  }
-
-  if (status !== "ACTIVE") {
-    if (input.isPrimary === true) {
-      throw createError(
-        "فقط انتساب فعال می‌تواند پست اصلی باشد",
-        409,
-        "INACTIVE_POSITION_CANNOT_BE_PRIMARY",
-      );
-    }
-
-    isPrimary = false;
-  }
-
-  validateAssignmentDateRange(startDate, endDate);
-
-  return { startDate, endDate, status, isPrimary };
-};
+const normalizeAssignmentState = normalizePositionAssignmentState;
 
 const positionCompetencySelect = {
   competencyId: true,
@@ -118,6 +69,7 @@ const positionSelect = {
   status: true,
   positionType: true,
   managementLevel: true,
+  departmentId: true,
   department: {
     select: {
       id: true,
@@ -414,46 +366,13 @@ const demoteOverlappingPrimaryAssignments = async (
   context,
   assignmentRange,
   excludedAssignmentId = null,
-) => {
-  await tx.employeePositionAssignment.updateMany({
-    where: {
-      companyId: context.companyId,
-      employeeId: context.id,
-      isPrimary: true,
-      status: {
-        in: ["ACTIVE", "ENDED"],
-      },
-      deletedAt: null,
-      ...(excludedAssignmentId
-        ? {
-            id: {
-              not: excludedAssignmentId,
-            },
-          }
-        : {}),
-      ...(assignmentRange.endDate
-        ? {
-            startDate: {
-              lte: assignmentRange.endDate,
-            },
-          }
-        : {}),
-      OR: [
-        {
-          endDate: null,
-        },
-        {
-          endDate: {
-            gte: assignmentRange.startDate,
-          },
-        },
-      ],
-    },
-    data: {
-      isPrimary: false,
-    },
-  });
-};
+) =>
+  demoteOverlappingPrimaryPositionAssignments(
+    tx,
+    { companyId: context.companyId, employeeId: context.id },
+    assignmentRange,
+    excludedAssignmentId,
+  );
 
 const lockEmployeePositionProfile = async (tx, employeeId) => {
   await tx.$queryRaw`
@@ -567,6 +486,7 @@ export const getPersonPositionProfile = async (fastify, userId) => {
         deletionReason: true,
         deletedAt: true,
         deletedById: true,
+        workDepartmentId: true,
         position: {
           select: positionSelect,
         },
@@ -651,6 +571,8 @@ export const getPersonPositionProfile = async (fastify, userId) => {
     return {
       id: assignment.id,
       positionId: assignment.positionId,
+      workDepartmentId: assignment.workDepartmentId ?? null,
+      effectiveWorkDepartmentId: resolveWorkDepartmentId(assignment, assignment.position),
       assignmentType: assignment.assignmentType,
       isPrimary: assignment.isPrimary,
       startDate: formatDate(assignment.startDate),
@@ -762,6 +684,14 @@ export const createPersonPositionAssignment = async (
         });
       }
 
+      const workDepartmentId = hasOwn(input, "workDepartmentId")
+        ? await assertWorkDepartmentForCompany(
+            tx,
+            context.companyId,
+            input.workDepartmentId,
+          )
+        : null;
+
       return tx.employeePositionAssignment.create({
         data: {
           companyId: context.companyId,
@@ -772,6 +702,7 @@ export const createPersonPositionAssignment = async (
           startDate,
           endDate,
           allocationPercentage: input.allocationPercentage ?? null,
+          workDepartmentId,
         },
         select: {
           id: true,
@@ -824,6 +755,7 @@ export const updatePersonPositionAssignment = async (
           allocationPercentage: true,
           status: true,
           deletedAt: true,
+          workDepartmentId: true,
         },
       });
 
@@ -835,29 +767,7 @@ export const updatePersonPositionAssignment = async (
         );
       }
 
-      if (current.deletedAt) {
-        throw createError(
-          "انتساب حذف‌شده قابل ویرایش یا فعال‌سازی مجدد نیست",
-          409,
-          "DELETED_POSITION_ASSIGNMENT_IMMUTABLE",
-        );
-      }
-
-      if (current.status === "CANCELLED") {
-        throw createError(
-          "انتساب لغوشده قابل ویرایش یا فعال‌سازی مجدد نیست",
-          409,
-          "CANCELLED_POSITION_ASSIGNMENT_IMMUTABLE",
-        );
-      }
-
-      if (current.status === "ENDED") {
-        throw createError(
-          "انتساب خاتمه‌یافته فقط‌خواندنی است و دوباره قابل ویرایش یا فعال‌سازی نیست",
-          409,
-          "ENDED_POSITION_ASSIGNMENT_IMMUTABLE",
-        );
-      }
+      assertMutablePositionAssignment(current);
 
       const state = normalizeAssignmentState(input, current);
       if (state.isPrimary) {
@@ -869,6 +779,16 @@ export const updatePersonPositionAssignment = async (
         );
       }
 
+      const workDepartmentPatch = hasOwn(input, "workDepartmentId")
+        ? {
+            workDepartmentId: await assertWorkDepartmentForCompany(
+              tx,
+              context.companyId,
+              input.workDepartmentId,
+            ),
+          }
+        : {};
+
       await tx.employeePositionAssignment.update({
         where: {
           id: current.id,
@@ -879,6 +799,7 @@ export const updatePersonPositionAssignment = async (
           allocationPercentage: hasOwn(input, "allocationPercentage")
             ? input.allocationPercentage
             : current.allocationPercentage,
+          ...workDepartmentPatch,
         },
       });
     });

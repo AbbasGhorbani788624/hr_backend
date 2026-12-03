@@ -71,12 +71,44 @@ function createStore({
   initialMappings = [],
   failCreateMany = false,
 } = {}) {
-  let mappings = initialMappings.map((item) => ({ ...item }));
+  let mappings = initialMappings.map((item) => ({
+    status: "ACTIVE",
+    ...item,
+  }));
+  let profileCounter = 0;
+  const profiles = [];
+  const createProfile = (data) => {
+    const profile = {
+      id: `profile-${++profileCounter}`,
+      ...data,
+      sections: [
+        { sectionType: "COMPETENCY", status: "DRAFT" },
+        { sectionType: "PERFORMANCE", status: "DRAFT" },
+      ],
+    };
+    profiles.push(profile);
+    return profile;
+  };
 
   const prisma = {
     userCompanyRole: {
-      findMany: async () =>
-        isCompanyAdmin ? [{ companyId }] : [],
+      findMany: async ({ where } = {}) => {
+        if (!isCompanyAdmin) {
+          return [];
+        }
+        if (where?.role?.is?.code === "COMPANY_ADMIN") {
+          return [{ companyId }];
+        }
+        return [];
+      },
+      findFirst: async () => (isCompanyAdmin ? { id: "admin" } : null),
+    },
+    userPositionScope: {
+      findMany: async () => [],
+      findFirst: async () => null,
+    },
+    rolePermission: {
+      findFirst: async () => null,
     },
     job: {
       findFirst: async ({ where }) =>
@@ -105,13 +137,76 @@ function createStore({
           )
           .map(({ id, competencyId }) => ({ id, competencyId })),
     },
+    entityProfile: {
+      findFirst: async ({ where }) => {
+        if (where?.id) {
+          const profile =
+            profiles.find(
+              (item) =>
+                item.id === where.id &&
+                (!where.companyId || item.companyId === where.companyId),
+            ) ?? null;
+          if (profile) {
+            return profile;
+          }
+        }
+        if (where?.status?.in) {
+          return (
+            profiles.find((profile) => where.status.in.includes(profile.status)) ??
+            null
+          );
+        }
+        return null;
+      },
+      aggregate: async () => ({ _max: { version: profiles.length } }),
+      create: async ({ data }) => createProfile({ ...data, status: "DRAFT" }),
+      updateMany: async () => ({ count: 0 }),
+      update: async ({ data, where }) => {
+        const profile = profiles.find((item) => item.id === where.id);
+        Object.assign(profile, data);
+        return { ...profile, sections: profile.sections };
+      },
+      findUnique: async ({ where }) =>
+        profiles.find((profile) => profile.id === where.id) ?? null,
+    },
+    entityProfileSection: {
+      createMany: async () => ({}),
+      updateMany: async () => ({}),
+    },
     jobCompetency: {
-      findMany: async ({ where }) =>
-        mappings
-          .filter(
-            (item) =>
-              item.companyId === where.companyId && item.jobId === where.jobId,
-          )
+      findMany: async ({ where, select }) => {
+        const selectKeys = select ? Object.keys(select) : [];
+        const weightPreservationQuery =
+          selectKeys.length === 2 &&
+          selectKeys.includes("competencyId") &&
+          selectKeys.includes("weight");
+
+        if (weightPreservationQuery) {
+          return mappings
+            .filter((item) => item.status === "ACTIVE")
+            .map((item) => ({
+              competencyId: item.competencyId,
+              weight: item.weight,
+            }));
+        }
+
+        const isEffectiveList = where.status === "ACTIVE" || where.OR;
+        return mappings
+          .filter((item) => {
+            if (
+              item.companyId !== where.companyId ||
+              item.jobId !== where.jobId
+            ) {
+              return false;
+            }
+            if (where.profileId && item.profileId !== where.profileId) {
+              return false;
+            }
+            if (isEffectiveList) {
+              return item.status === "ACTIVE";
+            }
+            return true;
+          })
           .map((item) => {
             const competency = competencies.find(
               ({ id }) => id === item.competencyId,
@@ -144,14 +239,30 @@ function createStore({
           })
           .sort((left, right) =>
             left.competency.name.localeCompare(right.competency.name),
-          ),
+          );
+      },
       deleteMany: async ({ where }) => {
-        const previousCount = mappings.length;
-        mappings = mappings.filter(
-          (item) =>
-            item.companyId !== where.companyId || item.jobId !== where.jobId,
-        );
-        return { count: previousCount - mappings.length };
+        if (where?.profileId) {
+          const previousCount = mappings.length;
+          mappings = mappings.filter((item) => item.profileId !== where.profileId);
+          return { count: previousCount - mappings.length };
+        }
+        return { count: 0 };
+      },
+      updateMany: async ({ data, where }) => {
+        for (const item of mappings) {
+          const statusFilter = where?.status?.in;
+          if (where?.profileId && item.profileId === where.profileId) {
+            if (!statusFilter || statusFilter.includes(item.status)) {
+              Object.assign(item, data);
+            }
+            continue;
+          }
+          if (where?.status === "ACTIVE" && item.status === "ACTIVE") {
+            Object.assign(item, data);
+          }
+        }
+        return { count: 1 };
       },
       createMany: async ({ data }) => {
         if (failCreateMany) {
@@ -163,6 +274,7 @@ function createStore({
         mappings.push(
           ...data.map((item, index) => ({
             id: `mapping-${Date.now()}-${index}`,
+            status: item.status ?? "DRAFT",
             ...item,
           })),
         );
@@ -181,9 +293,13 @@ function createStore({
     }
   };
 
+  const activeMappings = () =>
+    mappings.filter((item) => item.status === "ACTIVE");
+
   return {
     prisma,
     getMappings: () => mappings,
+    getActiveMappings: () => activeMappings(),
   };
 }
 
@@ -254,7 +370,7 @@ test("GET returns competency requirements for a job in the company", async (t) =
 });
 
 test("PUT creates and replaces the complete requirement set", async (t) => {
-  const { app, getMappings } = await createApp({
+  const { app, getActiveMappings } = await createApp({
     initialMappings: [
       {
         id: "old-mapping",
@@ -302,12 +418,12 @@ test("PUT creates and replaces the complete requirement set", async (t) => {
   assert.equal(replaceResponse.statusCode, 200);
   assert.equal(replaceResponse.json().data.length, 1);
   assert.equal(replaceResponse.json().data[0].competencyId, secondCompetencyId);
-  assert.equal(getMappings().length, 1);
+  assert.equal(getActiveMappings().length, 1);
 
   const clearResponse = await app.inject(competencyRequest([]));
   assert.equal(clearResponse.statusCode, 200);
   assert.deepEqual(clearResponse.json().data, []);
-  assert.equal(getMappings().length, 0);
+  assert.equal(getActiveMappings().length, 0);
 });
 
 test("PUT rejects foreign competencies and mismatched levels without deleting existing data", async (t) => {
@@ -319,6 +435,7 @@ test("PUT rejects foreign competencies and mismatched levels without deleting ex
       competencyId,
       requiredLevelId: levelId,
       importance: "IMPORTANT",
+      status: "ACTIVE",
     },
   ];
   const { app, getMappings } = await createApp({ initialMappings });
@@ -356,6 +473,7 @@ test("PUT rolls back deletion if persisting the new set fails", async (t) => {
       competencyId,
       requiredLevelId: levelId,
       importance: "IMPORTANT",
+      status: "ACTIVE",
     },
   ];
   const { app, getMappings } = await createApp({

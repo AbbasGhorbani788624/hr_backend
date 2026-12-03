@@ -38,12 +38,26 @@ function createStore({
   };
   const prisma = {
     userCompanyRole: {
-      findFirst: async ({ where }) =>
-        isCompanyAdmin &&
-        where.companyId === companyId &&
-        where.role.is.code === "COMPANY_ADMIN"
-          ? { id: "company-admin-role" }
-          : null,
+      findFirst: async ({ where }) => {
+        if (!isCompanyAdmin || where.companyId !== companyId) {
+          return null;
+        }
+        if (where.role?.is?.code === "COMPANY_ADMIN") {
+          return { id: "company-admin-role" };
+        }
+        if (where.userId && where.companyId) {
+          return { id: "tenant-role" };
+        }
+        return null;
+      },
+      findMany: async () => [],
+    },
+    userPositionScope: {
+      findFirst: async () => null,
+      findMany: async () => [],
+    },
+    rolePermission: {
+      findFirst: async () => null,
     },
     employee: {
       findMany: async (args) => {

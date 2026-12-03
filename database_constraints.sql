@@ -938,6 +938,111 @@ BEGIN
       CHECK (length(btrim(entity_type)) > 0);
   END IF;
 
+  -- Phase 2: versioned entity profiles (tables created by Prisma migration)
+  IF to_regclass('public.entity_profiles') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'entity_profiles_version_check') THEN
+    ALTER TABLE entity_profiles
+      ADD CONSTRAINT entity_profiles_version_check
+      CHECK (version >= 1);
+  END IF;
+
+  IF to_regclass('public.entity_profiles') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'entity_profiles_effective_dates_check') THEN
+    ALTER TABLE entity_profiles
+      ADD CONSTRAINT entity_profiles_effective_dates_check
+      CHECK (
+        effective_to IS NULL
+        OR effective_from IS NULL
+        OR effective_to >= effective_from
+      );
+  END IF;
+
+  IF to_regclass('public.entity_profiles') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'entity_profiles_owner_check') THEN
+    ALTER TABLE entity_profiles
+      ADD CONSTRAINT entity_profiles_owner_check
+      CHECK (
+        (
+          scope = 'COMPANY'
+          AND department_id IS NULL
+          AND position_id IS NULL
+          AND job_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'DEPARTMENT'
+          AND department_id IS NOT NULL
+          AND position_id IS NULL
+          AND job_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'POSITION'
+          AND position_id IS NOT NULL
+          AND department_id IS NULL
+          AND job_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'JOB'
+          AND job_id IS NOT NULL
+          AND department_id IS NULL
+          AND position_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'EMPLOYEE'
+          AND employee_id IS NOT NULL
+          AND department_id IS NULL
+          AND position_id IS NULL
+          AND job_id IS NULL
+        )
+      );
+  END IF;
+
+  IF to_regclass('public.ai_runs') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ai_runs_owner_check') THEN
+    ALTER TABLE ai_runs
+      ADD CONSTRAINT ai_runs_owner_check
+      CHECK (
+        (
+          scope = 'COMPANY'
+          AND department_id IS NULL
+          AND position_id IS NULL
+          AND job_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'DEPARTMENT'
+          AND department_id IS NOT NULL
+          AND position_id IS NULL
+          AND job_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'POSITION'
+          AND position_id IS NOT NULL
+          AND department_id IS NULL
+          AND job_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'JOB'
+          AND job_id IS NOT NULL
+          AND department_id IS NULL
+          AND position_id IS NULL
+          AND employee_id IS NULL
+        )
+        OR (
+          scope = 'EMPLOYEE'
+          AND employee_id IS NOT NULL
+          AND department_id IS NULL
+          AND position_id IS NULL
+          AND job_id IS NULL
+        )
+      );
+  END IF;
+
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'departments_not_self_check') THEN
     ALTER TABLE departments
       ADD CONSTRAINT departments_not_self_check
@@ -1285,6 +1390,177 @@ CREATE UNIQUE INDEX IF NOT EXISTS evaluation_assignments_evaluator_position_only
   )
   WHERE evaluator_position_assignment_id IS NOT NULL
     AND evaluatee_position_assignment_id IS NULL;
+
+-- Phase 7.1: one operational goal per definition per employee per cycle (bootstrap idempotency).
+CREATE UNIQUE INDEX IF NOT EXISTS performance_goals_cycle_employee_definition_key
+  ON performance_goals (company_id, cycle_id, employee_id, goal_definition_id)
+  WHERE goal_definition_id IS NOT NULL;
+
+-- Phase 2: versioned entity profiles (tables from Prisma migration 20261203120000).
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_owner_version_key
+  ON entity_profiles (
+    company_id,
+    scope,
+    department_id,
+    position_id,
+    job_id,
+    employee_id,
+    version
+  )
+  NULLS NOT DISTINCT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ai_runs_idempotency_key
+  ON ai_runs (company_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_company_key
+  ON entity_profiles (company_id)
+  WHERE scope = 'COMPANY' AND status = 'ACTIVE';
+
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_department_key
+  ON entity_profiles (company_id, department_id)
+  WHERE scope = 'DEPARTMENT' AND status = 'ACTIVE';
+
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_position_key
+  ON entity_profiles (company_id, position_id)
+  WHERE scope = 'POSITION' AND status = 'ACTIVE';
+
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_job_key
+  ON entity_profiles (company_id, job_id)
+  WHERE scope = 'JOB' AND status = 'ACTIVE';
+
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_employee_key
+  ON entity_profiles (company_id, employee_id)
+  WHERE scope = 'EMPLOYEE' AND status = 'ACTIVE';
+
+-- Phase 5: department manager position placement (BUSINESS_RULES §2.3 / §9).
+CREATE OR REPLACE FUNCTION enforce_department_manager_position()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  position_department uuid;
+  parent_manager uuid;
+BEGIN
+  IF NEW.manager_position_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT department_id INTO position_department
+  FROM positions
+  WHERE id = NEW.manager_position_id
+    AND company_id = NEW.company_id;
+
+  IF position_department IS NOT DISTINCT FROM NEW.id THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.parent_id IS NOT NULL THEN
+    SELECT manager_position_id INTO parent_manager
+    FROM departments
+    WHERE id = NEW.parent_id
+      AND company_id = NEW.company_id;
+
+    IF parent_manager IS NOT DISTINCT FROM NEW.manager_position_id THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  RAISE EXCEPTION 'manager position % is not in department % or parent manager seat',
+    NEW.manager_position_id, NEW.id
+    USING ERRCODE = '23514';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS departments_manager_position_integrity ON departments;
+CREATE TRIGGER departments_manager_position_integrity
+  BEFORE INSERT OR UPDATE OF manager_position_id, parent_id, company_id ON departments
+  FOR EACH ROW
+  EXECUTE FUNCTION enforce_department_manager_position();
+
+-- Phase 4: one ACTIVE versioned competency line per owner competency (legacy rows with null profile_id excluded).
+CREATE UNIQUE INDEX IF NOT EXISTS job_competencies_active_per_owner_key
+  ON job_competencies (company_id, job_id, competency_id)
+  WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS position_competencies_active_per_owner_key
+  ON position_competencies (company_id, position_id, competency_id)
+  WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS company_competencies_active_per_owner_key
+  ON company_competencies (company_id, competency_id)
+  WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS department_competencies_active_per_owner_key
+  ON department_competencies (company_id, department_id, competency_id)
+  WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS person_competencies_active_per_owner_key
+  ON person_competencies (company_id, employee_id, competency_id)
+  WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
+
+-- Phase 3: anti-cycle on explicit goal definition alignments.
+CREATE OR REPLACE FUNCTION prevent_goal_alignment_cycle()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  cycle_found boolean;
+BEGIN
+  IF NEW.from_definition_id = NEW.to_definition_id THEN
+    RAISE EXCEPTION 'goal alignment cannot reference itself'
+      USING ERRCODE = '23514';
+  END IF;
+
+  PERFORM hr_lock_company(NEW.company_id);
+
+  WITH RECURSIVE walk AS (
+    SELECT NEW.to_definition_id AS current_id
+    UNION ALL
+    SELECT g.to_definition_id
+    FROM goal_alignments g
+    INNER JOIN walk w ON g.from_definition_id = w.current_id
+    WHERE g.company_id = NEW.company_id
+      AND (TG_OP = 'INSERT' OR g.id IS DISTINCT FROM NEW.id)
+  )
+  SELECT EXISTS (
+    SELECT 1 FROM walk WHERE current_id = NEW.from_definition_id
+  )
+  INTO cycle_found;
+
+  IF cycle_found THEN
+    RAISE EXCEPTION 'goal alignment cycle detected in goal_alignments'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DO $$
+BEGIN
+  IF to_regclass('public.goal_alignments') IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_trigger WHERE tgname = 'goal_alignments_prevent_cycle'
+     ) THEN
+    CREATE TRIGGER goal_alignments_prevent_cycle
+      BEFORE INSERT OR UPDATE OF from_definition_id, to_definition_id, company_id
+      ON goal_alignments
+      FOR EACH ROW
+      EXECUTE FUNCTION prevent_goal_alignment_cycle();
+  END IF;
+
+  IF to_regclass('public.goal_alignments') IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_constraint WHERE conname = 'goal_alignments_distinct_ends_check'
+     ) THEN
+    ALTER TABLE goal_alignments
+      ADD CONSTRAINT goal_alignments_distinct_ends_check
+      CHECK (from_definition_id <> to_definition_id);
+  END IF;
+END $$;
 
 -- System role codes are unique when company_id is null.
 -- The table unique (company_id, code) cannot do that, because NULL companies are distinct.
@@ -1714,8 +1990,8 @@ CREATE TRIGGER positions_capacity_update
 
 -- Existing system-role policy:
 --   SUPER_ADMIN is assigned only with company_id null.
---   COMPANY_ADMIN, HR_MANAGER, and EMPLOYEE are system role rows with company_id
---   null, and each assignment names a company.
+--   COMPANY_ADMIN and EMPLOYEE are system role rows with company_id null;
+--   each assignment names a company. HR_MANAGER is a company-owned custom role.
 --   A role owned by a company can be assigned only in that company.
 CREATE OR REPLACE FUNCTION assert_role_assignment(p_role_id uuid, p_company_id uuid)
 RETURNS void
@@ -1738,7 +2014,7 @@ BEGIN
   END IF;
 
   IF role_company IS NULL
-     AND role_code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'HR_MANAGER', 'EMPLOYEE') THEN
+     AND role_code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'EMPLOYEE') THEN
     RAISE EXCEPTION 'role % has no company and is not one of the system roles', p_role_id
       USING ERRCODE = '23514';
   END IF;
@@ -1782,7 +2058,7 @@ DECLARE
 BEGIN
   -- The role row is not updated yet, so this uses NEW rather than re-reading roles.
   IF NEW.company_id IS NULL
-     AND NEW.code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'HR_MANAGER', 'EMPLOYEE') THEN
+     AND NEW.code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'EMPLOYEE') THEN
     RAISE EXCEPTION 'a role without a company must use a system role code'
       USING ERRCODE = '23514';
   END IF;
@@ -1897,7 +2173,7 @@ BEGIN
   SELECT count(*) INTO conflict_count
   FROM roles
   WHERE company_id IS NULL
-    AND code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'HR_MANAGER', 'EMPLOYEE');
+    AND code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'EMPLOYEE');
   IF conflict_count > 0 THEN
     RAISE EXCEPTION 'preflight roles system code policy failed: % row(s)', conflict_count;
   END IF;
@@ -1910,7 +2186,7 @@ BEGIN
      OR (ucr.company_id IS NULL AND r.code IS DISTINCT FROM 'SUPER_ADMIN')
      OR (
        r.company_id IS NULL
-       AND r.code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'HR_MANAGER', 'EMPLOYEE')
+       AND r.code NOT IN ('SUPER_ADMIN', 'COMPANY_ADMIN', 'EMPLOYEE')
      );
   IF conflict_count > 0 THEN
     RAISE EXCEPTION 'preflight user_company_roles tenant failed: % row(s)', conflict_count;
@@ -2729,6 +3005,16 @@ BEGIN
       ('C', 'workflow_tasks_assignee_required_check', 'CHECK (((status = ''PENDING''::"WorkflowTaskStatus") OR (assigned_user_id IS NOT NULL) OR (assigned_employee_id IS NOT NULL)))'),
       ('C', 'workflow_tasks_completed_check', 'CHECK (((status <> ''COMPLETED''::"WorkflowTaskStatus") OR (completed_at IS NOT NULL)))'),
       ('C', 'workflow_tasks_one_assignee_check', 'CHECK (((assigned_user_id IS NULL) OR (assigned_employee_id IS NULL)))'),
+      ('C', 'goal_alignments_distinct_ends_check', 'CHECK ((from_definition_id <> to_definition_id))'),
+      ('I', 'ai_runs_idempotency_key', 'CREATE UNIQUE INDEX ai_runs_idempotency_key ON public.ai_runs USING btree (company_id, idempotency_key) WHERE (idempotency_key IS NOT NULL)'),
+      ('I', 'goal_alignments_company_from_to_type_key', 'CREATE UNIQUE INDEX goal_alignments_company_from_to_type_key ON public.goal_alignments USING btree (company_id, from_definition_id, to_definition_id, alignment_type)'),
+      ('I', 'performance_goal_definitions_id_company_id_key', 'CREATE UNIQUE INDEX performance_goal_definitions_id_company_id_key ON public.performance_goal_definitions USING btree (id, company_id)'),
+      ('I', 'entity_profiles_active_company_key', 'CREATE UNIQUE INDEX entity_profiles_active_company_key ON public.entity_profiles USING btree (company_id) WHERE ((scope = ''COMPANY''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_department_key', 'CREATE UNIQUE INDEX entity_profiles_active_department_key ON public.entity_profiles USING btree (company_id, department_id) WHERE ((scope = ''DEPARTMENT''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_employee_key', 'CREATE UNIQUE INDEX entity_profiles_active_employee_key ON public.entity_profiles USING btree (company_id, employee_id) WHERE ((scope = ''EMPLOYEE''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_job_key', 'CREATE UNIQUE INDEX entity_profiles_active_job_key ON public.entity_profiles USING btree (company_id, job_id) WHERE ((scope = ''JOB''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_position_key', 'CREATE UNIQUE INDEX entity_profiles_active_position_key ON public.entity_profiles USING btree (company_id, position_id) WHERE ((scope = ''POSITION''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_owner_version_key', 'CREATE UNIQUE INDEX entity_profiles_owner_version_key ON public.entity_profiles USING btree (company_id, scope, department_id, position_id, job_id, employee_id, version) NULLS NOT DISTINCT'),
       ('I', 'competency_assessments_null_position_key', 'CREATE UNIQUE INDEX competency_assessments_null_position_key ON public.competency_assessments USING btree (cycle_id, employee_id) WHERE (position_assignment_id IS NULL)'),
       ('I', 'employee_job_assignments_active_primary_idx', 'CREATE INDEX employee_job_assignments_active_primary_idx ON public.employee_job_assignments USING btree (employee_id, start_date, end_date) WHERE ((status = ''ACTIVE''::"ActiveStatus") AND is_primary)'),
       ('I', 'employee_position_assignments_active_primary_idx', 'CREATE INDEX employee_position_assignments_active_primary_idx ON public.employee_position_assignments USING btree (position_id, start_date, end_date) WHERE ((status = ''ACTIVE''::"AssignmentStatus") AND (deleted_at IS NULL) AND (assignment_type = ''PRIMARY''::"AssignmentType"))'),

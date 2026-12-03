@@ -1,5 +1,7 @@
 import { createError } from "../../errors/error.js";
 import resolveCompanyAdminContext from "../competency-categories/companyContext.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as companyProfileController from "./companyProfile.controller.js";
 
 const profileProperties = {
@@ -98,14 +100,22 @@ const validateProfileRequest = async (request) => {
 };
 
 export default async function companyProfileRoutes(fastify) {
-  const preHandler = [fastify.authenticate, resolveCompanyAdminContext];
+  const tenantAuth = [fastify.authenticate, resolveCompanyAdminContext];
+  const readAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.COMPANY_PROFILE_READ),
+  ];
+  const writeAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.COMPANY_PROFILE_WRITE),
+  ];
 
   fastify.get(
     "/profile",
     {
       schema: getProfileSchema,
       preValidation: validateProfileRequest,
-      preHandler,
+      preHandler: readAuth,
     },
     companyProfileController.getProfile,
   );
@@ -115,7 +125,7 @@ export default async function companyProfileRoutes(fastify) {
     {
       schema: updateProfileSchema,
       preValidation: validateProfileRequest,
-      preHandler,
+      preHandler: writeAuth,
     },
     companyProfileController.updateProfile,
   );

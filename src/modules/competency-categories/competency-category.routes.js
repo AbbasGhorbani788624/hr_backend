@@ -1,4 +1,6 @@
 import resolveCompanyAdminContext from "./companyContext.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as competencyCategoryController from "./competency-category.controller.js";
 
 const categoryProperties = {
@@ -67,26 +69,34 @@ const categoryIdSchema = {
 };
 
 export default async function competencyCategoryRoutes(fastify) {
-  const preHandler = [fastify.authenticate, resolveCompanyAdminContext];
+  const tenantAuth = [fastify.authenticate, resolveCompanyAdminContext];
+  const readAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.COMPETENCY_CATEGORIES_READ),
+  ];
+  const writeAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.COMPETENCY_CATEGORIES_WRITE),
+  ];
 
   fastify.get(
     "/",
-    { schema: listCategoriesSchema, preHandler },
+    { schema: listCategoriesSchema, preHandler: readAuth },
     competencyCategoryController.list,
   );
   fastify.post(
     "/",
-    { schema: createCategorySchema, preHandler },
+    { schema: createCategorySchema, preHandler: writeAuth },
     competencyCategoryController.create,
   );
   fastify.patch(
     "/:id",
-    { schema: updateCategorySchema, preHandler },
+    { schema: updateCategorySchema, preHandler: writeAuth },
     competencyCategoryController.update,
   );
   fastify.delete(
     "/:id",
-    { schema: categoryIdSchema, preHandler },
+    { schema: categoryIdSchema, preHandler: writeAuth },
     competencyCategoryController.remove,
   );
 }

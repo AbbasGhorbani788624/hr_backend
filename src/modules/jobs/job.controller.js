@@ -69,6 +69,7 @@ export const updateCompetencies = async (request, reply) => {
     request.auth.companyId,
     request.params.jobId,
     request.body,
+    request.auth.userId,
   );
 
   return success(reply, result, "شایستگی‌های شغل با موفقیت ویرایش شدند");

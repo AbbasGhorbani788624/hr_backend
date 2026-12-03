@@ -42,10 +42,12 @@ const mountApp = async ({
     deletionReason: null,
     deletedAt: null,
     deletedById: null,
+    workDepartmentId: null,
     position: {
       id: currentPositionId,
       positionCode: "POS-OLD",
       title: "پست قبلی",
+      departmentId: "55555555-5555-4555-8555-555555555555",
     },
   };
   const nextPosition = {
@@ -64,10 +66,38 @@ const mountApp = async ({
     ...dependencies,
   };
 
-  const tx = {
+  const authPrisma = {
     userCompanyRole: {
-      findFirst: async () => (authorized ? { id: "company-role" } : null),
+      findFirst: async ({ where } = {}) => {
+        if (!authorized) {
+          return null;
+        }
+        if (where?.role?.is?.code === "COMPANY_ADMIN" || where?.userId) {
+          return { id: "company-role" };
+        }
+        return { id: "company-role" };
+      },
+      findMany: async ({ where } = {}) => {
+        if (!authorized) {
+          return [];
+        }
+        if (where?.role?.is?.code === "COMPANY_ADMIN") {
+          return [{ companyId }];
+        }
+        return [];
+      },
     },
+    userPositionScope: {
+      findMany: async () => [],
+      findFirst: async () => null,
+    },
+    rolePermission: {
+      findFirst: async () => null,
+    },
+  };
+
+  const tx = {
+    ...authPrisma,
     employeePositionAssignment: {
       findFirst: async ({ where }) =>
         where.id === assignmentId &&
@@ -117,10 +147,7 @@ const mountApp = async ({
   };
 
   const prisma = {
-    userCompanyRole: {
-      findMany: async () =>
-        authorized ? [{ companyId }] : [],
-    },
+    ...authPrisma,
     $transaction: async (callback) => callback(tx),
   };
 

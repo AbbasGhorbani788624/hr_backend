@@ -49,6 +49,24 @@ const createPrismaMock = () => {
   userCompanyRole: {
     findFirst: async ({ where }) =>
       admins.has(`${where.userId}:${where.companyId}`) ? { id: "role" } : null,
+    findMany: async ({ where }) => {
+      if (where?.role?.is?.code !== "COMPANY_ADMIN") {
+        return [];
+      }
+      return [...admins]
+        .map((key) => {
+          const [userId, companyId] = key.split(":");
+          return { companyId, userId };
+        })
+        .filter((row) => admins.has(`${row.userId}:${row.companyId}`));
+    },
+  },
+  userPositionScope: {
+    findMany: async () => [],
+    findFirst: async () => null,
+  },
+  rolePermission: {
+    findFirst: async () => null,
   },
   competencyCategory: {
     findFirst: async ({ where }) =>

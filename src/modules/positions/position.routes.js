@@ -1,4 +1,6 @@
 import resolveCompanyAdminContext from "../competency-categories/companyContext.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as positionController from "./position.controller.js";
 
 const positionTypes = [
@@ -176,13 +178,21 @@ const positionCompetenciesSchema = {
 };
 
 export default async function positionRoutes(fastify) {
-  const preHandler = [fastify.authenticate, resolveCompanyAdminContext];
+  const tenantAuth = [fastify.authenticate, resolveCompanyAdminContext];
+  const readAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.POSITIONS_READ),
+  ];
+  const writeAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.POSITIONS_WRITE),
+  ];
 
   fastify.get(
     "/:id/competencies",
     {
       schema: positionIdSchema,
-      preHandler,
+      preHandler: readAuth,
     },
     positionController.listCompetencies,
   );
@@ -191,7 +201,7 @@ export default async function positionRoutes(fastify) {
     "/:id/competencies",
     {
       schema: positionCompetenciesSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     positionController.updateCompetencies,
   );
@@ -200,7 +210,7 @@ export default async function positionRoutes(fastify) {
     "/",
     {
       schema: listPositionsSchema,
-      preHandler,
+      preHandler: readAuth,
     },
     positionController.list,
   );
@@ -209,7 +219,7 @@ export default async function positionRoutes(fastify) {
     "/",
     {
       schema: createPositionSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     positionController.create,
   );
@@ -218,7 +228,7 @@ export default async function positionRoutes(fastify) {
     "/:id",
     {
       schema: updatePositionSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     positionController.update,
   );
@@ -227,7 +237,7 @@ export default async function positionRoutes(fastify) {
     "/:id",
     {
       schema: positionIdSchema,
-      preHandler,
+      preHandler: writeAuth,
     },
     positionController.remove,
   );

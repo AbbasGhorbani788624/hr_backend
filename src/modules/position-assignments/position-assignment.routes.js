@@ -1,4 +1,6 @@
 import resolveCompanyAdminContext from "../competency-categories/companyContext.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as controller from "./position-assignment.controller.js";
 
 const assignmentParams = {
@@ -59,10 +61,22 @@ const deletionBody = {
   },
 };
 
+const workDepartmentBody = {
+  type: "object",
+  additionalProperties: false,
+  required: ["workDepartmentId"],
+  properties: {
+    workDepartmentId: {
+      anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
+    },
+  },
+};
+
 export default async function positionAssignmentRoutes(fastify) {
-  const authenticatedCompanyAdmin = [
-    fastify.authenticate,
-    resolveCompanyAdminContext,
+  const tenantAuth = [fastify.authenticate, resolveCompanyAdminContext];
+  const writeAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.POSITION_ASSIGNMENTS_WRITE),
   ];
 
   fastify.post(
@@ -72,7 +86,7 @@ export default async function positionAssignmentRoutes(fastify) {
         params: assignmentParams,
         body: correctionBody,
       },
-      preHandler: authenticatedCompanyAdmin,
+      preHandler: writeAuth,
     },
     controller.correct,
   );
@@ -84,7 +98,7 @@ export default async function positionAssignmentRoutes(fastify) {
         params: assignmentParams,
         body: cancellationBody,
       },
-      preHandler: authenticatedCompanyAdmin,
+      preHandler: writeAuth,
     },
     controller.cancel,
   );
@@ -96,8 +110,20 @@ export default async function positionAssignmentRoutes(fastify) {
         params: assignmentParams,
         body: deletionBody,
       },
-      preHandler: authenticatedCompanyAdmin,
+      preHandler: writeAuth,
     },
     controller.remove,
+  );
+
+  fastify.patch(
+    "/:assignmentId/work-department",
+    {
+      schema: {
+        params: assignmentParams,
+        body: workDepartmentBody,
+      },
+      preHandler: writeAuth,
+    },
+    controller.patchWorkDepartment,
   );
 }

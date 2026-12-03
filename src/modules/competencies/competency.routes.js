@@ -1,4 +1,6 @@
-import requireCompanyAdmin from "../../middleware/companyAdmin.js";
+import requireGoalDefinitionTenantGate from "../../middleware/goalDefinitionTenantGate.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as competencyController from "./competency.controller.js";
 
 const competencyTypes = [
@@ -91,26 +93,34 @@ const deleteCompetencySchema = {
 };
 
 export default async function competencyRoutes(fastify) {
-  const preHandler = [fastify.authenticate, requireCompanyAdmin];
+  const tenantAuth = [fastify.authenticate, requireGoalDefinitionTenantGate];
+  const readAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.COMPETENCIES_READ),
+  ];
+  const writeAuth = [
+    ...tenantAuth,
+    requireOrganizationPermission(PERMISSIONS.COMPETENCIES_WRITE),
+  ];
 
   fastify.get(
     "/",
-    { schema: listCompetenciesSchema, preHandler },
+    { schema: listCompetenciesSchema, preHandler: readAuth },
     competencyController.list,
   );
   fastify.post(
     "/",
-    { schema: createCompetencySchema, preHandler },
+    { schema: createCompetencySchema, preHandler: writeAuth },
     competencyController.create,
   );
   fastify.patch(
     "/:id",
-    { schema: updateCompetencySchema, preHandler },
+    { schema: updateCompetencySchema, preHandler: writeAuth },
     competencyController.update,
   );
   fastify.delete(
     "/:id",
-    { schema: deleteCompetencySchema, preHandler },
+    { schema: deleteCompetencySchema, preHandler: writeAuth },
     competencyController.remove,
   );
 }

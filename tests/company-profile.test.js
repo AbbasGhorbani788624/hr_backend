@@ -32,15 +32,24 @@ let assignments;
 
 const createPrismaMock = () => ({
   userCompanyRole: {
-    findMany: async ({ where }) =>
-      assignments
+    findMany: async ({ where }) => {
+      if (where?.role?.is?.code === "COMPANY_ADMIN") {
+        return assignments
+          .filter(
+            (assignment) =>
+              assignment.userId === where.userId &&
+              assignment.companyId !== null &&
+              assignment.roleCode === where.role.is.code,
+          )
+          .map(({ companyId }) => ({ companyId }));
+      }
+      return assignments
         .filter(
           (assignment) =>
-            assignment.userId === where.userId &&
-            assignment.companyId !== null &&
-            assignment.roleCode === where.role.is.code,
+            assignment.userId === where.userId && assignment.companyId !== null,
         )
-        .map(({ companyId }) => ({ companyId })),
+        .map(({ companyId }) => ({ companyId }));
+    },
     findFirst: async ({ where }) =>
       assignments.some(
         (assignment) =>
@@ -50,6 +59,13 @@ const createPrismaMock = () => ({
       )
         ? { id: "role-assignment" }
         : null,
+  },
+  userPositionScope: {
+    findMany: async () => [],
+    findFirst: async () => null,
+  },
+  rolePermission: {
+    findFirst: async () => null,
   },
   company: {
     findUnique: async ({ where, select }) => {
@@ -81,7 +97,7 @@ beforeEach(async () => {
   assignments = [
     { userId: "admin-a", companyId: companyA, roleCode: "COMPANY_ADMIN" },
     { userId: "admin-b", companyId: companyB, roleCode: "COMPANY_ADMIN" },
-    { userId: "hr", companyId: companyA, roleCode: "HR_MANAGER" },
+    { userId: "hr", companyId: companyA, roleCode: "HR_MANAGER_CUSTOM" },
     { userId: "employee", companyId: companyA, roleCode: "EMPLOYEE" },
   ];
 
