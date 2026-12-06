@@ -4,8 +4,10 @@ import {
   createCompanyWithAdmin,
   getCompanies,
   getCompany,
+  listCompanyUsers,
   setCompanyActiveStatus,
   updateCompany,
+  updateCompanyUser,
 } from "./company.service.js";
 
 export const create = async (request, reply) => {
@@ -51,6 +53,32 @@ export const createUser = async (request, reply) => {
     ipAddress: request.ip,
   });
   return created(reply, user, "کاربر با موفقیت برای شرکت ایجاد شد");
+};
+
+export const listUsers = async (request, reply) => {
+  const result = await listCompanyUsers(request.server, {
+    companyId: request.params.companyId,
+    query: request.query,
+  });
+  return reply.code(200).send({
+    success: true,
+    message: "فهرست کاربران شرکت دریافت شد",
+    data: result.data,
+    pagination: result.pagination,
+  });
+};
+
+export const patchUser = async (request, reply) => {
+  const updated = await updateCompanyUser(request.server, {
+    companyId: request.params.companyId,
+    userId: request.params.userId,
+    person: request.body.person,
+    user: request.body.user,
+    roleCode: request.body.roleCode,
+    updatedById: request.auth.userId,
+    ipAddress: request.ip,
+  });
+  return success(reply, updated, "اطلاعات کاربر به‌روزرسانی شد");
 };
 
 export const deactivate = async (request, reply) => {

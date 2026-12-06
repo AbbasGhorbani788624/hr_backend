@@ -85,23 +85,6 @@ const training = {
   },
 };
 
-const competency = {
-  type: "object",
-  additionalProperties: false,
-  required: ["competencyId", "selfLevelId"],
-  properties: {
-    competencyId: {
-      type: "string",
-      format: "uuid",
-    },
-    selfLevelId: {
-      type: "string",
-      format: "uuid",
-    },
-    evidence: nullableString(10000),
-  },
-};
-
 const noQuery = {
   type: "object",
   additionalProperties: false,
@@ -109,12 +92,21 @@ const noQuery = {
 };
 
 const rejectUnknownFields = async (request) => {
+  const forbiddenFields = Object.keys(request.body ?? {}).filter(
+    (field) => field === "competencies" || field === "competencyDescription",
+  );
+  if (forbiddenFields.length > 0) {
+    throw createError(
+      "ثبت یا ویرایش شایستگی رسمی توسط کارمند مجاز نیست",
+      403,
+      "PERSONAL_COMPETENCY_INPUT_FORBIDDEN",
+    );
+  }
+
   const allowed = new Set([
     "educations",
     "experiences",
     "trainings",
-    "competencies",
-    "competencyDescription",
   ]);
 
   const unknownBody = Object.keys(request.body ?? {}).filter(
@@ -169,11 +161,6 @@ export default async function personCompetenciesRoutes(fastify) {
               type: "array",
               items: training,
             },
-            competencies: {
-              type: "array",
-              items: competency,
-            },
-            competencyDescription: nullableString(10000),
           },
         },
       },

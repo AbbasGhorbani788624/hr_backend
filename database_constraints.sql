@@ -1397,7 +1397,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS performance_goals_cycle_employee_definition_ke
   WHERE goal_definition_id IS NOT NULL;
 
 -- Phase 2: versioned entity profiles (tables from Prisma migration 20261203120000).
-CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_owner_version_key
+DROP INDEX IF EXISTS entity_profiles_owner_version_key;
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_owner_source_version_key
   ON entity_profiles (
     company_id,
     scope,
@@ -1405,6 +1406,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_owner_version_key
     position_id,
     job_id,
     employee_id,
+    content_source,
     version
   )
   NULLS NOT DISTINCT;
@@ -1413,24 +1415,30 @@ CREATE UNIQUE INDEX IF NOT EXISTS ai_runs_idempotency_key
   ON ai_runs (company_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_company_key
-  ON entity_profiles (company_id)
+DROP INDEX IF EXISTS entity_profiles_active_company_key;
+DROP INDEX IF EXISTS entity_profiles_active_department_key;
+DROP INDEX IF EXISTS entity_profiles_active_position_key;
+DROP INDEX IF EXISTS entity_profiles_active_job_key;
+DROP INDEX IF EXISTS entity_profiles_active_employee_key;
+
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_company_source_key
+  ON entity_profiles (company_id, content_source)
   WHERE scope = 'COMPANY' AND status = 'ACTIVE';
 
-CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_department_key
-  ON entity_profiles (company_id, department_id)
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_department_source_key
+  ON entity_profiles (company_id, department_id, content_source)
   WHERE scope = 'DEPARTMENT' AND status = 'ACTIVE';
 
-CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_position_key
-  ON entity_profiles (company_id, position_id)
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_position_source_key
+  ON entity_profiles (company_id, position_id, content_source)
   WHERE scope = 'POSITION' AND status = 'ACTIVE';
 
-CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_job_key
-  ON entity_profiles (company_id, job_id)
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_job_source_key
+  ON entity_profiles (company_id, job_id, content_source)
   WHERE scope = 'JOB' AND status = 'ACTIVE';
 
-CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_employee_key
-  ON entity_profiles (company_id, employee_id)
+CREATE UNIQUE INDEX IF NOT EXISTS entity_profiles_active_employee_source_key
+  ON entity_profiles (company_id, employee_id, content_source)
   WHERE scope = 'EMPLOYEE' AND status = 'ACTIVE';
 
 -- Phase 5: department manager position placement (BUSINESS_RULES §2.3 / §9).
@@ -1479,26 +1487,269 @@ CREATE TRIGGER departments_manager_position_integrity
   FOR EACH ROW
   EXECUTE FUNCTION enforce_department_manager_position();
 
--- Phase 4: one ACTIVE versioned competency line per owner competency (legacy rows with null profile_id excluded).
-CREATE UNIQUE INDEX IF NOT EXISTS job_competencies_active_per_owner_key
-  ON job_competencies (company_id, job_id, competency_id)
+-- One ACTIVE versioned line per owner, competency, and source.
+DROP INDEX IF EXISTS job_competencies_active_per_owner_key;
+DROP INDEX IF EXISTS position_competencies_active_per_owner_key;
+DROP INDEX IF EXISTS company_competencies_active_per_owner_key;
+DROP INDEX IF EXISTS department_competencies_active_per_owner_key;
+DROP INDEX IF EXISTS person_competencies_active_per_owner_key;
+
+CREATE UNIQUE INDEX IF NOT EXISTS job_competencies_active_per_owner_source_key
+  ON job_competencies (company_id, job_id, competency_id, source)
   WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS position_competencies_active_per_owner_key
-  ON position_competencies (company_id, position_id, competency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS position_competencies_active_per_owner_source_key
+  ON position_competencies (company_id, position_id, competency_id, source)
   WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS company_competencies_active_per_owner_key
-  ON company_competencies (company_id, competency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS company_competencies_active_per_owner_source_key
+  ON company_competencies (company_id, competency_id, source)
   WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS department_competencies_active_per_owner_key
-  ON department_competencies (company_id, department_id, competency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS department_competencies_active_per_owner_source_key
+  ON department_competencies (company_id, department_id, competency_id, source)
   WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS person_competencies_active_per_owner_key
-  ON person_competencies (company_id, employee_id, competency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS person_competencies_active_per_owner_source_key
+  ON person_competencies (company_id, employee_id, competency_id, source)
   WHERE status = 'ACTIVE' AND profile_id IS NOT NULL;
+
+-- A profile version and its competency lines must have the same owner and source.
+CREATE OR REPLACE FUNCTION enforce_competency_profile_source_owner()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  profile_scope "EntityProfileScope";
+  profile_company_id uuid;
+  profile_source "EntityProfileContentSource";
+  profile_department_id uuid;
+  profile_position_id uuid;
+  profile_job_id uuid;
+  profile_employee_id uuid;
+  run_company_id uuid;
+  run_scope "EntityProfileScope";
+  run_department_id uuid;
+  run_position_id uuid;
+  run_job_id uuid;
+  run_employee_id uuid;
+  run_profile_id uuid;
+  run_target_section "AiRunTargetSection";
+  run_status "AiRunStatus";
+  owner_matches boolean;
+BEGIN
+  IF NEW.source = 'AI' AND NEW.profile_id IS NULL THEN
+    RAISE EXCEPTION 'AI competency line must reference an AI profile'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.profile_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT scope, company_id, content_source, department_id,
+         position_id, job_id, employee_id
+  INTO profile_scope, profile_company_id, profile_source, profile_department_id,
+       profile_position_id, profile_job_id, profile_employee_id
+  FROM entity_profiles
+  WHERE id = NEW.profile_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'entity profile not found for competency line'
+      USING ERRCODE = '23503';
+  END IF;
+
+  IF TG_TABLE_NAME = 'company_competencies' THEN
+    owner_matches :=
+      profile_scope = 'COMPANY'
+      AND profile_company_id = NEW.company_id
+      AND profile_department_id IS NULL AND profile_position_id IS NULL
+      AND profile_job_id IS NULL AND profile_employee_id IS NULL;
+  ELSIF TG_TABLE_NAME = 'department_competencies' THEN
+    owner_matches :=
+      profile_scope = 'DEPARTMENT'
+      AND profile_company_id = NEW.company_id
+      AND profile_department_id = NEW.department_id
+      AND profile_position_id IS NULL AND profile_job_id IS NULL
+      AND profile_employee_id IS NULL;
+  ELSIF TG_TABLE_NAME = 'position_competencies' THEN
+    owner_matches :=
+      profile_scope = 'POSITION'
+      AND profile_company_id = NEW.company_id
+      AND profile_position_id = NEW.position_id
+      AND profile_department_id IS NULL AND profile_job_id IS NULL
+      AND profile_employee_id IS NULL;
+  ELSIF TG_TABLE_NAME = 'job_competencies' THEN
+    owner_matches :=
+      profile_scope = 'JOB'
+      AND profile_company_id = NEW.company_id
+      AND profile_job_id = NEW.job_id
+      AND profile_department_id IS NULL AND profile_position_id IS NULL
+      AND profile_employee_id IS NULL;
+  ELSIF TG_TABLE_NAME = 'person_competencies' THEN
+    owner_matches :=
+      profile_scope = 'EMPLOYEE'
+      AND profile_company_id = NEW.company_id
+      AND profile_employee_id = NEW.employee_id
+      AND profile_department_id IS NULL AND profile_position_id IS NULL
+      AND profile_job_id IS NULL;
+  ELSE
+    owner_matches := false;
+  END IF;
+
+  IF NOT owner_matches OR profile_source <> NEW.source THEN
+    RAISE EXCEPTION 'competency line source or owner does not match entity profile'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.source = 'AI' AND NEW.ai_run_id IS NULL THEN
+    RAISE EXCEPTION 'AI competency line must reference an AI run'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.source = 'AI' THEN
+    SELECT company_id, scope, department_id, position_id, job_id,
+           employee_id, entity_profile_id, target_section, status
+    INTO run_company_id, run_scope, run_department_id, run_position_id,
+         run_job_id, run_employee_id, run_profile_id, run_target_section,
+         run_status
+    FROM ai_runs
+    WHERE id = NEW.ai_run_id;
+
+    IF NOT FOUND
+       OR run_company_id <> NEW.company_id
+       OR run_scope <> profile_scope
+       OR run_department_id IS DISTINCT FROM profile_department_id
+       OR run_position_id IS DISTINCT FROM profile_position_id
+       OR run_job_id IS DISTINCT FROM profile_job_id
+       OR run_employee_id IS DISTINCT FROM profile_employee_id
+       OR (run_profile_id IS NOT NULL AND run_profile_id <> NEW.profile_id)
+       OR run_target_section <> 'COMPETENCY'
+       OR run_status NOT IN ('APPROVED', 'APPLIED') THEN
+      RAISE EXCEPTION 'AI competency line must reference an approved matching AI run'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  IF NEW.source = 'MANAGER' AND NEW.ai_run_id IS NOT NULL THEN
+    RAISE EXCEPTION 'manager competency line cannot reference an AI run'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS company_competencies_profile_source_owner ON company_competencies;
+CREATE TRIGGER company_competencies_profile_source_owner
+  BEFORE INSERT OR UPDATE OF company_id, profile_id, source, ai_run_id ON company_competencies
+  FOR EACH ROW EXECUTE FUNCTION enforce_competency_profile_source_owner();
+
+DROP TRIGGER IF EXISTS department_competencies_profile_source_owner ON department_competencies;
+CREATE TRIGGER department_competencies_profile_source_owner
+  BEFORE INSERT OR UPDATE OF company_id, department_id, profile_id, source, ai_run_id
+  ON department_competencies
+  FOR EACH ROW EXECUTE FUNCTION enforce_competency_profile_source_owner();
+
+DROP TRIGGER IF EXISTS position_competencies_profile_source_owner ON position_competencies;
+CREATE TRIGGER position_competencies_profile_source_owner
+  BEFORE INSERT OR UPDATE OF company_id, position_id, profile_id, source, ai_run_id
+  ON position_competencies
+  FOR EACH ROW EXECUTE FUNCTION enforce_competency_profile_source_owner();
+
+DROP TRIGGER IF EXISTS job_competencies_profile_source_owner ON job_competencies;
+CREATE TRIGGER job_competencies_profile_source_owner
+  BEFORE INSERT OR UPDATE OF company_id, job_id, profile_id, source, ai_run_id
+  ON job_competencies
+  FOR EACH ROW EXECUTE FUNCTION enforce_competency_profile_source_owner();
+
+DROP TRIGGER IF EXISTS person_competencies_profile_source_owner ON person_competencies;
+CREATE TRIGGER person_competencies_profile_source_owner
+  BEFORE INSERT OR UPDATE OF company_id, employee_id, profile_id, source, ai_run_id
+  ON person_competencies
+  FOR EACH ROW EXECUTE FUNCTION enforce_competency_profile_source_owner();
+
+CREATE OR REPLACE FUNCTION enforce_ai_run_profile_source_owner()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  profile_scope "EntityProfileScope";
+  profile_company_id uuid;
+  profile_source "EntityProfileContentSource";
+  profile_department_id uuid;
+  profile_position_id uuid;
+  profile_job_id uuid;
+  profile_employee_id uuid;
+BEGIN
+  IF NEW.entity_profile_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT scope, company_id, content_source, department_id,
+         position_id, job_id, employee_id
+  INTO profile_scope, profile_company_id, profile_source, profile_department_id,
+       profile_position_id, profile_job_id, profile_employee_id
+  FROM entity_profiles
+  WHERE id = NEW.entity_profile_id;
+
+  IF NOT FOUND
+     OR profile_source <> 'AI'
+     OR NEW.company_id <> profile_company_id
+     OR NEW.scope <> profile_scope
+     OR NEW.department_id IS DISTINCT FROM profile_department_id
+     OR NEW.position_id IS DISTINCT FROM profile_position_id
+     OR NEW.job_id IS DISTINCT FROM profile_job_id
+     OR NEW.employee_id IS DISTINCT FROM profile_employee_id THEN
+    RAISE EXCEPTION 'AI run must reference a matching AI-owned profile'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS ai_runs_profile_source_owner ON ai_runs;
+CREATE TRIGGER ai_runs_profile_source_owner
+  BEFORE INSERT OR UPDATE OF company_id, scope, department_id, position_id,
+    job_id, employee_id, entity_profile_id
+  ON ai_runs
+  FOR EACH ROW EXECUTE FUNCTION enforce_ai_run_profile_source_owner();
+
+CREATE OR REPLACE FUNCTION enforce_manager_goal_profile_source()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  profile_company_id uuid;
+  profile_source "EntityProfileContentSource";
+BEGIN
+  SELECT company_id, content_source
+  INTO profile_company_id, profile_source
+  FROM entity_profiles
+  WHERE id = NEW.profile_id;
+
+  IF NOT FOUND
+     OR profile_company_id <> NEW.company_id
+     OR profile_source <> 'MANAGER'
+     OR NEW.source <> 'MANAGER' THEN
+    RAISE EXCEPTION 'performance goal must belong to a manager-owned profile'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS performance_goal_definitions_manager_profile_source
+  ON performance_goal_definitions;
+CREATE TRIGGER performance_goal_definitions_manager_profile_source
+  BEFORE INSERT OR UPDATE OF company_id, profile_id, source
+  ON performance_goal_definitions
+  FOR EACH ROW EXECUTE FUNCTION enforce_manager_goal_profile_source();
 
 -- Phase 3: anti-cycle on explicit goal definition alignments.
 CREATE OR REPLACE FUNCTION prevent_goal_alignment_cycle()
@@ -3009,12 +3260,17 @@ BEGIN
       ('I', 'ai_runs_idempotency_key', 'CREATE UNIQUE INDEX ai_runs_idempotency_key ON public.ai_runs USING btree (company_id, idempotency_key) WHERE (idempotency_key IS NOT NULL)'),
       ('I', 'goal_alignments_company_from_to_type_key', 'CREATE UNIQUE INDEX goal_alignments_company_from_to_type_key ON public.goal_alignments USING btree (company_id, from_definition_id, to_definition_id, alignment_type)'),
       ('I', 'performance_goal_definitions_id_company_id_key', 'CREATE UNIQUE INDEX performance_goal_definitions_id_company_id_key ON public.performance_goal_definitions USING btree (id, company_id)'),
-      ('I', 'entity_profiles_active_company_key', 'CREATE UNIQUE INDEX entity_profiles_active_company_key ON public.entity_profiles USING btree (company_id) WHERE ((scope = ''COMPANY''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
-      ('I', 'entity_profiles_active_department_key', 'CREATE UNIQUE INDEX entity_profiles_active_department_key ON public.entity_profiles USING btree (company_id, department_id) WHERE ((scope = ''DEPARTMENT''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
-      ('I', 'entity_profiles_active_employee_key', 'CREATE UNIQUE INDEX entity_profiles_active_employee_key ON public.entity_profiles USING btree (company_id, employee_id) WHERE ((scope = ''EMPLOYEE''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
-      ('I', 'entity_profiles_active_job_key', 'CREATE UNIQUE INDEX entity_profiles_active_job_key ON public.entity_profiles USING btree (company_id, job_id) WHERE ((scope = ''JOB''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
-      ('I', 'entity_profiles_active_position_key', 'CREATE UNIQUE INDEX entity_profiles_active_position_key ON public.entity_profiles USING btree (company_id, position_id) WHERE ((scope = ''POSITION''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
-      ('I', 'entity_profiles_owner_version_key', 'CREATE UNIQUE INDEX entity_profiles_owner_version_key ON public.entity_profiles USING btree (company_id, scope, department_id, position_id, job_id, employee_id, version) NULLS NOT DISTINCT'),
+      ('I', 'entity_profiles_active_company_source_key', 'CREATE UNIQUE INDEX entity_profiles_active_company_source_key ON public.entity_profiles USING btree (company_id, content_source) WHERE ((scope = ''COMPANY''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_department_source_key', 'CREATE UNIQUE INDEX entity_profiles_active_department_source_key ON public.entity_profiles USING btree (company_id, department_id, content_source) WHERE ((scope = ''DEPARTMENT''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_employee_source_key', 'CREATE UNIQUE INDEX entity_profiles_active_employee_source_key ON public.entity_profiles USING btree (company_id, employee_id, content_source) WHERE ((scope = ''EMPLOYEE''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_job_source_key', 'CREATE UNIQUE INDEX entity_profiles_active_job_source_key ON public.entity_profiles USING btree (company_id, job_id, content_source) WHERE ((scope = ''JOB''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_active_position_source_key', 'CREATE UNIQUE INDEX entity_profiles_active_position_source_key ON public.entity_profiles USING btree (company_id, position_id, content_source) WHERE ((scope = ''POSITION''::"EntityProfileScope") AND (status = ''ACTIVE''::"EntityProfileStatus"))'),
+      ('I', 'entity_profiles_owner_source_version_key', 'CREATE UNIQUE INDEX entity_profiles_owner_source_version_key ON public.entity_profiles USING btree (company_id, scope, department_id, position_id, job_id, employee_id, content_source, version) NULLS NOT DISTINCT'),
+      ('I', 'company_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX company_competencies_active_per_owner_source_key ON public.company_competencies USING btree (company_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
+      ('I', 'department_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX department_competencies_active_per_owner_source_key ON public.department_competencies USING btree (company_id, department_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
+      ('I', 'job_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX job_competencies_active_per_owner_source_key ON public.job_competencies USING btree (company_id, job_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
+      ('I', 'person_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX person_competencies_active_per_owner_source_key ON public.person_competencies USING btree (company_id, employee_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
+      ('I', 'position_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX position_competencies_active_per_owner_source_key ON public.position_competencies USING btree (company_id, position_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
       ('I', 'competency_assessments_null_position_key', 'CREATE UNIQUE INDEX competency_assessments_null_position_key ON public.competency_assessments USING btree (cycle_id, employee_id) WHERE (position_assignment_id IS NULL)'),
       ('I', 'employee_job_assignments_active_primary_idx', 'CREATE INDEX employee_job_assignments_active_primary_idx ON public.employee_job_assignments USING btree (employee_id, start_date, end_date) WHERE ((status = ''ACTIVE''::"ActiveStatus") AND is_primary)'),
       ('I', 'employee_position_assignments_active_primary_idx', 'CREATE INDEX employee_position_assignments_active_primary_idx ON public.employee_position_assignments USING btree (position_id, start_date, end_date) WHERE ((status = ''ACTIVE''::"AssignmentStatus") AND (deleted_at IS NULL) AND (assignment_type = ''PRIMARY''::"AssignmentType"))'),

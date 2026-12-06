@@ -70,7 +70,7 @@ test("goal_alignments trigger rejects transitive alignment cycle on insert", asy
           companyId: company.id,
           profileId: profile.id,
           title,
-          source: "ADMIN",
+          source: "MANAGER",
           status: "ACTIVE",
           createdById: user.id,
         },
@@ -144,6 +144,72 @@ test("goal_alignments_distinct_ends_check exists", async (t) => {
     `;
     assert.equal(rows.length, 1);
   } finally {
+    await prisma.$disconnect();
+  }
+});
+
+test("performance goals cannot be attached to AI-owned profiles", async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is not set");
+    return;
+  }
+
+  const { PrismaClient } = await import("@prisma/client");
+  const prisma = new PrismaClient();
+  let profileId;
+
+  try {
+    const company = await prisma.company.findFirst({ select: { id: true } });
+    const user = await prisma.user.findFirst({ select: { id: true } });
+    if (!company || !user) {
+      t.skip("seed data missing company or user");
+      return;
+    }
+
+    const latestVersion = await prisma.entityProfile.aggregate({
+      where: {
+        companyId: company.id,
+        scope: "COMPANY",
+        contentSource: "AI",
+      },
+      _max: { version: true },
+    });
+    const profile = await prisma.entityProfile.create({
+      data: {
+        companyId: company.id,
+        scope: "COMPANY",
+        contentSource: "AI",
+        version: (latestVersion._max.version ?? 0) + 1,
+        status: "DRAFT",
+        createdById: user.id,
+      },
+      select: { id: true },
+    });
+    profileId = profile.id;
+
+    await assert.rejects(
+      () =>
+        prisma.performanceGoalDefinition.create({
+          data: {
+            companyId: company.id,
+            profileId: profile.id,
+            title: "AI profile guard probe",
+            source: "MANAGER",
+            createdById: user.id,
+          },
+        }),
+      (error) =>
+        String(error?.message ?? "").includes(
+          "performance goal must belong to a manager-owned profile",
+        ),
+    );
+  } finally {
+    if (profileId) {
+      await prisma.performanceGoalDefinition.deleteMany({
+        where: { profileId },
+      });
+      await prisma.entityProfile.delete({ where: { id: profileId } });
+    }
     await prisma.$disconnect();
   }
 });

@@ -101,14 +101,26 @@ export const assertValidManagerPosition = async (
   const isParentManagerSeat =
     parent?.managerPositionId != null &&
     parent.managerPositionId === managerPositionId;
+  const isUnlinkedPendingNewUnit =
+    departmentId == null && position.departmentId == null;
 
-  if (!inSameDepartment && !isParentManagerSeat) {
+  if (inSameDepartment || isParentManagerSeat || isUnlinkedPendingNewUnit) {
+    return;
+  }
+
+  if (departmentId == null && position.departmentId != null) {
     throw createError(
-      "پست مدیریتی باید متعلق به همین واحد یا پست مدیر واحد والد باشد",
+      "این پست به واحد سازمانی دیگری متصل است؛ برای پست مدیر واحد جدید، پست بدون واحد ساختاری بسازید یا پست مدیر واحد والد را انتخاب کنید",
       400,
-      "MANAGER_POSITION_NOT_ALLOWED",
+      "MANAGER_POSITION_WRONG_DEPARTMENT",
     );
   }
+
+  throw createError(
+    "پست مدیریتی باید متعلق به همین واحد یا پست مدیر واحد والد باشد",
+    400,
+    "MANAGER_POSITION_NOT_ALLOWED",
+  );
 };
 
 export const assertValidWorkDepartment = async (
@@ -136,18 +148,39 @@ export const assertValidWorkDepartment = async (
 
 export const normalizeDepartmentInput = (input) => ({
   name: normalizeText(input.name),
-  code: input.code == null ? null : normalizeText(input.code),
+  code:
+    input.code === undefined
+      ? undefined
+      : normalizeNullableText(input.code),
   description: normalizeNullableText(input.description),
+  mission:
+    input.mission === undefined
+      ? undefined
+      : normalizeNullableText(input.mission),
+  process:
+    input.process === undefined
+      ? undefined
+      : normalizeNullableText(input.process),
+  supplementaryDescription:
+    input.supplementaryDescription === undefined
+      ? undefined
+      : normalizeNullableText(input.supplementaryDescription),
   parentId: input.parentId ?? null,
   organizationalLevelId: input.organizationalLevelId ?? null,
   managerPositionId: input.managerPositionId ?? null,
   status: input.status ?? "ACTIVE",
 });
 
-export const normalizeLevelInput = (input) => ({
-  name: normalizeText(input.name),
-  code: normalizeText(input.code),
-  rank: Number(input.rank),
-  description: normalizeNullableText(input.description),
-  isActive: input.isActive ?? true,
-});
+export const normalizeLevelInput = (input) => {
+  const rawCode =
+    input.code != null && String(input.code).trim() !== ""
+      ? normalizeText(input.code)
+      : null;
+  return {
+    name: normalizeText(input.name),
+    code: rawCode || null,
+    rank: Number(input.rank),
+    description: normalizeNullableText(input.description),
+    isActive: input.isActive ?? true,
+  };
+};

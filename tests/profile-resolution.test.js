@@ -152,7 +152,14 @@ test("resolveEmployeeProfile excludes DRAFT goals and uses work department", asy
       ],
     },
     positionJobRequirement: {
-      findFirst: async () => ({ id: "link" }),
+      findMany: async () => [
+        {
+          id: "link",
+          validFrom: new Date("2000-01-01"),
+          validTo: null,
+          isPrimary: true,
+        },
+      ],
     },
     department: {
       findFirst: async ({ where }) =>

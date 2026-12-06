@@ -80,16 +80,22 @@ const listCompetenciesSchema = {
   },
 };
 
-const deleteCompetencySchema = {
-  params: {
-    type: "object",
-    required: ["companyId", "id"],
-    additionalProperties: false,
-    properties: {
-      companyId: { type: "string", format: "uuid" },
-      id: { type: "string", format: "uuid" },
-    },
+const competencyIdParamsSchema = {
+  type: "object",
+  required: ["companyId", "id"],
+  additionalProperties: false,
+  properties: {
+    companyId: { type: "string", format: "uuid" },
+    id: { type: "string", format: "uuid" },
   },
+};
+
+const deleteCompetencySchema = {
+  params: competencyIdParamsSchema,
+};
+
+const competencyDeleteImpactSchema = {
+  params: competencyIdParamsSchema,
 };
 
 export default async function competencyRoutes(fastify) {
@@ -117,6 +123,11 @@ export default async function competencyRoutes(fastify) {
     "/:id",
     { schema: updateCompetencySchema, preHandler: writeAuth },
     competencyController.update,
+  );
+  fastify.get(
+    "/:id/delete-impact",
+    { schema: competencyDeleteImpactSchema, preHandler: readAuth },
+    competencyController.deleteImpact,
   );
   fastify.delete(
     "/:id",

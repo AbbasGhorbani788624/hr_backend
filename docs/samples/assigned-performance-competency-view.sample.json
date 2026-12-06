@@ -1,0 +1,456 @@
+{
+  "success": true,
+  "data": {
+    "context": {
+      "asOfDate": "2026-12-05",
+      "company": {
+        "id": "a1000000-0000-4000-8000-000000000001",
+        "name": "شرکت نمونه فناوری"
+      },
+      "employee": {
+        "id": "e1000000-0000-4000-8000-000000000010",
+        "employeeCode": "EMP-1042",
+        "displayName": "سارا احمدی"
+      },
+      "workDepartmentId": "d1000000-0000-4000-8000-000000000020",
+      "department": {
+        "id": "d1000000-0000-4000-8000-000000000020",
+        "name": "واحد توسعه",
+        "code": "DEV"
+      },
+      "positionAssignmentId": "pa100000-0000-4000-8000-000000000030",
+      "position": {
+        "id": "p1000000-0000-4000-8000-000000000031",
+        "title": "کارشناس توسعه",
+        "positionCode": "DEV-ENG-03"
+      },
+      "jobAssignmentId": "ja100000-0000-4000-8000-000000000040",
+      "job": {
+        "id": "j1000000-0000-4000-8000-000000000041",
+        "title": "توسعه‌دهنده نرم‌افزار",
+        "code": "SWE"
+      }
+    },
+    "goals": {
+      "groups": [
+        {
+          "ownerType": "DEPARTMENT",
+          "ownerId": "d1000000-0000-4000-8000-000000000020",
+          "title": "واحد توسعه",
+          "displayOrder": 10,
+          "admin": [
+            {
+              "id": "g1000000-0000-4000-8000-000000000101",
+              "profileId": "ep100000-0000-4000-8000-000000000201",
+              "title": "تحویل به‌موقع اسپرینت‌ها",
+              "description": "کاهش تأخیر در تحویل فیچرهای برنامه‌ریزی‌شده در واحد توسعه.",
+              "kpi": "درصد اسپرینت‌های تحویل‌شده در موعد",
+              "measurementType": "PERCENTAGE",
+              "measurementDirection": "INCREASE",
+              "baselineValue": "72",
+              "targetValue": "90",
+              "unit": "%",
+              "weight": "30",
+              "priority": 1,
+              "sortOrder": 0,
+              "measurementFrequency": "QUARTERLY",
+              "dataSource": "INTERNAL",
+              "source": "ADMIN",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": "2026-01-01",
+                "validTo": "2026-12-31",
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000201",
+                "propagationId": null
+              },
+              "qualitativeCriteria": []
+            }
+          ],
+          "ai": []
+        },
+        {
+          "ownerType": "POSITION",
+          "ownerId": "p1000000-0000-4000-8000-000000000031",
+          "title": "کارشناس توسعه",
+          "displayOrder": 20,
+          "admin": [],
+          "ai": [
+            {
+              "id": "g1000000-0000-4000-8000-000000000102",
+              "profileId": "ep100000-0000-4000-8000-000000000202",
+              "title": "پایداری ماژول پرداخت",
+              "description": null,
+              "kpi": "تعداد incident‌های بحرانی",
+              "measurementType": "NUMERIC",
+              "measurementDirection": "DECREASE",
+              "baselineValue": "4",
+              "targetValue": "1",
+              "unit": "مورد",
+              "weight": "25",
+              "priority": 2,
+              "sortOrder": 0,
+              "measurementFrequency": "QUARTERLY",
+              "dataSource": "INTERNAL",
+              "source": "AI",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": "2026-04-01",
+                "validTo": null,
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000202",
+                "propagationId": null
+              },
+              "qualitativeCriteria": []
+            }
+          ]
+        },
+        {
+          "ownerType": "JOB",
+          "ownerId": "j1000000-0000-4000-8000-000000000041",
+          "title": "توسعه‌دهنده نرم‌افزار",
+          "displayOrder": 30,
+          "admin": [
+            {
+              "id": "g1000000-0000-4000-8000-000000000103",
+              "profileId": "ep100000-0000-4000-8000-000000000203",
+              "title": "کیفیت کد (coverage)",
+              "description": null,
+              "kpi": "پوشش تست واحد",
+              "measurementType": "PERCENTAGE",
+              "measurementDirection": "INCREASE",
+              "baselineValue": "60",
+              "targetValue": "80",
+              "unit": "%",
+              "weight": "20",
+              "priority": 1,
+              "sortOrder": 0,
+              "measurementFrequency": "HALF_YEARLY",
+              "dataSource": "INTERNAL",
+              "source": "ADMIN",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": "2026-01-01",
+                "validTo": "2026-12-31",
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000203",
+                "propagationId": null
+              },
+              "qualitativeCriteria": []
+            }
+          ],
+          "ai": []
+        },
+        {
+          "ownerType": "EMPLOYEE",
+          "ownerId": "e1000000-0000-4000-8000-000000000010",
+          "title": "اختصاصی من",
+          "displayOrder": 40,
+          "admin": [],
+          "ai": [
+            {
+              "id": "g1000000-0000-4000-8000-000000000104",
+              "profileId": "ep100000-0000-4000-8000-000000000204",
+              "title": "تسهیل onboarding هم‌تیمی جدید",
+              "description": "هدف پیشنهادی AI برای نقش فعلی در تیم.",
+              "kpi": null,
+              "measurementType": "QUALITATIVE",
+              "measurementDirection": "MAINTAIN",
+              "baselineValue": null,
+              "targetValue": null,
+              "unit": null,
+              "weight": null,
+              "priority": null,
+              "sortOrder": 0,
+              "measurementFrequency": "END_OF_PERIOD",
+              "dataSource": "MANUAL",
+              "source": "AI",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": "2026-06-01",
+                "validTo": "2027-05-31",
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000204",
+                "propagationId": null
+              },
+              "qualitativeCriteria": [
+                {
+                  "id": "gc100000-0000-4000-8000-000000000301",
+                  "title": "مستندسازی مسیر یادگیری",
+                  "description": null,
+                  "achievementLevel": "ACHIEVED",
+                  "sortOrder": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "ownerType": "COMPANY",
+          "ownerId": "a1000000-0000-4000-8000-000000000001",
+          "title": "شرکت من",
+          "displayOrder": 50,
+          "admin": [
+            {
+              "id": "g1000000-0000-4000-8000-000000000105",
+              "profileId": "ep100000-0000-4000-8000-000000000205",
+              "title": "رضایت مشتری (NPS)",
+              "description": "هدف سطح شرکت برای زمینه‌دهی به اهداف واحد و شغل.",
+              "kpi": "Net Promoter Score",
+              "measurementType": "SCORE",
+              "measurementDirection": "INCREASE",
+              "baselineValue": "35",
+              "targetValue": "50",
+              "unit": null,
+              "weight": "40",
+              "priority": 1,
+              "sortOrder": 0,
+              "measurementFrequency": "YEARLY",
+              "dataSource": "SURVEY",
+              "source": "ADMIN",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": "2026-01-01",
+                "validTo": "2026-12-31",
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000205",
+                "propagationId": null
+              },
+              "qualitativeCriteria": []
+            }
+          ],
+          "ai": []
+        }
+      ]
+    },
+    "competencies": {
+      "groups": [
+        {
+          "ownerType": "DEPARTMENT",
+          "ownerId": "d1000000-0000-4000-8000-000000000020",
+          "title": "واحد توسعه",
+          "displayOrder": 10,
+          "admin": [
+            {
+              "id": "dc100000-0000-4000-8000-000000000401",
+              "profileId": "ep100000-0000-4000-8000-000000000211",
+              "competencyId": "c1000000-0000-4000-8000-000000000501",
+              "competency": {
+                "id": "c1000000-0000-4000-8000-000000000501",
+                "name": "تفکر تحلیلی",
+                "code": "ANALYTICAL_THINKING"
+              },
+              "expectedLevelId": "lv100000-0000-4000-8000-000000000601",
+              "expectedLevel": {
+                "id": "lv100000-0000-4000-8000-000000000601",
+                "level": 3,
+                "title": "مسلط"
+              },
+              "importance": "IMPORTANT",
+              "weight": "10",
+              "description": null,
+              "source": "ADMIN",
+              "aiRunId": null,
+              "delivery": "DIRECT",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": null,
+                "validTo": null,
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000211",
+                "propagationId": null
+              }
+            },
+            {
+              "id": "dc100000-0000-4000-8000-000000000402",
+              "profileId": "ep100000-0000-4000-8000-000000000211",
+              "competencyId": "c1000000-0000-4000-8000-000000000502",
+              "competency": {
+                "id": "c1000000-0000-4000-8000-000000000502",
+                "name": "کار تیمی",
+                "code": "TEAMWORK"
+              },
+              "expectedLevelId": "lv100000-0000-4000-8000-000000000602",
+              "expectedLevel": {
+                "id": "lv100000-0000-4000-8000-000000000602",
+                "level": 3,
+                "title": "مسلط"
+              },
+              "importance": "CRITICAL",
+              "weight": "15",
+              "description": null,
+              "source": "ADMIN",
+              "aiRunId": null,
+              "delivery": "PROPAGATION",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": "2026-01-01",
+                "validTo": "2026-12-31",
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000211",
+                "propagationId": "pr100000-0000-4000-8000-000000000701"
+              }
+            }
+          ],
+          "ai": [
+            {
+              "id": "dc100000-0000-4000-8000-000000000403",
+              "profileId": "ep100000-0000-4000-8000-000000000212",
+              "competencyId": "c1000000-0000-4000-8000-000000000503",
+              "competency": {
+                "id": "c1000000-0000-4000-8000-000000000503",
+                "name": "حل مسئله",
+                "code": "PROBLEM_SOLVING"
+              },
+              "expectedLevelId": "lv100000-0000-4000-8000-000000000603",
+              "expectedLevel": {
+                "id": "lv100000-0000-4000-8000-000000000603",
+                "level": 4,
+                "title": "پیشرفته"
+              },
+              "importance": "IMPORTANT",
+              "weight": null,
+              "description": "شناسایی‌شده توسط AI بر اساس شرح پست و شغل.",
+              "source": "AI",
+              "aiRunId": "ai100000-0000-4000-8000-000000000801",
+              "delivery": "DIRECT",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": null,
+                "validTo": null,
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000212",
+                "propagationId": null
+              }
+            }
+          ]
+        },
+        {
+          "ownerType": "POSITION",
+          "ownerId": "p1000000-0000-4000-8000-000000000031",
+          "title": "کارشناس توسعه",
+          "displayOrder": 20,
+          "admin": [
+            {
+              "id": "pc100000-0000-4000-8000-000000000411",
+              "profileId": "ep100000-0000-4000-8000-000000000221",
+              "competencyId": "c1000000-0000-4000-8000-000000000504",
+              "competency": {
+                "id": "c1000000-0000-4000-8000-000000000504",
+                "name": "React / TypeScript",
+                "code": "REACT_TS"
+              },
+              "expectedLevelId": "lv100000-0000-4000-8000-000000000604",
+              "expectedLevel": {
+                "id": "lv100000-0000-4000-8000-000000000604",
+                "level": 3,
+                "title": "مسلط"
+              },
+              "importance": "CRITICAL",
+              "weight": "20",
+              "description": null,
+              "source": "ADMIN",
+              "aiRunId": null,
+              "delivery": "DIRECT",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": null,
+                "validTo": null,
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000221",
+                "propagationId": null
+              }
+            }
+          ],
+          "ai": []
+        },
+        {
+          "ownerType": "JOB",
+          "ownerId": "j1000000-0000-4000-8000-000000000041",
+          "title": "توسعه‌دهنده نرم‌افزار",
+          "displayOrder": 30,
+          "admin": [],
+          "ai": [
+            {
+              "id": "jc100000-0000-4000-8000-000000000421",
+              "profileId": "ep100000-0000-4000-8000-000000000231",
+              "competencyId": "c1000000-0000-4000-8000-000000000505",
+              "competency": {
+                "id": "c1000000-0000-4000-8000-000000000505",
+                "name": "یادگیری مستمر",
+                "code": "CONTINUOUS_LEARNING"
+              },
+              "expectedLevelId": "lv100000-0000-4000-8000-000000000605",
+              "expectedLevel": {
+                "id": "lv100000-0000-4000-8000-000000000605",
+                "level": 3,
+                "title": "مسلط"
+              },
+              "importance": "IMPORTANT",
+              "weight": null,
+              "description": null,
+              "source": "AI",
+              "aiRunId": "ai100000-0000-4000-8000-000000000802",
+              "delivery": "DIRECT",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": null,
+                "validTo": null,
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000231",
+                "propagationId": null
+              }
+            }
+          ]
+        },
+        {
+          "ownerType": "EMPLOYEE",
+          "ownerId": "e1000000-0000-4000-8000-000000000010",
+          "title": "اختصاصی من",
+          "displayOrder": 40,
+          "admin": [],
+          "ai": []
+        },
+        {
+          "ownerType": "COMPANY",
+          "ownerId": "a1000000-0000-4000-8000-000000000001",
+          "title": "شرکت من",
+          "displayOrder": 50,
+          "admin": [
+            {
+              "id": "cc100000-0000-4000-8000-000000000431",
+              "profileId": "ep100000-0000-4000-8000-000000000241",
+              "competencyId": "c1000000-0000-4000-8000-000000000506",
+              "competency": {
+                "id": "c1000000-0000-4000-8000-000000000506",
+                "name": "ذهنیت مشتری‌محور",
+                "code": "CUSTOMER_FOCUS"
+              },
+              "expectedLevelId": "lv100000-0000-4000-8000-000000000606",
+              "expectedLevel": {
+                "id": "lv100000-0000-4000-8000-000000000606",
+                "level": 2,
+                "title": "در حال رشد"
+              },
+              "importance": "IMPORTANT",
+              "weight": "5",
+              "description": null,
+              "source": "ADMIN",
+              "aiRunId": null,
+              "delivery": "DIRECT",
+              "validity": {
+                "status": "ACTIVE",
+                "validFrom": null,
+                "validTo": null,
+                "effectiveOnAsOfDate": true,
+                "profileId": "ep100000-0000-4000-8000-000000000241",
+                "propagationId": null
+              }
+            }
+          ],
+          "ai": []
+        }
+      ]
+    }
+  }
+}

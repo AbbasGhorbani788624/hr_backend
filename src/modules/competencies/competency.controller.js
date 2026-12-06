@@ -2,6 +2,7 @@ import { created, success } from "../../utils/response.js";
 import {
   createCompetency,
   deleteCompetency,
+  getCompetencyDeleteImpact,
   listCompetencies,
   updateCompetency,
 } from "./competency.service.js";
@@ -45,4 +46,16 @@ export const remove = async (request, reply) => {
   });
 
   return success(reply, result, "شایستگی به‌صورت دائمی حذف شد");
+};
+
+export const deleteImpact = async (request, reply) => {
+  const result = await getCompetencyDeleteImpact(request.server, {
+    companyId: request.params.companyId,
+    id: request.params.id,
+  });
+
+  return reply.code(200).send({
+    success: true,
+    data: result,
+  });
 };

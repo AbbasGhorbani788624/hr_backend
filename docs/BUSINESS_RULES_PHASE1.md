@@ -75,11 +75,11 @@ Facts below are **current state**, not future targets.
 
 ### 1.1 Organizational levels
 
-1. Company  
-2. Department  
-3. Position  
-4. Job  
-5. Employee  
+1. Company
+2. Department
+3. Position
+4. Job
+5. Employee
 
 ### 1.2 Performance goal ownership (who defines expectations)
 

@@ -3,6 +3,8 @@ import {
   compareEmployeeProfileOrgAlignment,
   resolveEmployeeProfile,
 } from "./profile-resolution.service.js";
+import { getEmployeeUnifiedCompetencyAssessment } from "../person-profile/person-profile-competency-unified.service.js";
+import { getEmployeeOrgPlacement } from "../person-profile/person-profile-insights.service.js";
 
 export const resolveForEmployee = async (request, reply) => {
   const asOfDate =
@@ -30,4 +32,35 @@ export const compareOrgAlignment = async (request, reply) => {
   });
 
   return success(reply, result, "مقایسه پروفایل انسانی با تعاریف سازمانی");
+};
+
+export const orgPlacementForEmployee = async (request, reply) => {
+  const asOfDate =
+    request.query.asOfDate ?? new Date().toISOString().slice(0, 10);
+
+  const result = await getEmployeeOrgPlacement(request.server.prisma, {
+    userId: request.auth.userId,
+    companyId: request.params.companyId,
+    employeeId: request.params.employeeId,
+    asOfDate,
+  });
+
+  return success(reply, result, "جایگاه سازمانی کارمند");
+};
+
+export const unifiedCompetencyAssessmentForEmployee = async (request, reply) => {
+  const asOfDate =
+    request.query.asOfDate ?? new Date().toISOString().slice(0, 10);
+
+  const result = await getEmployeeUnifiedCompetencyAssessment(
+    request.server.prisma,
+    {
+      userId: request.auth.userId,
+      companyId: request.params.companyId,
+      employeeId: request.params.employeeId,
+      asOfDate,
+    },
+  );
+
+  return success(reply, result, "نمای یکپارچه شایستگی کارمند آماده شد");
 };

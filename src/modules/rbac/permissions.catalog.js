@@ -44,6 +44,7 @@ export const PERMISSIONS = {
   EMPLOYEE_COMPETENCIES_READ: "employee_competencies.read",
   EMPLOYEE_COMPETENCIES_APPROVE: "employee_competencies.approve",
   PROFILE_AI_COMPARE_READ: "profile.ai_compare.read",
+  ORGANIZATION_AUDIT_READ: "organization.audit.read",
 
   /** System-only: enforced via `assertCompanyAdmin`, not grantable to custom roles. */
   RBAC_ROLES_MANAGE: "rbac.roles.manage",
@@ -307,6 +308,13 @@ export const PERMISSION_CATALOG = [
     module: "profile",
     action: "ai_compare.read",
     description: "مقایسه read-only پروفایل انسانی با تعاریف سازمانی/AI",
+    assignable: true,
+  },
+  {
+    code: PERMISSIONS.ORGANIZATION_AUDIT_READ,
+    module: "organization",
+    action: "audit.read",
+    description: "مشاهده تاریخچه audit سازمانی (read-only)",
     assignable: true,
   },
   {

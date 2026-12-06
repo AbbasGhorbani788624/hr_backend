@@ -87,10 +87,10 @@ export const assertAssignmentPatchAllowed = (assignment, patch) => {
 export const assertAssignmentHasNoRecordedResults = async (tx, assignmentId) => {
   const [perf, comp] = await Promise.all([
     tx.performanceEvaluationItem.count({
-      where: { evaluationAssignmentId: assignmentId },
+      where: { assignmentId },
     }),
     tx.competencyAssessmentItem.count({
-      where: { evaluationAssignmentId: assignmentId },
+      where: { assignmentId },
     }),
   ]);
 

@@ -11,6 +11,15 @@ const jobId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 let app;
 
+const rbacAllowAll = {
+  userCompanyRole: {
+    findFirst: async () => ({ id: "role-1" }),
+  },
+  rolePermission: {
+    findFirst: async () => ({ id: "perm-1" }),
+  },
+};
+
 const mountApp = async (prisma) => {
   app = Fastify();
   app.decorate("authenticate", async (request, reply) => {
@@ -25,7 +34,7 @@ const mountApp = async (prisma) => {
 
     request.auth = { userId: headerUser };
   });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", { ...rbacAllowAll, ...prisma });
   await app.register(personJobProfileRoutes, {
     prefix: "/api/me/profile/person",
   });
@@ -341,14 +350,39 @@ test("job profile PATCH replaces performance data on its own assignment section"
     },
   });
 
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.json().data.performance.description, "شرح تکمیلی");
+  assert.equal(response.statusCode, 403);
   assert.equal(
-    response.json().data.performance.performances[0].title,
-    "بهبود فرایند",
+    response.json().code,
+    "JOB_POSITION_PROFILE_INPUT_FORBIDDEN",
   );
-  assert.equal(sections[0].jobAssignmentId, assignmentId);
-  assert.equal(sections[0].subject, "JOB");
+});
+
+test("job assignment POST returns 403 without employees.write permission", async () => {
+  await mountApp({
+    userCompanyRole: { findFirst: async () => null },
+    rolePermission: { findFirst: async () => null },
+    employee: {
+      findFirst: async () => ({
+        id: employeeId,
+        companyId,
+        personId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      }),
+    },
+    job: { findMany: async () => [] },
+    employeeJobAssignment: { findMany: async () => [] },
+  });
+
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/me/profile/person/jobs",
+    headers: { "x-user": userId },
+    payload: {
+      jobId,
+      startDate: "2025-01-01",
+    },
+  });
+
+  assert.equal(response.statusCode, 403);
 });
 
 test("job profile routes require authentication and reject stored experience fields", async () => {

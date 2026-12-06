@@ -4,7 +4,7 @@
 **Baseline:** Through Phase 7.2 (`docs/POST_PHASE_7_2_ARCHITECTURE_BACKLOG_REPORT.md`).  
 **Sources:** `src/app.js`, route schemas, authorization modules, `permissions.catalog.js`, services.
 
-**Scope:** Complete a five-level HR matrix **without calling external AI**. Manual data must use existing draft/submit/apply and goal-approval workflows. For goal/competency content, use `source: "ADMIN"` (or `EMPLOYEE_INPUT` where appropriate on goals). **Do not** use `source: "AI"` for hand-entered data.
+**Scope:** Complete a five-level HR matrix **without calling external AI**. Manager-owned data must use existing draft/submit/apply and goal-approval workflows. Use `source: "MANAGER"` for manual content. **Do not** use `source: "AI"` for hand-entered data.
 
 **Future AI (out of scope here):** Send one section → JSON contract → validate → store on section as draft → existing submit/approve/apply. No AI HTTP surface is registered in `app.js` today (`createAiRun` exists only in `entity-profile.service.js`).
 
@@ -85,11 +85,11 @@ Service: `assertGoalDefinitionActor` (read/write/approve by scope).
 
 | Method | Path suffix | Body / query | Workflow state |
 |--------|-------------|--------------|----------------|
-| POST | `/entity-profiles` | `scope` enum; owner fields per scope (see below) | Creates profile `DRAFT` + sections PERFORMANCE (`source` ADMIN), COMPETENCY (`source` AI on **section metadata** only) |
+| POST | `/entity-profiles` | `scope` enum; owner fields per scope (see below) | Creates manager-owned profile `DRAFT` + sections |
 | GET | `/entity-profiles` | query: `scope`, owner ids | Lists versions |
 | GET | `/entity-profiles/compare` | `left`, `right` profile UUIDs | Compare competency versions |
 | GET | `/entity-profiles/:profileId/competency-lines` | — | Lists lines on profile |
-| PUT | `/entity-profiles/:profileId/competency-lines` | `competencies[]`: competencyId, requiredLevelId\|expectedLevelId, importance, weight, … | Replaces **DRAFT** lines; junction `source` default **`ADMIN`** in service (`replaceCompetencyLinesForProfile`) |
+| PUT | `/entity-profiles/:profileId/competency-lines` | `competencies[]`: competencyId, requiredLevelId\|expectedLevelId, importance, weight, … | Replaces **DRAFT** lines on a manager-owned profile; junction `source` is `MANAGER` |
 | POST | `/entity-profiles/:profileId/competency-section/submit` | — | Profile → `PENDING_APPROVAL`; competency section & DRAFT lines → `PENDING_APPROVAL` |
 | POST | `/entity-profiles/:profileId/competency-section/reject` | — | Approver; back to `DRAFT` |
 | POST | `/entity-profiles/:profileId/apply` | optional `aiRunId` | Profile → `ACTIVE`; prior ACTIVE same owner → `SUPERSEDED`; promotes lines; **do not pass `aiRunId` in manual playbook** |
@@ -114,7 +114,7 @@ Service: `assertGoalDefinitionActor` (read/write/approve by scope).
 | Method | Path suffix | Body | Workflow |
 |--------|-------------|------|----------|
 | GET | `/entity-profiles/:profileId/goal-definitions` | — | List |
-| POST | `/entity-profiles/:profileId/goal-definitions` | `title`, `source` required; enum `ADMIN` \| `AI` \| `EMPLOYEE_INPUT` | Definition `DRAFT`; profile must be `DRAFT` or `PENDING_APPROVAL` |
+| POST | `/entity-profiles/:profileId/goal-definitions` | `title`, optional `source` (defaults to `MANAGER`) | Definition `DRAFT`; profile must be `DRAFT` or `PENDING_APPROVAL` |
 | GET | `/goal-definitions/:id` | — | Read |
 | PATCH | `/goal-definitions/:id` | patch fields | Editable if definition `DRAFT`/`PENDING_APPROVAL` |
 | DELETE | `/goal-definitions/:id` | — | Per validation |
@@ -124,7 +124,7 @@ Service: `assertGoalDefinitionActor` (read/write/approve by scope).
 | DELETE | `/goal-alignments/:id` | — | — |
 | PATCH | `/performance-goals/:id` | optional `goalDefinitionId` | `goals.definitions.link_operational` or admin; definition must be `ACTIVE` |
 
-**Manual matrix rule:** use `"source": "ADMIN"` for company/dept/position/job goals; for employee-level manual data use `"ADMIN"` or `"EMPLOYEE_INPUT"`, not `"AI"`.
+**Manual matrix rule:** use `"source": "MANAGER"` for goals and competencies at any supported owner level, including EMPLOYEE; employees themselves cannot create or edit them.
 
 **Coexistence with competency on same profile:** Add and **approve goals while profile is still `DRAFT`**, then run competency submit/apply. After profile `ACTIVE`, new goal writes require a **new draft profile version** (`POST /entity-profiles` with incremented `version`).
 
@@ -255,7 +255,7 @@ POST /api/companies/{companyId}/entity-profiles/{profileId}/goal-definitions
 {
   "title": "هدف نمونه سطح",
   "description": "توضیح",
-  "source": "ADMIN"
+  "source": "MANAGER"
 }
 ```
 
@@ -277,13 +277,9 @@ POST /api/companies/{companyId}/goal-alignments
 
 Resolve will pull aligned goals into employee output with `relationshipType` ≠ `DIRECT` when reached via expansion (`expandGoalsWithAlignments`).
 
-Employee level manual:
-
-```json
-{ "title": "هدف فردی", "source": "EMPLOYEE_INPUT" }
-```
-
-—not `"AI"` until real AI pipeline exists.
+Employee-level goals are also manager-owned. Employees cannot create or edit
+their own goals; they can read assigned goals through
+`GET /api/me/profile/assigned-content`.
 
 ### Phase 6 — Competency lines per level
 
@@ -306,15 +302,20 @@ Use `expectedLevelId` instead of `requiredLevelId` for COMPANY/DEPARTMENT scopes
 
 Workflow per profile:
 
-1. PUT lines (DRAFT, junction `ADMIN`).
+1. PUT lines (DRAFT, junction `MANAGER`).
 2. `POST .../competency-section/submit` → `PENDING_APPROVAL`.
 3. `POST .../competency-section/reject` **or** `POST .../apply` → `ACTIVE`.
 
-### Phase 7 — Human employee profile (`/api/me`)
+### Phase 7 — Employee personal profile (`/api/me`)
 
-Optional for matrix “human input” column:
+Personal information remains separate from assigned performance and competency
+content:
 
-- `GET/PATCH /api/me/profile/person/...` performance & competencies (`person-performance.routes.js`, `person-competencies.routes.js`) — **not** the same table as `EmployeeCompetency` or org `personCompetency` junction on entity profile.
+- `GET/PATCH /api/me/profile/person/...` for permitted personal information and
+  personal HR records.
+- `GET /api/me/profile/assigned-content` for read-only assigned goals,
+  competencies, and the employee's own department context.
+- Performance and competency self-input routes reject writes.
 
 ### Phase 8 — EmployeeCompetency (assessed, optional)
 
@@ -361,11 +362,11 @@ If `positionJobRequirementStatus` is `INVALID`, snapshot may fail unless `allowN
 
 | Level | Owner on EntityProfile | Write auth (typical) | `source` (manual) | Approve | Alignment | Operational link |
 |-------|------------------------|----------------------|-------------------|---------|-----------|-------------------|
-| COMPANY | companyId implicit | Admin or `goals.definitions.scope.company` | `ADMIN` | `goals.definitions.approve` or write paths | `VERTICAL`/`HORIZONTAL` | `PATCH performance-goals/:id` |
-| DEPARTMENT | departmentId | Admin, dept manager policy, `departments` scope | `ADMIN` | same | Often VERTICAL to company | same |
-| POSITION | positionId | Admin, OWN_POSITION/DEPARTMENT/SUBORDINATES scopes | `ADMIN` | same | To dept/company | same |
-| JOB | jobId | Admin or `goals.definitions.scope.job` | `ADMIN` | same | HORIZONTAL to position goals | same |
-| EMPLOYEE | employeeId | Admin/HR or scoped writers; subject blocked from mutating protected **AI** definitions | **`EMPLOYEE_INPUT` or `ADMIN`** (not `AI` for manual) | Manager/HR approve path | To position/job | same |
+| COMPANY | companyId implicit | Company Admin / authorized goal writer | `MANAGER` | `goals.definitions.approve` or write paths | `VERTICAL`/`HORIZONTAL` | `PATCH performance-goals/:id` |
+| DEPARTMENT | departmentId | Company Admin / authorized scoped writer | `MANAGER` | same | Often VERTICAL to company | same |
+| POSITION | positionId | Company Admin / authorized scoped writer | `MANAGER` | same | To dept/company | same |
+| JOB | jobId | Company Admin / authorized scoped writer | `MANAGER` | same | HORIZONTAL to position goals | same |
+| EMPLOYEE | employeeId | Company Admin / authorized scoped writer; subject employee cannot write | `MANAGER` | authorized approver | To position/job | same |
 
 **States:** Definition `DRAFT` → approve → `ACTIVE`. Profile for goals must not be `SUPERSEDED`/`ARCHIVED`. Writable profile statuses: `DRAFT`, `PENDING_APPROVAL`.
 
@@ -376,7 +377,7 @@ If `positionJobRequirementStatus` is `INVALID`, snapshot may fail unless `allowN
 | Step | API | Profile status | Line status |
 |------|-----|----------------|-------------|
 | Create draft | POST `/entity-profiles` | `DRAFT` | — |
-| Replace lines | PUT `/competency-lines` | `DRAFT` | `DRAFT`, source `ADMIN` |
+| Replace lines | PUT `/competency-lines` | `DRAFT` | `DRAFT`, source `MANAGER` |
 | Submit | POST `/competency-section/submit` | `PENDING_APPROVAL` | `PENDING_APPROVAL` |
 | Reject | POST `/competency-section/reject` | `DRAFT` | `DRAFT` |
 | Apply | POST `/apply` (no aiRunId) | `ACTIVE` | `ACTIVE` |
@@ -428,7 +429,7 @@ For sample employee after data load:
 | PD-INH-2 | Dept “assign to sub-posts” | No API to push dept competency to all child positions |
 | PD-AUTH-1 | `PositionPermission` in goal auth | Model exists; not used |
 | PD-ALIGN-1 | Alignment vs inheritance semantics | Alignments expand goal set in resolve; competencies have no alignment table |
-| PD-EMP-AI-1 | Employee goals “by AI” | Schema allows `AI` source; manual playbook uses ADMIN/EMPLOYEE_INPUT |
+| PD-EMP-AI-1 | Employee goals and competencies | Self-input is disabled; goals are manager-owned and AI generation is not implemented |
 | PD-SYNC-1 | EmployeeProfile vs EntityProfile EMPLOYEE | Separate stores; compare API only |
 
 ---
@@ -462,14 +463,14 @@ With `DATABASE_URL`: evaluation snapshot DB tests; optional alignment cycle DB t
 | Position & job assignment | **Partial** | Employee must call `/api/me/...` (or seed assignments) |
 | workDepartment | **Yes** | Me PATCH or admin PATCH work-department |
 | EntityProfile × 5 | **Yes** | |
-| Goals + approve + alignment | **Yes** | Use `ADMIN` / `EMPLOYEE_INPUT` |
-| Competency submit/apply | **Yes** | Manual lines = ADMIN |
+| Goals + approve + alignment | **Yes** | Use `MANAGER` |
+| Competency submit/apply | **Yes** | Manual lines = `MANAGER` |
 | Human person profile | **Yes** | `/api/me` |
 | EmployeeCompetency | **Yes** | Use `ASSESSMENT` source |
 | profile-resolution | **Yes** | Needs assignments + active profiles/goals |
 | profile-org-alignment | **Yes** | |
 | Evaluation cycle + snapshot | **Yes** | **Permission-based** cycle/assignment create (8.2.1); P–J must be VALID or allowNotApplicable |
-| External AI | **Out of scope** | No HTTP; do not set `source: AI` for manual |
+| External AI | **Not implemented** | No generation API; never create fabricated AI output |
 
 **Conclusion:** The five-level matrix can be **demonstrated end-to-end without AI**, with these **gaps**:
 
@@ -495,7 +496,7 @@ Content-Type: application/json
   "measurementMethod": "NPS",
   "targetValue": "45",
   "unit": "امتیاز",
-  "source": "ADMIN"
+  "source": "MANAGER"
 }
 ```
 
@@ -508,7 +509,7 @@ Content-Type: application/json
   "data": {
     "id": "<uuid>",
     "status": "DRAFT",
-    "source": "ADMIN",
+    "source": "MANAGER",
     "title": "افزایش رضایت مشتری"
   }
 }

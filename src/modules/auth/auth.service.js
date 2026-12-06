@@ -42,6 +42,31 @@ const getAbsoluteSessionExpiry = (createdAt) => {
   return date;
 };
 
+const attachEmployeeLink = async (prisma, safeUser) => {
+  if (!safeUser?.person?.id) {
+    return { ...safeUser, employee: null };
+  }
+
+  const employee = await prisma.employee.findFirst({
+    where: {
+      personId: safeUser.person.id,
+      company: { isActive: true },
+    },
+    select: {
+      id: true,
+      companyId: true,
+    },
+    orderBy: { id: "asc" },
+  });
+
+  return {
+    ...safeUser,
+    employee: employee
+      ? { id: employee.id, companyId: employee.companyId }
+      : null,
+  };
+};
+
 // Safe User Response
 const getSafeUser = (user) => {
   if (!user) return null;
@@ -209,10 +234,12 @@ export const login = async (
 
   const accessToken = createAccessToken(fastify, user.id, session.id);
 
+  const safeUser = await attachEmployeeLink(fastify.prisma, getSafeUser(user));
+
   return {
     accessToken,
     refreshToken,
-    user: getSafeUser(user),
+    user: safeUser,
   };
 };
 
@@ -307,10 +334,15 @@ export const refresh = async (fastify, refreshToken) => {
 
   const accessToken = createAccessToken(fastify, session.userId, session.id);
 
+  const safeUser = await attachEmployeeLink(
+    fastify.prisma,
+    getSafeUser(session.user),
+  );
+
   return {
     accessToken,
     refreshToken: newRefreshToken,
-    user: getSafeUser(session.user),
+    user: safeUser,
   };
 };
 
@@ -360,7 +392,7 @@ export const me = async (fastify, userId) => {
     );
   }
 
-  return getSafeUser(user);
+  return attachEmployeeLink(fastify.prisma, getSafeUser(user));
 };
 
 export const updateSuperAdminProfile = async (

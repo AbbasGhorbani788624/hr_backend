@@ -425,7 +425,7 @@ export const patchAssignmentWorkDepartment = async (
 
       if (assignment.workDepartmentId === normalizedWorkDept) {
         throw createError(
-          "واحد کاری انتخاب‌شده با مقدار فعلی یکسان است",
+          "واحد سازمانی انتخاب‌شده با مقدار فعلی یکسان است",
           409,
           "POSITION_ASSIGNMENT_WORK_DEPARTMENT_UNCHANGED",
         );

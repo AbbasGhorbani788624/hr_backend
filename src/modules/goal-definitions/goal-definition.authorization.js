@@ -3,6 +3,10 @@ import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import { resolveDepartmentManager } from "../departments/department-manager.resolver.js";
 import { hasSubordinatesScopeForPosition } from "../positions/subordinates-scope.js";
 import {
+  positionPermissionCoversDepartmentProfile,
+  positionPermissionCoversPositionProfile,
+} from "../rbac/position-permission.authorization.js";
+import {
   isCompanyAdmin,
   userHasPermission,
 } from "../rbac/rbac.service.js";
@@ -21,6 +25,7 @@ const PROTECTED_DEFINITION_STATUSES = new Set(["ACTIVE", "PENDING_APPROVAL"]);
 export const profileSelectForAuth = {
   id: true,
   companyId: true,
+  contentSource: true,
   status: true,
   scope: true,
   departmentId: true,
@@ -203,6 +208,17 @@ const canWriteScope = async (tx, userId, profile) => {
     ) {
       return true;
     }
+    if (
+      await positionPermissionCoversDepartmentProfile(
+        tx,
+        profile.companyId,
+        userId,
+        profile.departmentId,
+        PERMISSIONS.GOALS_DEFINITIONS_WRITE,
+      )
+    ) {
+      return true;
+    }
     return canDepartmentScopedManagerWrite(
       tx,
       userId,
@@ -222,6 +238,13 @@ const canWriteScope = async (tx, userId, profile) => {
         userId,
         profile.companyId,
         profile.positionId,
+      )) ||
+      (await positionPermissionCoversPositionProfile(
+        tx,
+        profile.companyId,
+        userId,
+        profile.positionId,
+        PERMISSIONS.GOALS_DEFINITIONS_WRITE,
       ))
     );
   }
@@ -271,6 +294,13 @@ const canReadScope = async (tx, userId, profile) => {
         userId,
         profile.companyId,
         profile.positionId,
+      )) ||
+      (await positionPermissionCoversPositionProfile(
+        tx,
+        profile.companyId,
+        userId,
+        profile.positionId,
+        PERMISSIONS.GOALS_DEFINITIONS_READ,
       ))
     );
   }
@@ -394,6 +424,39 @@ export const assertGoalDefinitionActor = async (
   ) {
     await assertEmployeeAiDefinitionGuard(tx, userId, profile, definition, action);
   }
+
+  if (
+    profile.contentSource === "AI" &&
+    action !== GOAL_DEFINITION_ACTIONS.READ &&
+    action !== GOAL_DEFINITION_ACTIONS.LINK_OPERATIONAL
+  ) {
+    throw createError(
+      "تغییر محتوای متعلق به هوش مصنوعی از مسیر مدیریتی مجاز نیست",
+      403,
+      "AI_PROFILE_MUTATION_FORBIDDEN",
+    );
+  }
+};
+
+export const assertEntityProfileCreateActor = async (
+  tx,
+  { userId, companyId, scope, owner },
+) => {
+  const profile = {
+    companyId,
+    scope,
+    departmentId: owner.departmentId ?? null,
+    positionId: owner.positionId ?? null,
+    jobId: owner.jobId ?? null,
+    employeeId: owner.employeeId ?? null,
+    sections: [{ sectionType: "PERFORMANCE" }],
+  };
+  await assertGoalDefinitionActor(tx, {
+    userId,
+    companyId,
+    profile,
+    action: GOAL_DEFINITION_ACTIONS.WRITE,
+  });
 };
 
 export const assertTenantCompanyGate = async (tx, userId, companyId) => {
@@ -407,7 +470,11 @@ export const assertTenantCompanyGate = async (tx, userId, companyId) => {
   });
 
   const scope = await tx.userPositionScope.findFirst({
-    where: { userId, companyId },
+    where: {
+      userId,
+      companyId,
+      company: { is: { isActive: true } },
+    },
     select: { id: true },
   });
 

@@ -40,7 +40,20 @@ test("createDraftEntityProfile creates profile and two sections", async () => {
   const prisma = {
     $transaction: async (fn) =>
       fn({
+        userCompanyRole: {
+          findFirst: async ({ where }) =>
+            where.role?.is?.code === "COMPANY_ADMIN" ? { id: "admin" } : null,
+        },
+        rolePermission: { findFirst: async () => null },
+        userPositionScope: { findFirst: async () => null },
+        user: { findUnique: async () => null },
+        employeePositionAssignment: { findMany: async () => [] },
+        positionPermission: { findMany: async () => [] },
+        position: { findFirst: async () => null },
+        department: { findFirst: async () => null },
+        positionRelation: { findMany: async () => [] },
         entityProfile: {
+          aggregate: async () => ({ _max: { version: null } }),
           create: async ({ data }) => ({
             id: "profile-1",
             ...data,

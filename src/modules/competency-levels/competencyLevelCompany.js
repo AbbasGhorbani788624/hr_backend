@@ -1,3 +1,4 @@
+/** @deprecated Use `resolveCompetencyTenant.js` + organization permissions (Phase 9). */
 import { createError } from "../../errors/error.js";
 
 const resolveCompetencyCompany = async (request) => {

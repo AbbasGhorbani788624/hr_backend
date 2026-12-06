@@ -32,6 +32,7 @@ const selectedCompetency = (competency) => ({
   _count: {
     levels: competency.levelCount ?? 0,
     jobCompetencies: competency.jobCompetencies ?? 0,
+    jobCareerPathCompetencies: competency.jobCareerPathCompetencies ?? 0,
     positionCompetencies: competency.positionCompetencies ?? 0,
     companyCompetencies: competency.companyCompetencies ?? 0,
     departmentCompetencies: competency.departmentCompetencies ?? 0,
@@ -75,6 +76,44 @@ const createPrismaMock = () => {
           category.id === where.id && category.companyId === where.companyId,
       ) ?? null,
   },
+  company: {
+    findFirst: async ({ where }) =>
+      where.id
+        ? { id: where.id, name: "شرکت آزمون" }
+        : null,
+  },
+  companyCompetency: { findMany: async () => [] },
+  departmentCompetency: { findMany: async () => [] },
+  positionCompetency: { findMany: async () => [] },
+  jobCompetency: { findMany: async () => [] },
+  jobCareerPathCompetency: { findMany: async () => [] },
+  personCompetency: { findMany: async () => [] },
+  employeeCompetency: {
+    findMany: async ({ where }) => {
+      const record = records.find(
+        (item) =>
+          item.id === where.competencyId && item.companyId === where.companyId,
+      );
+      if (record?.employeeCompetencies > 0) {
+        return [
+          {
+            id: "emp-comp-mock",
+            status: "PENDING",
+            employeeId: "00000000-0000-4000-8000-000000000099",
+            employee: {
+              employeeCode: "E-99",
+              person: { firstName: "کارمند", lastName: "آزمون" },
+            },
+          },
+        ];
+      }
+      return [];
+    },
+  },
+  competencyDevelopmentPlan: { findMany: async () => [] },
+  profileCompetencyEntry: { findMany: async () => [] },
+  performanceEvaluationItem: { findMany: async () => [] },
+  competencyAssessmentItem: { findMany: async () => [] },
   competency: {
     findFirst: async ({ where }) => {
       const competency = records.find(
@@ -227,6 +266,11 @@ beforeEach(async () => {
       success: false,
       message: error.statusCode ? error.message : "خطای داخلی سرور",
       code: error.code ?? "INTERNAL_ERROR",
+      ...(error.details && typeof error.details === "object"
+        ? error.details
+        : error.details
+          ? { details: error.details }
+          : {}),
     }),
   );
   await app.register(competencyRoutes, {
@@ -336,7 +380,12 @@ test("hard delete preserves competencies referenced by historical data", async (
   );
 
   assert.equal(response.statusCode, 409);
-  assert.equal(response.json().code, "COMPETENCY_IN_USE");
+  const body = response.json();
+  assert.equal(body.code, "COMPETENCY_IN_USE");
+  assert.equal(body.canDelete, false);
+  assert.equal(body.message, "این شایستگی در بخش‌های دیگری استفاده شده است.");
+  assert.ok(Array.isArray(body.dependencies));
+  assert.ok(body.dependencies.length >= 1);
   assert.equal(records.some((item) => item.id === competencyA), true);
 });
 

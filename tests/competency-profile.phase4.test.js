@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   applyCompetencyProfileTx,
   effectiveCompetencyLineWhere,
+  replaceCompetencyLinesForProfile,
   replaceDraftJunctionLines,
 } from "../src/modules/entity-profile/competency-profile.service.js";
 
@@ -20,6 +21,7 @@ test("replaceDraftJunctionLines rejects duplicate competency in one profile", as
     id: "p1",
     companyId: "c1",
     scope: "JOB",
+    contentSource: "AI",
     jobId: "j1",
     status: "DRAFT",
     sections: [{ sectionType: "COMPETENCY", status: "DRAFT" }],
@@ -54,6 +56,7 @@ test("applyCompetencyProfileTx rolls back when AiRun is not approved", async () 
         id: "p1",
         companyId: "c1",
         scope: "JOB",
+        contentSource: "AI",
         jobId: "j1",
         status: "DRAFT",
         sections: [{ sectionType: "COMPETENCY", status: "DRAFT" }],
@@ -67,7 +70,17 @@ test("applyCompetencyProfileTx rolls back when AiRun is not approved", async () 
       },
     },
     aiRun: {
-      findFirst: async () => ({ id: "run1", status: "PENDING", entityProfileId: "p1" }),
+      findFirst: async () => ({
+        id: "run1",
+        status: "PENDING",
+        entityProfileId: "p1",
+        scope: "JOB",
+        jobId: "j1",
+        departmentId: null,
+        positionId: null,
+        employeeId: null,
+        targetSection: "COMPETENCY",
+      }),
     },
   };
 
@@ -84,4 +97,74 @@ test("applyCompetencyProfileTx rolls back when AiRun is not approved", async () 
     { code: "AI_RUN_NOT_APPROVED" },
   );
   assert.equal(applied, false);
+});
+
+test("manager activation only supersedes manager competency lines", async () => {
+  const updates = [];
+  const tx = {
+    entityProfile: {
+      findFirst: async () => ({
+        id: "manager-profile",
+        companyId: "c1",
+        scope: "JOB",
+        contentSource: "MANAGER",
+        jobId: "j1",
+        status: "DRAFT",
+        sections: [{ sectionType: "COMPETENCY", status: "DRAFT" }],
+      }),
+      updateMany: async (args) => {
+        updates.push({ model: "profile", ...args });
+        return { count: 0 };
+      },
+      update: async ({ data }) => ({ id: "manager-profile", ...data }),
+    },
+    entityProfileSection: {
+      updateMany: async () => ({ count: 0 }),
+    },
+    jobCompetency: {
+      updateMany: async (args) => {
+        updates.push({ model: "line", ...args });
+        return { count: 0 };
+      },
+    },
+  };
+
+  await applyCompetencyProfileTx(tx, {
+    companyId: "c1",
+    profileId: "manager-profile",
+    approvedById: "admin",
+    actorUserId: "admin",
+    skipAuth: true,
+  });
+
+  const profileUpdate = updates.find((update) => update.model === "profile");
+  assert.equal(profileUpdate.where.contentSource, "MANAGER");
+  const lineUpdates = updates.filter((update) => update.model === "line");
+  assert.equal(lineUpdates.length, 2);
+  assert.ok(lineUpdates.every((update) => update.where.source === "MANAGER"));
+});
+
+test("manager competency API refuses an AI-owned profile", async () => {
+  const prisma = {
+    entityProfile: {
+      findFirst: async () => ({
+        id: "ai-profile",
+        companyId: "c1",
+        scope: "JOB",
+        contentSource: "AI",
+        jobId: "j1",
+      }),
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      replaceCompetencyLinesForProfile(prisma, {
+        companyId: "c1",
+        profileId: "ai-profile",
+        lines: [],
+        actorUserId: "admin",
+      }),
+    { code: "COMPETENCY_SOURCE_MUTATION_FORBIDDEN" },
+  );
 });

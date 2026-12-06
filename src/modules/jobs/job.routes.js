@@ -37,9 +37,7 @@ const jobProperties = {
     ],
   },
 
-  description: nullableText(2000),
-
-  purpose: nullableText(2000),
+  supplementaryDescription: nullableText(10000),
 
   employmentCategory: nullableText(100),
 
@@ -193,6 +191,15 @@ export default async function jobRoutes(fastify) {
     ...tenantAuth,
     requireOrganizationPermission(PERMISSIONS.JOBS_WRITE),
   ];
+
+  fastify.get(
+    "/:id",
+    {
+      schema: jobIdSchema,
+      preHandler: readAuth,
+    },
+    jobController.get,
+  );
 
   fastify.get(
     "/:jobId/competencies",

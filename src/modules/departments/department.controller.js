@@ -1,9 +1,10 @@
 import { created, success } from "../../utils/response.js";
 import {
   createDepartment,
-  deleteDepartment,
+  deactivateDepartment,
   getDepartment,
   getResolvedDepartmentManager,
+  hardDeleteDepartment,
   listDepartments,
   setDepartmentManager,
   updateDepartment,
@@ -54,13 +55,22 @@ export const patch = async (request, reply) => {
   return success(reply, result, "واحد سازمانی به‌روزرسانی شد");
 };
 
-export const remove = async (request, reply) => {
-  const result = await deleteDepartment(request.server.prisma, {
+export const deactivate = async (request, reply) => {
+  const result = await deactivateDepartment(request.server.prisma, {
     companyId: request.params.companyId,
     id: request.params.id,
     actorUserId: actorUserId(request),
   });
   return success(reply, result, "واحد سازمانی غیرفعال شد");
+};
+
+export const remove = async (request, reply) => {
+  const result = await hardDeleteDepartment(request.server.prisma, {
+    companyId: request.params.companyId,
+    id: request.params.id,
+    actorUserId: actorUserId(request),
+  });
+  return success(reply, result, "واحد سازمانی به‌صورت دائمی حذف شد");
 };
 
 export const setManager = async (request, reply) => {

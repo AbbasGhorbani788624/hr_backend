@@ -6,8 +6,8 @@ import {
 } from "./entity-profile.validation.js";
 
 const defaultSectionSources = {
-  PERFORMANCE: "ADMIN",
-  COMPETENCY: "AI",
+  PERFORMANCE: "MANAGER",
+  COMPETENCY: "MANAGER",
 };
 
 const findIdempotentAiRun = (tx, companyId, idempotencyKey) =>
@@ -24,15 +24,34 @@ export const createDraftEntityProfileTx = async (
     companyId,
     scope,
     owner,
+    contentSource = "MANAGER",
     createdById,
-    version = 1,
+    version = null,
     effectiveFrom = null,
     effectiveTo = null,
   },
 ) => {
   assertEntityProfileOwnerShape(scope, owner);
 
-  if (version < 1) {
+  const ownerVersionWhere = {
+    companyId,
+    scope,
+    departmentId: owner.departmentId ?? null,
+    positionId: owner.positionId ?? null,
+    jobId: owner.jobId ?? null,
+    employeeId: owner.employeeId ?? null,
+    contentSource,
+  };
+  const resolvedVersion =
+    version ??
+    ((
+      await tx.entityProfile.aggregate({
+        where: ownerVersionWhere,
+        _max: { version: true },
+      })
+    )._max.version ?? 0) + 1;
+
+  if (resolvedVersion < 1) {
     throw createError("نسخه پروفایل باید حداقل ۱ باشد", 400, "INVALID_PROFILE_VERSION");
   }
 
@@ -40,11 +59,12 @@ export const createDraftEntityProfileTx = async (
     data: {
       companyId,
       scope,
+      contentSource,
       departmentId: owner.departmentId ?? null,
       positionId: owner.positionId ?? null,
       jobId: owner.jobId ?? null,
       employeeId: owner.employeeId ?? null,
-      version,
+      version: resolvedVersion,
       status: "DRAFT",
       effectiveFrom,
       effectiveTo,
@@ -65,7 +85,7 @@ export const createDraftEntityProfileTx = async (
         companyId,
         profileId: profile.id,
         sectionType: "COMPETENCY",
-        source: defaultSectionSources.COMPETENCY,
+        source: contentSource === "AI" ? "AI" : defaultSectionSources.COMPETENCY,
         status: "DRAFT",
       },
     ],

@@ -40,24 +40,69 @@ const alignmentIdParams = {
   },
 };
 
-const contentSources = ["ADMIN", "AI", "EMPLOYEE_INPUT"];
+const contentSources = ["MANAGER"];
 const alignmentTypes = ["VERTICAL", "HORIZONTAL"];
+
+const measurementTypes = ["NUMERIC", "PERCENTAGE", "SCORE", "QUALITATIVE"];
+const measurementDirections = ["INCREASE", "DECREASE", "MAINTAIN"];
+const dataSourceTypes = ["INTERNAL", "MANAGEMENT", "SURVEY", "MANUAL", "OTHER"];
+const measurementFrequencies = [
+  "MONTHLY",
+  "QUARTERLY",
+  "HALF_YEARLY",
+  "YEARLY",
+  "END_OF_PERIOD",
+];
+const qualitativeLevels = [
+  "NOT_ACHIEVED",
+  "PARTIALLY_ACHIEVED",
+  "ACHIEVED",
+  "EXCEEDED",
+];
+const initialStatuses = ["DRAFT", "ACTIVE"];
 
 const definitionBodyProperties = {
   title: { type: "string", minLength: 1, maxLength: 300 },
   description: { anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }] },
+  kpi: { anyOf: [{ type: "string", maxLength: 300 }, { type: "null" }] },
   measurementMethod: {
     anyOf: [{ type: "string", maxLength: 2000 }, { type: "null" }],
+  },
+  measurementType: { type: "string", enum: measurementTypes },
+  baselineValue: {
+    anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }],
   },
   targetValue: {
     anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }],
   },
+  measurementDirection: { type: "string", enum: measurementDirections },
   unit: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
   weight: {
     anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }],
   },
   priority: { anyOf: [{ type: "integer" }, { type: "null" }] },
   sortOrder: { type: "integer", minimum: 0 },
+  dataSource: { type: "string", enum: dataSourceTypes },
+  dataSourceOther: { anyOf: [{ type: "string", maxLength: 500 }, { type: "null" }] },
+  validFrom: { type: "string", format: "date" },
+  validTo: { type: "string", format: "date" },
+  measurementFrequency: { type: "string", enum: measurementFrequencies },
+  initialStatus: { type: "string", enum: initialStatuses },
+  status: { type: "string", enum: initialStatuses },
+  qualitativeCriteria: {
+    type: "array",
+    items: {
+      type: "object",
+      required: ["title", "achievementLevel"],
+      additionalProperties: false,
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 300 },
+        description: { anyOf: [{ type: "string", maxLength: 2000 }, { type: "null" }] },
+        achievementLevel: { type: "string", enum: qualitativeLevels },
+        sortOrder: { type: "integer", minimum: 0 },
+      },
+    },
+  },
   source: { type: "string", enum: contentSources },
 };
 

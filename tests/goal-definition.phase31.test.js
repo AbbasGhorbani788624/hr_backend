@@ -16,6 +16,7 @@ const employeeId = "55555555-5555-4555-8555-555555555555";
 const performanceProfile = (overrides = {}) => ({
   id: profileId,
   companyId,
+  contentSource: "MANAGER",
   status: "DRAFT",
   scope: "EMPLOYEE",
   departmentId: null,
@@ -148,7 +149,7 @@ test("approve on SUPERSEDED profile is rejected", async () => {
     companyId,
     profileId,
     status: "DRAFT",
-    source: "ADMIN",
+    source: "MANAGER",
   });
 
   await assert.rejects(
@@ -175,7 +176,7 @@ test("create requires PERFORMANCE section", async () => {
         companyId,
         profileId,
         title: "هدف",
-        source: "ADMIN",
+        source: "MANAGER",
         createdById: adminId,
         actorUserId: adminId,
       }),
@@ -190,7 +191,7 @@ test("link operational goal rejects non-ACTIVE definition", async () => {
     companyId,
     profileId,
     status: "DRAFT",
-    source: "ADMIN",
+    source: "MANAGER",
     title: "x",
   });
 

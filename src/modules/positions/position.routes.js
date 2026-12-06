@@ -41,6 +41,7 @@ const positionProperties = {
     anyOf: [{ type: "string", maxLength: 2000 }, { type: "null" }],
   },
 
+
   positionType: {
     anyOf: [{ type: "string", enum: positionTypes }, { type: "null" }],
   },
@@ -61,6 +62,10 @@ const positionProperties = {
   status: {
     type: "string",
     enum: statuses,
+  },
+
+  parentPositionId: {
+    anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
   },
 };
 
@@ -204,6 +209,14 @@ export default async function positionRoutes(fastify) {
       preHandler: writeAuth,
     },
     positionController.updateCompetencies,
+  );
+
+  fastify.get(
+    "/relations",
+    {
+      preHandler: readAuth,
+    },
+    positionController.listRelations,
   );
 
   fastify.get(

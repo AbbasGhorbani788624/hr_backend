@@ -1,5 +1,5 @@
 /**
- * Dedupe competency expectations by competencyId; pick highest required level rank.
+ * Dedupe competency contributions by competencyId; pick highest required level rank.
  */
 
 const contributionRank = (row) => row.levelRank ?? 0;

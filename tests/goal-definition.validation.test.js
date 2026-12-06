@@ -2,10 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   assertDistinctAlignmentEnds,
+  assertManagerOwnedGoalProfile,
   assertWritableEntityProfile,
   wouldCreateAlignmentCycle,
   buildDefinitionSnapshot,
 } from "../src/modules/goal-definitions/goal-definition.validation.js";
+import { validateGoalDefinitionPayload } from "../src/modules/goal-definitions/goal-definition.payload.js";
+
+test("goal definitions reject non-manager sources", () => {
+  assert.throws(
+    () => validateGoalDefinitionPayload({ source: "AI" }, { partial: true }),
+    (error) => error.code === "GOAL_SOURCE_INVALID",
+  );
+});
+
+test("goal definitions cannot be managed on AI-owned profiles", () => {
+  assert.throws(
+    () => assertManagerOwnedGoalProfile({ contentSource: "AI" }),
+    (error) => error.code === "GOAL_PROFILE_SOURCE_FORBIDDEN",
+  );
+});
 
 test("assertWritableEntityProfile rejects ACTIVE profile", () => {
   assert.throws(
@@ -42,7 +58,7 @@ test("buildDefinitionSnapshot freezes definition fields", () => {
     unit: "%",
     weight: { toString: () => "5" },
     priority: 1,
-    source: "ADMIN",
+    source: "MANAGER",
     status: "ACTIVE",
   });
 

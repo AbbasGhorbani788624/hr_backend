@@ -49,4 +49,40 @@ export default async function profileResolutionRoutes(fastify) {
     },
     controller.compareOrgAlignment,
   );
+
+  fastify.get(
+    "/employees/:employeeId/org-placement",
+    {
+      schema: {
+        params: companyEmployeeParams,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            asOfDate: { type: "string", format: "date" },
+          },
+        },
+      },
+      preHandler,
+    },
+    controller.orgPlacementForEmployee,
+  );
+
+  fastify.get(
+    "/employees/:employeeId/competency-unified",
+    {
+      schema: {
+        params: companyEmployeeParams,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            asOfDate: { type: "string", format: "date" },
+          },
+        },
+      },
+      preHandler,
+    },
+    controller.unifiedCompetencyAssessmentForEmployee,
+  );
 }

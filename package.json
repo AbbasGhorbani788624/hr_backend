@@ -1,9 +1,12 @@
 {
+  "type": "module",
   "scripts": {
     "seed": "node seed.js",
     "seed:demo": "node seed/index.js",
+    "seed:demo:verify": "node seed/demo-verification.js",
     "db:constraints:goal-alignments": "node scripts/apply-goal-alignment-db-constraints.js",
-    "test:matrix-e2e:db": "node --test tests/matrix-e2e.db.test.js"
+    "test:matrix-e2e:db": "node --test tests/matrix-e2e.db.test.js",
+    "test:org-structure:db": "node --test tests/org-structure.db.test.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

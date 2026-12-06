@@ -1,4 +1,5 @@
 import { created, success } from "../../utils/response.js";
+import { assertEntityProfileCreateActor } from "../goal-definitions/goal-definition.authorization.js";
 import { createDraftEntityProfile } from "./entity-profile.service.js";
 import {
   applyCompetencyProfile,
@@ -14,6 +15,18 @@ const actorUserId = (request) => request.auth.userId;
 
 export const createProfile = async (request, reply) => {
   const { scope, ...owner } = request.body;
+  const companyId = request.params.companyId;
+  const userId = actorUserId(request);
+
+  await request.server.prisma.$transaction(async (tx) => {
+    await assertEntityProfileCreateActor(tx, {
+      userId,
+      companyId,
+      scope,
+      owner,
+    });
+  });
+
   const result = await createDraftEntityProfile(request.server.prisma, {
     companyId: request.params.companyId,
     scope,
@@ -28,11 +41,13 @@ export const createProfile = async (request, reply) => {
 };
 
 export const listProfiles = async (request, reply) => {
-  const { scope, departmentId, positionId, jobId, employeeId } = request.query;
+  const { scope, departmentId, positionId, jobId, employeeId, contentSource } =
+    request.query;
   const result = await listEntityProfilesForOwner(request.server.prisma, {
     companyId: request.params.companyId,
     scope,
     owner: { departmentId, positionId, jobId, employeeId },
+    contentSource,
     actorUserId: actorUserId(request),
   });
 

@@ -49,6 +49,7 @@ export default async function departmentRoutes(fastify) {
             status: { type: "string", enum: statuses },
             parentId: { anyOf: [{ type: "string", format: "uuid" }, { type: "null" }] },
             search: { type: "string", maxLength: 200 },
+            includeResolvedManager: { type: "boolean" },
           },
         },
       },
@@ -70,6 +71,11 @@ export default async function departmentRoutes(fastify) {
             name: { type: "string", minLength: 1, maxLength: 200 },
             code: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
             description: { anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }] },
+            mission: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+            process: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+            supplementaryDescription: {
+              anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }],
+            },
             parentId: { anyOf: [{ type: "string", format: "uuid" }, { type: "null" }] },
             organizationalLevelId: {
               anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
@@ -105,6 +111,11 @@ export default async function departmentRoutes(fastify) {
             name: { type: "string", minLength: 1, maxLength: 200 },
             code: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
             description: { anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }] },
+            mission: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+            process: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+            supplementaryDescription: {
+              anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }],
+            },
             parentId: { anyOf: [{ type: "string", format: "uuid" }, { type: "null" }] },
             organizationalLevelId: {
               anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
@@ -119,6 +130,12 @@ export default async function departmentRoutes(fastify) {
       preHandler,
     },
     departmentController.patch,
+  );
+
+  fastify.post(
+    "/departments/:id/deactivate",
+    { schema: { params: departmentIdParams }, preHandler },
+    departmentController.deactivate,
   );
 
   fastify.delete(
@@ -190,7 +207,7 @@ export default async function departmentRoutes(fastify) {
         params: companyIdParams,
         body: {
           type: "object",
-          required: ["name", "code", "rank"],
+          required: ["name", "rank"],
           additionalProperties: false,
           properties: {
             name: { type: "string", minLength: 1, maxLength: 200 },

@@ -12,10 +12,27 @@ import {
   assertDistinctAlignmentEnds,
   assertEditableGoalDefinition,
   assertLinkableDefinition,
+  assertManagerOwnedGoalProfile,
   assertMutableEntityProfile,
   buildDefinitionSnapshot,
   wouldCreateAlignmentCycle,
 } from "./goal-definition.validation.js";
+import {
+  mergeForValidation,
+  validateGoalDefinitionPayload,
+  validateLegacyGoalDefinitionPayload,
+} from "./goal-definition.payload.js";
+
+const qualitativeSelect = {
+  orderBy: { sortOrder: "asc" },
+  select: {
+    id: true,
+    title: true,
+    description: true,
+    achievementLevel: true,
+    sortOrder: true,
+  },
+};
 
 const definitionSelect = {
   id: true,
@@ -23,12 +40,21 @@ const definitionSelect = {
   profileId: true,
   title: true,
   description: true,
+  kpi: true,
   measurementMethod: true,
+  measurementType: true,
+  baselineValue: true,
   targetValue: true,
+  measurementDirection: true,
   unit: true,
   weight: true,
   priority: true,
   sortOrder: true,
+  dataSource: true,
+  dataSourceOther: true,
+  validFrom: true,
+  validTo: true,
+  measurementFrequency: true,
   source: true,
   status: true,
   createdById: true,
@@ -36,13 +62,80 @@ const definitionSelect = {
   approvedAt: true,
   createdAt: true,
   updatedAt: true,
+  qualitativeCriteria: qualitativeSelect,
+};
+
+const definitionListSelect = {
+  ...definitionSelect,
+  qualitativeCriteria: qualitativeSelect,
 };
 
 const mapDefinition = (row) => ({
   ...row,
+  baselineValue: row.baselineValue?.toString?.() ?? row.baselineValue ?? null,
   targetValue: row.targetValue?.toString?.() ?? row.targetValue ?? null,
   weight: row.weight?.toString?.() ?? row.weight ?? null,
+  validFrom: row.validFrom ? row.validFrom.toISOString().slice(0, 10) : null,
+  validTo: row.validTo ? row.validTo.toISOString().slice(0, 10) : null,
+  qualitativeCriteria: row.qualitativeCriteria ?? [],
 });
+
+const assertActiveWeightBudget = async (
+  tx,
+  { companyId, profileId, validFrom, validTo, weight, excludeId = null },
+) => {
+  if (!validFrom || !validTo || weight == null) {
+    return;
+  }
+
+  const overlapping = await tx.performanceGoalDefinition.findMany({
+    where: {
+      companyId,
+      profileId,
+      status: "ACTIVE",
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+      validFrom: { lte: new Date(validTo) },
+      validTo: { gte: new Date(validFrom) },
+    },
+    select: { weight: true },
+  });
+
+  const total =
+    overlapping.reduce((sum, row) => sum + Number(row.weight ?? 0), 0) +
+    Number(weight);
+
+  if (total > 100) {
+    throw createError(
+      `مجموع وزن اهداف فعال در این بازه (${total}٪) از ۱۰۰٪ بیشتر است`,
+      400,
+      "GOAL_WEIGHT_SUM_EXCEEDED",
+    );
+  }
+};
+
+const replaceQualitativeCriteria = async (
+  tx,
+  { companyId, definitionId, criteria },
+) => {
+  await tx.performanceGoalDefinitionQualitativeCriterion.deleteMany({
+    where: { companyId, definitionId },
+  });
+
+  if (!criteria?.length) {
+    return;
+  }
+
+  await tx.performanceGoalDefinitionQualitativeCriterion.createMany({
+    data: criteria.map((row) => ({
+      companyId,
+      definitionId,
+      title: row.title,
+      description: row.description,
+      achievementLevel: row.achievementLevel,
+      sortOrder: row.sortOrder ?? 0,
+    })),
+  });
+};
 
 const throwDefinitionDbError = (error) => {
   if (error?.code === "P2002") {
@@ -103,7 +196,7 @@ export const listGoalDefinitions = async (
 
   const rows = await prisma.performanceGoalDefinition.findMany({
     where: { companyId, profileId },
-    select: definitionSelect,
+    select: definitionListSelect,
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });
 
@@ -112,24 +205,22 @@ export const listGoalDefinitions = async (
 
 export const createGoalDefinition = async (
   prisma,
-  {
-    companyId,
-    profileId,
-    title,
-    description,
-    measurementMethod,
-    targetValue,
-    unit,
-    weight,
-    priority,
-    sortOrder,
-    source,
-    createdById,
-    actorUserId,
-  },
+  { companyId, profileId, createdById, actorUserId, ...raw },
 ) => {
+  const isStructured = Boolean(raw.measurementType || raw.kpi);
+  const validated = isStructured
+    ? validateGoalDefinitionPayload({
+        ...raw,
+        source: raw.source ?? "MANAGER",
+      })
+    : validateLegacyGoalDefinitionPayload(raw);
+  const initialStatus = validated.initialStatus ?? "DRAFT";
+
   const profile = await getProfileForCompany(prisma, companyId, profileId);
-  assertMutableEntityProfile(profile);
+  assertMutableEntityProfile(profile, {
+    allowActiveProfile: initialStatus === "ACTIVE",
+  });
+  assertManagerOwnedGoalProfile(profile);
   assertHasPerformanceSection(profile);
   await assertGoalDefinitionActor(prisma, {
     userId: actorUserId,
@@ -138,29 +229,70 @@ export const createGoalDefinition = async (
     action: GOAL_DEFINITION_ACTIONS.WRITE,
   });
 
-  const normalizedTitle = normalizeText(title);
+  if (initialStatus === "ACTIVE" && isStructured) {
+    await assertActiveWeightBudget(prisma, {
+      companyId,
+      profileId,
+      validFrom: validated.validFrom,
+      validTo: validated.validTo,
+      weight: validated.weight,
+    });
+  }
+
+  const {
+    qualitativeCriteria,
+    initialStatus: _status,
+    ...data
+  } = validated;
+  const now = new Date();
 
   try {
-    const created = await prisma.performanceGoalDefinition.create({
-      data: {
-        companyId,
-        profileId,
-        title: normalizedTitle,
-        description: normalizeNullableText(description),
-        measurementMethod: normalizeNullableText(measurementMethod),
-        targetValue: targetValue ?? null,
-        unit: normalizeNullableText(unit),
-        weight: weight ?? null,
-        priority: priority ?? null,
-        sortOrder: sortOrder ?? 0,
-        source,
-        status: "DRAFT",
-        createdById,
-      },
-      select: definitionSelect,
-    });
+    return await prisma.$transaction(async (tx) => {
+      const created = await tx.performanceGoalDefinition.create({
+        data: {
+          companyId,
+          profileId,
+          title: data.title,
+          description: data.description,
+          kpi: data.kpi ?? null,
+          measurementMethod: data.measurementMethod ?? null,
+          measurementType: data.measurementType ?? null,
+          baselineValue: data.baselineValue ?? null,
+          targetValue: data.targetValue ?? null,
+          measurementDirection: data.measurementDirection ?? null,
+          unit: data.unit ?? null,
+          weight: data.weight ?? null,
+          priority: data.priority ?? null,
+          sortOrder: data.sortOrder ?? 0,
+          dataSource: data.dataSource ?? null,
+          dataSourceOther: data.dataSourceOther ?? null,
+          validFrom: data.validFrom ? new Date(data.validFrom) : null,
+          validTo: data.validTo ? new Date(data.validTo) : null,
+          measurementFrequency: data.measurementFrequency ?? null,
+          source: data.source ?? "MANAGER",
+          status: initialStatus,
+          createdById,
+          approvedById: initialStatus === "ACTIVE" ? createdById : null,
+          approvedAt: initialStatus === "ACTIVE" ? now : null,
+        },
+        select: definitionSelect,
+      });
 
-    return mapDefinition(created);
+      if (qualitativeCriteria?.length) {
+        await replaceQualitativeCriteria(tx, {
+          companyId,
+          definitionId: created.id,
+          criteria: qualitativeCriteria,
+        });
+      }
+
+      const withCriteria = await tx.performanceGoalDefinition.findFirst({
+        where: { id: created.id, companyId },
+        select: definitionSelect,
+      });
+
+      return mapDefinition(withCriteria);
+    });
   } catch (error) {
     throwDefinitionDbError(error);
   }
@@ -196,8 +328,11 @@ export const updateGoalDefinition = async (
   }
 
   const { definition: existing, profile } = loaded;
-  assertEditableGoalDefinition(existing);
-  assertMutableEntityProfile(profile);
+  const allowActive =
+    existing.status === "ACTIVE" && profile.status === "ACTIVE";
+  assertEditableGoalDefinition(existing, { allowActiveDefinition: allowActive });
+  assertMutableEntityProfile(profile, { allowActiveProfile: allowActive });
+  assertManagerOwnedGoalProfile(profile);
   await assertGoalDefinitionActor(prisma, {
     userId: actorUserId,
     companyId,
@@ -206,48 +341,126 @@ export const updateGoalDefinition = async (
     action: GOAL_DEFINITION_ACTIONS.WRITE,
   });
 
-  const data = {};
+  const isStructured = Boolean(
+    patch.measurementType || patch.kpi || existing.measurementType || existing.kpi,
+  );
 
-  if (hasOwn(patch, "title")) {
-    data.title = normalizeText(patch.title);
-  }
-  if (hasOwn(patch, "description")) {
-    data.description = normalizeNullableText(patch.description);
-  }
-  if (hasOwn(patch, "measurementMethod")) {
-    data.measurementMethod = normalizeNullableText(patch.measurementMethod);
-  }
-  if (hasOwn(patch, "targetValue")) {
-    data.targetValue = patch.targetValue ?? null;
-  }
-  if (hasOwn(patch, "unit")) {
-    data.unit = normalizeNullableText(patch.unit);
-  }
-  if (hasOwn(patch, "weight")) {
-    data.weight = patch.weight ?? null;
-  }
-  if (hasOwn(patch, "priority")) {
-    data.priority = patch.priority ?? null;
-  }
-  if (hasOwn(patch, "sortOrder")) {
-    data.sortOrder = patch.sortOrder;
-  }
-  if (hasOwn(patch, "source")) {
-    data.source = patch.source;
+  let validated;
+  if (isStructured) {
+    const merged = mergeForValidation(
+      {
+        title: existing.title,
+        description: existing.description,
+        kpi: existing.kpi,
+        measurementType: existing.measurementType,
+        unit: existing.unit,
+        baselineValue: existing.baselineValue,
+        targetValue: existing.targetValue,
+        measurementDirection: existing.measurementDirection,
+        weight: existing.weight,
+        validFrom: existing.validFrom?.toISOString?.().slice(0, 10),
+        validTo: existing.validTo?.toISOString?.().slice(0, 10),
+        measurementFrequency: existing.measurementFrequency,
+        dataSource: existing.dataSource,
+        dataSourceOther: existing.dataSourceOther,
+        qualitativeCriteria: (existing.qualitativeCriteria ?? []).map((row) => ({
+          title: row.title,
+          description: row.description,
+          achievementLevel: row.achievementLevel,
+          sortOrder: row.sortOrder,
+        })),
+      },
+      patch,
+    );
+    validated = validateGoalDefinitionPayload(merged, {
+      patchKeys: Object.keys(patch),
+    });
+  } else {
+    validated = validateLegacyGoalDefinitionPayload({
+      ...existing,
+      ...patch,
+      title: patch.title ?? existing.title,
+    });
   }
 
-  if (Object.keys(data).length === 0) {
-    throw createError("حداقل یک فیلد برای ویرایش لازم است", 400, "EMPTY_PATCH");
+  if (
+    existing.status === "ACTIVE" &&
+    isStructured &&
+    validated.validFrom &&
+    validated.validTo &&
+    validated.weight != null
+  ) {
+    await assertActiveWeightBudget(prisma, {
+      companyId,
+      profileId: existing.profileId,
+      validFrom: validated.validFrom,
+      validTo: validated.validTo,
+      weight: validated.weight,
+      excludeId: existing.id,
+    });
   }
+
+  const qualitativeCriteria = validated.qualitativeCriteria;
 
   try {
-    const updated = await prisma.performanceGoalDefinition.update({
-      where: { id: existing.id },
-      data,
-      select: definitionSelect,
-    });
+    return await prisma.$transaction(async (tx) => {
+      if (isStructured) {
+        const { qualitativeCriteria: _qc, initialStatus: _s, ...data } = validated;
+        await tx.performanceGoalDefinition.update({
+          where: { id: existing.id },
+          data: {
+            title: data.title,
+            description: data.description,
+            kpi: data.kpi,
+            measurementMethod: hasOwn(patch, "measurementMethod")
+              ? data.measurementMethod
+              : undefined,
+            measurementType: data.measurementType,
+            baselineValue: data.baselineValue,
+            targetValue: data.targetValue,
+            measurementDirection: data.measurementDirection,
+            unit: data.unit,
+            weight: data.weight,
+            priority: hasOwn(patch, "priority") ? data.priority : undefined,
+            sortOrder: hasOwn(patch, "sortOrder") ? data.sortOrder : undefined,
+            dataSource: data.dataSource,
+            dataSourceOther: data.dataSourceOther,
+            validFrom: data.validFrom ? new Date(data.validFrom) : null,
+            validTo: data.validTo ? new Date(data.validTo) : null,
+            measurementFrequency: data.measurementFrequency,
+          },
+        });
 
-    return mapDefinition(updated);
+        if (hasOwn(patch, "qualitativeCriteria")) {
+          await replaceQualitativeCriteria(tx, {
+            companyId,
+            definitionId: existing.id,
+            criteria: qualitativeCriteria,
+          });
+        }
+      } else {
+        await tx.performanceGoalDefinition.update({
+          where: { id: existing.id },
+          data: {
+            title: validated.title,
+            description: validated.description,
+            measurementMethod: validated.measurementMethod,
+            targetValue: validated.targetValue,
+            unit: validated.unit,
+            weight: validated.weight,
+            priority: hasOwn(patch, "priority") ? validated.priority : undefined,
+            sortOrder: hasOwn(patch, "sortOrder") ? validated.sortOrder : undefined,
+          },
+        });
+      }
+
+      const updated = await tx.performanceGoalDefinition.findFirst({
+        where: { id: existing.id, companyId },
+        select: definitionSelect,
+      });
+
+      return mapDefinition(updated);
+    });
   } catch (error) {
     throwDefinitionDbError(error);
   }
@@ -263,8 +476,11 @@ export const deleteGoalDefinition = async (
   }
 
   const { definition: existing, profile } = loaded;
-  assertEditableGoalDefinition(existing);
-  assertMutableEntityProfile(profile);
+  const allowActive =
+    existing.status === "ACTIVE" && profile.status === "ACTIVE";
+  assertEditableGoalDefinition(existing, { allowActiveDefinition: allowActive });
+  assertMutableEntityProfile(profile, { allowActiveProfile: allowActive });
+  assertManagerOwnedGoalProfile(profile);
   await assertGoalDefinitionActor(prisma, {
     userId: actorUserId,
     companyId,
@@ -315,12 +531,22 @@ export const approveGoalDefinition = async (
   const { definition: existing, profile } = loaded;
   assertEditableGoalDefinition(existing);
   assertApprovableEntityProfile(profile);
+  assertManagerOwnedGoalProfile(profile);
   await assertGoalDefinitionActor(prisma, {
     userId: actorUserId,
     companyId,
     profile,
     definition: existing,
     action: GOAL_DEFINITION_ACTIONS.APPROVE,
+  });
+
+  await assertActiveWeightBudget(prisma, {
+    companyId,
+    profileId: existing.profileId,
+    validFrom: existing.validFrom?.toISOString?.().slice(0, 10),
+    validTo: existing.validTo?.toISOString?.().slice(0, 10),
+    weight: existing.weight,
+    excludeId: existing.id,
   });
 
   try {
@@ -386,6 +612,8 @@ export const createGoalAlignment = async (
   if (!fromLoaded?.definition || !toLoaded?.definition) {
     throw createError("یکی از تعاریف هدف پیدا نشد", 404, "GOAL_DEFINITION_NOT_FOUND");
   }
+  assertManagerOwnedGoalProfile(fromLoaded.profile);
+  assertManagerOwnedGoalProfile(toLoaded.profile);
 
   await assertGoalDefinitionActor(prisma, {
     userId: actorUserId,

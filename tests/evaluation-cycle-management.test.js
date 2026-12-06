@@ -12,7 +12,10 @@ import {
   assertStatusTransition,
   assertPatchFieldsForCycleStatus,
 } from "../src/modules/evaluations/evaluation-cycle.validation.js";
-import { assertAssignmentPatchAllowed } from "../src/modules/evaluations/evaluation-assignment.validation.js";
+import {
+  assertAssignmentHasNoRecordedResults,
+  assertAssignmentPatchAllowed,
+} from "../src/modules/evaluations/evaluation-assignment.validation.js";
 import { PERMISSIONS } from "../src/modules/rbac/permissions.catalog.js";
 
 const userId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -50,6 +53,28 @@ test("assertAssignmentPatchAllowed allows weight after snapshot", () => {
       { weight: 1 },
     ),
   );
+});
+
+test("assignment result guard queries schema assignmentId fields", async () => {
+  const filters = [];
+  const tx = {
+    performanceEvaluationItem: {
+      count: async ({ where }) => {
+        filters.push(where);
+        return 0;
+      },
+    },
+    competencyAssessmentItem: {
+      count: async ({ where }) => {
+        filters.push(where);
+        return 0;
+      },
+    },
+  };
+
+  await assertAssignmentHasNoRecordedResults(tx, assignmentId);
+
+  assert.deepEqual(filters, [{ assignmentId }, { assignmentId }]);
 });
 
 test("patchEvaluationCycle writes audit", async () => {

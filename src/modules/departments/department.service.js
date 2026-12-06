@@ -1,4 +1,6 @@
 import { createError } from "../../errors/error.js";
+import { generateTitleCode } from "../../utils/titleCode.js";
+import { hardDeleteDepartmentInTx } from "../shared/catalog-hard-delete.js";
 import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
 import {
   DEPARTMENT_ACTIONS,
@@ -11,6 +13,7 @@ import {
   assertValidParentDepartment,
   normalizeDepartmentInput,
 } from "./department.validation.js";
+import { normalizeNullableText } from "../../utils/text.js";
 
 const departmentSelect = {
   id: true,
@@ -20,6 +23,9 @@ const departmentSelect = {
   name: true,
   code: true,
   description: true,
+  mission: true,
+  process: true,
+  supplementaryDescription: true,
   managerPositionId: true,
   status: true,
   createdAt: true,
@@ -74,6 +80,7 @@ export const listDepartments = async (
     status,
     parentId,
     search,
+    includeResolvedManager = false,
   },
 ) => {
   await assertDepartmentActor(prisma, {
@@ -109,8 +116,49 @@ export const listDepartments = async (
     prisma.department.count({ where }),
   ]);
 
+  const mapped = items.map(mapDepartment);
+
+  if (includeResolvedManager) {
+    const asOfDate = new Date();
+    const enriched = await Promise.all(
+      mapped.map(async (row) => {
+        if (!row.managerPositionId) {
+          return {
+            ...row,
+            resolvedManager: {
+              managerEmployee: null,
+              ambiguous: false,
+              status: "NO_MANAGER_POSITION",
+            },
+          };
+        }
+        const resolved = await resolveDepartmentManager(prisma, {
+          companyId,
+          departmentId: row.id,
+          managerPositionId: row.managerPositionId,
+          asOfDate,
+        });
+        let status = "OK";
+        if (resolved.ambiguous) status = "AMBIGUOUS";
+        else if (!resolved.managerEmployee) status = "VACANT";
+        return {
+          ...row,
+          resolvedManager: {
+            managerEmployee: resolved.managerEmployee,
+            ambiguous: Boolean(resolved.ambiguous),
+            status,
+          },
+        };
+      }),
+    );
+    return {
+      items: enriched,
+      meta: getPaginationMeta(total, page, pageSize),
+    };
+  }
+
   return {
-    items: items.map(mapDepartment),
+    items: mapped,
     meta: getPaginationMeta(total, page, pageSize),
   };
 };
@@ -149,6 +197,9 @@ export const createDepartment = async (
   });
 
   const data = normalizeDepartmentInput(input);
+  if (!data.code) {
+    data.code = generateTitleCode("DEPT", data.name);
+  }
 
   return prisma.$transaction(async (tx) => {
     await assertValidParentDepartment(tx, companyId, null, data.parentId);
@@ -173,6 +224,24 @@ export const createDepartment = async (
         },
         select: departmentSelect,
       });
+
+      if (data.managerPositionId) {
+        const managerPosition = await tx.position.findFirst({
+          where: {
+            id: data.managerPositionId,
+            companyId,
+            status: "ACTIVE",
+          },
+          select: { id: true, departmentId: true },
+        });
+        if (managerPosition?.departmentId == null) {
+          await tx.position.update({
+            where: { id: managerPosition.id, companyId },
+            data: { departmentId: created.id },
+          });
+        }
+      }
+
       return mapDepartment(created);
     } catch (error) {
       throwDepartmentDbError(error);
@@ -204,12 +273,23 @@ export const updateDepartment = async (
       data.name = normalizeDepartmentInput({ name: patch.name }).name;
     }
     if (patch.code !== undefined) {
-      data.code = normalizeDepartmentInput({ code: patch.code }).code;
+      data.code = normalizeNullableText(patch.code);
     }
     if (patch.description !== undefined) {
       data.description = normalizeDepartmentInput({
         description: patch.description,
       }).description;
+    }
+    if (patch.mission !== undefined) {
+      data.mission = normalizeNullableText(patch.mission);
+    }
+    if (patch.process !== undefined) {
+      data.process = normalizeNullableText(patch.process);
+    }
+    if (patch.supplementaryDescription !== undefined) {
+      data.supplementaryDescription = normalizeNullableText(
+        patch.supplementaryDescription,
+      );
     }
     if (patch.status != null) {
       data.status = patch.status;
@@ -254,7 +334,10 @@ export const updateDepartment = async (
   });
 };
 
-export const deleteDepartment = async (
+const positionActiveDependencyCount = (position) =>
+  Object.values(position._count ?? {}).reduce((total, count) => total + count, 0);
+
+export const deactivateDepartment = async (
   prisma,
   { companyId, id, actorUserId },
 ) => {
@@ -266,48 +349,107 @@ export const deleteDepartment = async (
 
   const existing = await prisma.department.findFirst({
     where: { id, companyId },
-    select: {
-      id: true,
-      _count: {
-        select: {
-          children: true,
-          positions: true,
-          departmentCompetencies: true,
-        },
-      },
-    },
+    select: { id: true },
   });
 
   if (!existing) {
     throw createError("واحد سازمانی پیدا نشد", 404, "DEPARTMENT_NOT_FOUND");
   }
 
-  if (existing._count.children > 0) {
-    throw createError(
-      "واحد دارای زیرمجموعه است و حذف آن مجاز نیست",
-      409,
-      "DEPARTMENT_HAS_CHILDREN",
-    );
-  }
-
-  if (existing._count.positions > 0) {
-    throw createError(
-      "واحد دارای پست سازمانی است و حذف آن مجاز نیست",
-      409,
-      "DEPARTMENT_HAS_POSITIONS",
-    );
-  }
-
   try {
-    await prisma.department.update({
-      where: { id },
-      data: { status: "INACTIVE" },
+    return await prisma.$transaction(async (tx) => {
+      const activeChildCount = await tx.department.count({
+        where: { parentId: id, companyId, status: "ACTIVE" },
+      });
+      if (activeChildCount > 0) {
+        throw createError(
+          "واحد دارای زیرمجموعهٔ فعال است و حذف آن مجاز نیست",
+          409,
+          "DEPARTMENT_HAS_CHILDREN",
+        );
+      }
+
+      const activePositions = await tx.position.findMany({
+        where: { departmentId: id, companyId, status: "ACTIVE" },
+        select: {
+          id: true,
+          title: true,
+          _count: {
+            select: {
+              employeeAssignments: { where: { status: "ACTIVE", deletedAt: null } },
+              parentRelations: { where: { status: "ACTIVE" } },
+              childRelations: { where: { status: "ACTIVE" } },
+              managedDepartments: { where: { status: "ACTIVE" } },
+            },
+          },
+        },
+      });
+
+      const blockingTitles = [];
+      const deactivatePositionIds = [];
+      for (const position of activePositions) {
+        if (positionActiveDependencyCount(position) > 0) {
+          blockingTitles.push(position.title);
+        } else {
+          deactivatePositionIds.push(position.id);
+        }
+      }
+
+      if (blockingTitles.length > 0) {
+        const quoted = blockingTitles.map((title) => `«${title}»`).join("، ");
+        throw createError(
+          `واحد دارای پست‌های فعال با انتساب کارمند یا وابستگی سازمانی است: ${quoted}. ابتدا از گام پست‌ها آن‌ها را جدا یا غیرفعال کنید.`,
+          409,
+          "DEPARTMENT_HAS_POSITIONS",
+          { positionTitles: blockingTitles },
+        );
+      }
+
+      if (deactivatePositionIds.length > 0) {
+        await tx.position.updateMany({
+          where: { id: { in: deactivatePositionIds }, companyId },
+          data: { status: "INACTIVE" },
+        });
+      }
+
+      await tx.department.update({
+        where: { id },
+        data: { status: "INACTIVE" },
+      });
+      return { id, deactivatedPositionCount: deactivatePositionIds.length };
     });
-    return { id };
   } catch (error) {
+    if (error?.statusCode) {
+      throw error;
+    }
     throwDepartmentDbError(error);
   }
 };
+
+export const hardDeleteDepartment = async (
+  prisma,
+  { companyId, id, actorUserId },
+) => {
+  await assertDepartmentActor(prisma, {
+    userId: actorUserId,
+    companyId,
+    action: DEPARTMENT_ACTIONS.WRITE,
+  });
+
+  try {
+    return await prisma.$transaction(async (tx) =>
+      hardDeleteDepartmentInTx(tx, companyId, id),
+    );
+  } catch (error) {
+    if (error?.statusCode) {
+      throw error;
+    }
+    throwDepartmentDbError(error);
+  }
+};
+
+/** @deprecated از deactivateDepartment یا hardDeleteDepartment استفاده کنید. */
+export const deleteDepartment = deactivateDepartment;
 
 export const setDepartmentManager = async (
   prisma,

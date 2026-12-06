@@ -6,10 +6,12 @@ import {
 import { hasOwn } from "../../utils/object.js";
 import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
 import { generateTitleCode } from "../../utils/titleCode.js";
+import { upsertPrimaryManagerialParent } from "./position-relation.service.js";
 import {
   normalizeNullableText,
   normalizeText,
 } from "../../utils/text.js";
+import { hardDeletePositionInTx } from "../shared/catalog-hard-delete.js";
 
 const positionSelect = {
   id: true,
@@ -326,19 +328,76 @@ const validateDepartment = async (prisma, companyId, departmentId) => {
   }
 };
 
-const assertNoDependencies = (position) => {
-  const dependencyCount = Object.values(position._count).reduce(
-    (total, count) => total + count,
-    0,
+const POSITION_DEPENDENCY_LABELS = {
+  employeeAssignments: "انتساب کارمند",
+  parentRelations: "ارتباط والد پست",
+  childRelations: "ارتباط فرزند پست",
+  managedDepartments: "پست مدیریتی واحد",
+  jobRequirements: "ارتباط پست–شغل",
+  responsibilities: "مسئولیت‌های پست",
+  authorities: "اختیارات پست",
+  conditions: "شرایط پست",
+  competencies: "شایستگی مرتبط با پست",
+  userPositionScopes: "محدوده دسترسی کاربر",
+  positionPermissions: "مجوز پست",
+};
+
+/** وابستگی‌هایی که خودکار هنگام حذف پاک نمی‌شوند */
+const POSITION_HISTORICAL_DEPENDENCY_KEYS = new Set([
+  "employeeAssignments",
+  "managedDepartments",
+  "userPositionScopes",
+  "positionPermissions",
+]);
+
+const listPositionDependencyBlockers = (counts) =>
+  Object.entries(counts ?? {})
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => ({
+      key,
+      count,
+      label: POSITION_DEPENDENCY_LABELS[key] ?? key,
+    }));
+
+const throwIfPositionHasDependencies = (position) => {
+  const blockers = listPositionDependencyBlockers(position._count);
+  if (blockers.length === 0) {
+    return;
+  }
+
+  const summary = blockers
+    .map((item) => `${item.label} (${item.count})`)
+    .join("، ");
+
+  throw createError(
+    `حذف دائمی پست به‌خاطر وابستگی ممکن نیست: ${summary}. برای خروج از ساختار فعال از وضعیت «غیرفعال» استفاده کنید.`,
+    409,
+    "POSITION_HAS_DEPENDENCIES",
+    { blockers },
+  );
+};
+
+const hasHistoricalPositionDependencies = (counts) =>
+  [...POSITION_HISTORICAL_DEPENDENCY_KEYS].some((key) => (counts?.[key] ?? 0) > 0);
+
+const hasClearableSetupDependencies = (counts) =>
+  Object.entries(counts ?? {}).some(
+    ([key, count]) => count > 0 && !POSITION_HISTORICAL_DEPENDENCY_KEYS.has(key),
   );
 
-  if (dependencyCount > 0) {
-    throw createError(
-      "حذف پست دارای سابقه یا وابستگی ممکن نیست؛ تاریخچهٔ مرتبط باید حفظ شود",
-      409,
-      "POSITION_HAS_DEPENDENCIES",
-    );
-  }
+const purgePositionSetupDependencies = async (tx, companyId, positionId) => {
+  await tx.positionJobRequirement.deleteMany({
+    where: { positionId, companyId },
+  });
+  await tx.positionRelation.deleteMany({
+    where: {
+      companyId,
+      OR: [{ parentPositionId: positionId }, { childPositionId: positionId }],
+    },
+  });
+  await tx.positionCompetency.deleteMany({
+    where: { positionId, companyId },
+  });
 };
 
 const validateManagementFields = (current, data) => {
@@ -465,6 +524,9 @@ export const listPositions = async (fastify, companyId, query = {}) => {
 };
 
 export const createPosition = async (fastify, companyId, input) => {
+  const parentPositionId = hasOwn(input, "parentPositionId")
+    ? input.parentPositionId
+    : undefined;
   const data = buildPositionData(input);
 
   if (!hasOwn(data, "title")) {
@@ -485,12 +547,24 @@ export const createPosition = async (fastify, companyId, input) => {
   try {
     await validateDepartment(fastify.prisma, companyId, data.departmentId);
 
-    return await fastify.prisma.position.create({
-      data: {
-        companyId,
-        ...data,
-      },
-      select: positionSelect,
+    return await fastify.prisma.$transaction(async (tx) => {
+      const position = await tx.position.create({
+        data: {
+          companyId,
+          ...data,
+        },
+        select: positionSelect,
+      });
+
+      if (parentPositionId !== undefined && parentPositionId !== null && parentPositionId !== "") {
+        await upsertPrimaryManagerialParent(tx, {
+          companyId,
+          childPositionId: position.id,
+          parentPositionId,
+        });
+      }
+
+      return position;
     });
   } catch (error) {
     handlePositionError(error);
@@ -498,6 +572,9 @@ export const createPosition = async (fastify, companyId, input) => {
 };
 
 export const updatePosition = async (fastify, companyId, id, input) => {
+  const parentPositionId = hasOwn(input, "parentPositionId")
+    ? input.parentPositionId
+    : undefined;
   const data = buildPositionData(input);
 
   validatePositionText(data);
@@ -532,7 +609,7 @@ export const updatePosition = async (fastify, companyId, id, input) => {
           }
         }
 
-        return tx.position.update({
+        const position = await tx.position.update({
           where: {
             id,
             companyId,
@@ -540,6 +617,16 @@ export const updatePosition = async (fastify, companyId, id, input) => {
           data,
           select: positionSelect,
         });
+
+        if (parentPositionId !== undefined) {
+          await upsertPrimaryManagerialParent(tx, {
+            companyId,
+            childPositionId: id,
+            parentPositionId: parentPositionId || null,
+          });
+        }
+
+        return position;
       },
       {
         isolationLevel: "Serializable",
@@ -553,32 +640,8 @@ export const updatePosition = async (fastify, companyId, id, input) => {
 export const deletePosition = async (fastify, companyId, id) => {
   try {
     return await fastify.prisma.$transaction(
-      async (tx) => {
-        const position = await findPosition(
-          tx,
-          companyId,
-          id,
-          positionWithDependenciesSelect,
-        );
-
-        assertNoDependencies(position);
-
-        return tx.position.delete({
-          where: {
-            id,
-            companyId,
-          },
-          select: {
-            id: true,
-            companyId: true,
-            title: true,
-            positionCode: true,
-          },
-        });
-      },
-      {
-        isolationLevel: "Serializable",
-      },
+      async (tx) => hardDeletePositionInTx(tx, companyId, id),
+      { isolationLevel: "Serializable" },
     );
   } catch (error) {
     handlePositionError(error);

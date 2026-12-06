@@ -10,6 +10,7 @@ import {
   normalizeNullableText,
   normalizeText,
 } from "../../utils/text.js";
+import { hardDeleteJobInTx } from "../shared/catalog-hard-delete.js";
 
 const SERIALIZABLE_RETRIES = 3;
 
@@ -21,8 +22,7 @@ const jobSelect = {
   parentJobId: true,
   title: true,
   code: true,
-  description: true,
-  purpose: true,
+  supplementaryDescription: true,
   employmentCategory: true,
   minimumExperience: true,
   status: true,
@@ -65,6 +65,8 @@ const jobWithActiveDependenciesSelect = {
         where: { position: { is: { status: "ACTIVE" } } },
       },
       childJobs: { where: { status: "ACTIVE" } },
+      careerPathsFrom: { where: { status: "ACTIVE" } },
+      careerPathsTo: { where: { status: "ACTIVE" } },
       analyses: { where: { status: { in: ["DRAFT", "UNDER_REVIEW"] } } },
     },
   },
@@ -78,6 +80,8 @@ const jobWithDependenciesSelect = {
       employeeAssignments: true,
       positionRequirements: true,
       childJobs: true,
+      careerPathsFrom: true,
+      careerPathsTo: true,
       analyses: true,
       competencies: true,
     },
@@ -326,8 +330,7 @@ const normalizeJobData = (input) => {
     "parentJobId",
     "title",
     "code",
-    "description",
-    "purpose",
+    "supplementaryDescription",
     "employmentCategory",
     "minimumExperience",
     "status",
@@ -340,7 +343,11 @@ const normalizeJobData = (input) => {
     }
 
     if (
-      ["code", "description", "purpose", "employmentCategory"].includes(field)
+      [
+        "code",
+        "supplementaryDescription",
+        "employmentCategory",
+      ].includes(field)
     ) {
       data[field] = normalizeNullableText(input[field]);
       continue;
@@ -358,6 +365,10 @@ const normalizeJobData = (input) => {
   }
 
   return data;
+};
+
+export const getJob = async (fastify, companyId, id) => {
+  return findJob(fastify.prisma, companyId, id, jobSelect);
 };
 
 /**
@@ -615,12 +626,6 @@ export const createJob = async (fastify, companyId, input) => {
 
           ...(hasOwn(data, "code") ? { code: data.code } : {}),
 
-          ...(hasOwn(data, "description")
-            ? { description: data.description }
-            : {}),
-
-          ...(hasOwn(data, "purpose") ? { purpose: data.purpose } : {}),
-
           ...(hasOwn(data, "employmentCategory")
             ? {
                 employmentCategory: data.employmentCategory,
@@ -707,19 +712,9 @@ export const updateJob = async (fastify, companyId, id, input) => {
  */
 export const deleteJob = async (fastify, companyId, id) => {
   try {
-    return await runSerializable(fastify.prisma, async (tx) => {
-      const job = await findJob(tx, companyId, id, jobWithDependenciesSelect);
-
-      assertNoDependencies(job);
-
-      return tx.job.delete({
-        where: {
-          id,
-          companyId,
-        },
-        select: { id: true, companyId: true, title: true, code: true },
-      });
-    });
+    return await runSerializable(fastify.prisma, async (tx) =>
+      hardDeleteJobInTx(tx, companyId, id),
+    );
   } catch (error) {
     mapDatabaseError(error);
   }

@@ -33,10 +33,12 @@ export const cancel = async (request, reply) => {
 
 export const patchWorkDepartment = async (request, reply) => {
   const body = request.body;
-  const workDepartmentId =
-    Object.prototype.hasOwnProperty.call(body, "workDepartmentId")
-      ? body.workDepartmentId
-      : undefined;
+  const workDepartmentId = Object.prototype.hasOwnProperty.call(
+    body,
+    "workDepartmentId",
+  )
+    ? body.workDepartmentId
+    : undefined;
 
   const result = await patchAssignmentWorkDepartment(request.server, {
     userId: request.auth.userId,
@@ -46,7 +48,7 @@ export const patchWorkDepartment = async (request, reply) => {
     ipAddress: request.ip,
   });
 
-  return success(reply, result, "واحد کاری انتساب به‌روزرسانی شد");
+  return success(reply, result, "واحد سازمانی انتساب به‌روزرسانی شد");
 };
 
 export const remove = async (request, reply) => {

@@ -7,6 +7,15 @@ import {
   replacePositionCompetencies,
   updatePosition,
 } from "./position.service.js";
+import { listActiveManagerialRelations } from "./position-relation.service.js";
+
+export const listRelations = async (request, reply) => {
+  const result = await listActiveManagerialRelations(
+    request.server.prisma,
+    request.auth.companyId,
+  );
+  return success(reply, result);
+};
 
 export const list = async (request, reply) => {
   const result = await listPositions(

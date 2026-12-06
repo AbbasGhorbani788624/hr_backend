@@ -14,7 +14,7 @@ const createEmployeeSchema = {
   },
   body: {
     type: "object",
-    required: ["person", "user"],
+    required: ["person", "user", "organizationAssignment"],
     additionalProperties: false,
     properties: {
       person: {
@@ -76,6 +76,17 @@ const createEmployeeSchema = {
           description: { type: "string", maxLength: 10000 },
         },
       },
+      organizationAssignment: {
+        type: "object",
+        required: ["jobId", "positionId", "workDepartmentId", "startDate"],
+        additionalProperties: false,
+        properties: {
+          jobId: { type: "string", format: "uuid" },
+          positionId: { type: "string", format: "uuid" },
+          workDepartmentId: { type: "string", format: "uuid" },
+          startDate: { type: "string", format: "date" },
+        },
+      },
     },
   },
 };
@@ -89,6 +100,10 @@ const employeeListSchema = {
       page: { type: "integer", minimum: 1, default: 1 },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 10 },
       search: { type: "string", maxLength: 100, default: "" },
+      includeOrgContext: { type: "boolean" },
+      workDepartmentId: { type: "string", format: "uuid" },
+      positionId: { type: "string", format: "uuid" },
+      jobId: { type: "string", format: "uuid" },
     },
   },
 };
@@ -101,6 +116,17 @@ const employeeAccountParamsSchema = {
     properties: {
       companyId: { type: "string", format: "uuid" },
       employeeId: { type: "string", format: "uuid" },
+    },
+  },
+};
+
+const orgSummarySchema = {
+  params: employeeAccountParamsSchema.params,
+  querystring: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      asOfDate: { type: "string", format: "date" },
     },
   },
 };
@@ -134,6 +160,74 @@ const passwordSchema = {
   },
 };
 
+const personPatchProperties = {
+  firstName: { type: "string", minLength: 1, maxLength: 100 },
+  lastName: { type: "string", minLength: 1, maxLength: 100 },
+  fatherName: { anyOf: [{ type: "string", maxLength: 100 }, { type: "null" }] },
+  nationalCode: {
+    anyOf: [{ type: "string", pattern: "^[0-9]{10}$" }, { type: "null" }],
+  },
+  birthDate: { anyOf: [{ type: "string", format: "date" }, { type: "null" }] },
+  phone: {
+    anyOf: [{ type: "string", pattern: "^09[0-9]{9}$" }, { type: "null" }],
+  },
+};
+
+const employeePatchProperties = {
+  employeeCode: { anyOf: [{ type: "string", minLength: 1, maxLength: 100 }, { type: "null" }] },
+  employmentType: {
+    type: "string",
+    enum: ["PERMANENT", "CONTRACT", "PART_TIME", "INTERN", "OTHER"],
+  },
+  employmentStatus: {
+    type: "string",
+    enum: ["ACTIVE", "ON_LEAVE", "TERMINATED"],
+  },
+  hireDate: { anyOf: [{ type: "string", format: "date" }, { type: "null" }] },
+  terminationDate: { anyOf: [{ type: "string", format: "date" }, { type: "null" }] },
+  contractStartDate: { anyOf: [{ type: "string", format: "date" }, { type: "null" }] },
+  contractEndDate: { anyOf: [{ type: "string", format: "date" }, { type: "null" }] },
+  workEmail: { anyOf: [{ type: "string", format: "email", maxLength: 255 }, { type: "null" }] },
+  workPhone: {
+    anyOf: [{ type: "string", pattern: "^09[0-9]{9}$" }, { type: "null" }],
+  },
+  description: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+};
+
+const userPatchProperties = {
+  email: { type: "string", format: "email", maxLength: 255 },
+  isActive: { type: "boolean" },
+};
+
+const updateEmployeeSchema = {
+  params: employeeAccountParamsSchema.params,
+  body: {
+    type: "object",
+    minProperties: 1,
+    additionalProperties: false,
+    properties: {
+      person: {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: personPatchProperties,
+      },
+      employee: {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: employeePatchProperties,
+      },
+      user: {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: userPatchProperties,
+      },
+    },
+  },
+};
+
 export default async function employeeRoutes(fastify) {
   const tenantAuth = [fastify.authenticate, requireGoalDefinitionTenantGate];
   const readAuth = [
@@ -161,6 +255,39 @@ export default async function employeeRoutes(fastify) {
       preHandler: writeAuth,
     },
     employeeController.create,
+  );
+
+  fastify.get(
+    "/:employeeId/org-summary",
+    {
+      schema: orgSummarySchema,
+      preHandler: readAuth,
+    },
+    employeeController.getOrgSummary,
+  );
+
+  fastify.get(
+    "/:employeeId",
+    {
+      schema: { params: employeeAccountParamsSchema.params },
+      preHandler: readAuth,
+    },
+    employeeController.getById,
+  );
+
+  fastify.patch(
+    "/:employeeId",
+    { schema: updateEmployeeSchema, preHandler: writeAuth },
+    employeeController.update,
+  );
+
+  fastify.delete(
+    "/:employeeId",
+    {
+      schema: { params: employeeAccountParamsSchema.params },
+      preHandler: writeAuth,
+    },
+    employeeController.remove,
   );
 
   fastify.patch(

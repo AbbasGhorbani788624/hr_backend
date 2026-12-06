@@ -25,6 +25,21 @@ export const isAssignmentActiveOnDate = (assignment, asOfDate) => {
   return true;
 };
 
+const HISTORICAL_POSITION_ASSIGNMENT_STATUSES = new Set([
+  "ACTIVE",
+  "ENDED",
+  "SUSPENDED",
+]);
+
+const HISTORICAL_JOB_ASSIGNMENT_STATUSES = new Set(["ACTIVE", "INACTIVE"]);
+
+export const isPositionAssignmentHistoricallyResolvable = (row) =>
+  (!row.status || HISTORICAL_POSITION_ASSIGNMENT_STATUSES.has(row.status)) &&
+  row.deletedAt == null;
+
+export const isJobAssignmentHistoricallyResolvable = (row) =>
+  !row.status || HISTORICAL_JOB_ASSIGNMENT_STATUSES.has(row.status);
+
 const comparePositionPrimaryCandidates = (left, right) => {
   const typeDelta =
     (assignmentTypesOrder[left.assignmentType] ?? 99) -
@@ -70,7 +85,7 @@ export const resolvePrimaryPositionAssignment = async (
     where: {
       companyId,
       employeeId,
-      status: "ACTIVE",
+      status: { in: ["ACTIVE", "ENDED", "SUSPENDED"] },
       deletedAt: null,
       isPrimary: true,
     },
@@ -81,6 +96,8 @@ export const resolvePrimaryPositionAssignment = async (
       assignmentType: true,
       startDate: true,
       endDate: true,
+      deletedAt: true,
+      status: true,
       position: {
         select: {
           id: true,
@@ -92,7 +109,11 @@ export const resolvePrimaryPositionAssignment = async (
     },
   });
 
-  const active = rows.filter((row) => isAssignmentActiveOnDate(row, asOfDate));
+  const active = rows.filter(
+    (row) =>
+      isPositionAssignmentHistoricallyResolvable(row) &&
+      isAssignmentActiveOnDate(row, asOfDate),
+  );
   return pickUniqueOrThrow(
     active,
     comparePositionPrimaryCandidates,
@@ -109,7 +130,7 @@ export const resolvePrimaryJobAssignment = async (
     where: {
       companyId,
       employeeId,
-      status: "ACTIVE",
+      status: { in: ["ACTIVE", "INACTIVE"] },
       isPrimary: true,
     },
     select: {
@@ -117,6 +138,7 @@ export const resolvePrimaryJobAssignment = async (
       jobId: true,
       startDate: true,
       endDate: true,
+      status: true,
       job: {
         select: {
           id: true,
@@ -127,7 +149,11 @@ export const resolvePrimaryJobAssignment = async (
     },
   });
 
-  const active = rows.filter((row) => isAssignmentActiveOnDate(row, asOfDate));
+  const active = rows.filter(
+    (row) =>
+      isJobAssignmentHistoricallyResolvable(row) &&
+      isAssignmentActiveOnDate(row, asOfDate),
+  );
   return pickUniqueOrThrow(
     active,
     compareJobPrimaryCandidates,

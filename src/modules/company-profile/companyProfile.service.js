@@ -1,8 +1,18 @@
 import { createError } from "../../errors/error.js";
-import { PERMISSIONS } from "../rbac/permissions.catalog.js";
-import { assertOrganizationPermission } from "../rbac/organization.authorization.js";
+import { isCompanyAdmin } from "../rbac/rbac.service.js";
+
+const assertCompanyAdmin = async (tx, userId, companyId) => {
+  if (!(await isCompanyAdmin(tx, userId, companyId))) {
+    throw createError(
+      "مشاهده یا ویرایش پروفایل شرکت فقط برای مدیر شرکت مجاز است",
+      403,
+      "COMPANY_ADMIN_REQUIRED",
+    );
+  }
+};
 
 const profileSelect = {
+  id: true,
   name: true,
   region: true,
   industry: true,
@@ -106,12 +116,7 @@ const handlePrismaError = (error) => {
 };
 
 export const getCompanyProfile = async (fastify, userId, companyId) => {
-  await assertOrganizationPermission(
-    fastify.prisma,
-    userId,
-    companyId,
-    PERMISSIONS.COMPANY_PROFILE_READ,
-  );
+  await assertCompanyAdmin(fastify.prisma, userId, companyId);
 
   return findCompanyProfile(fastify.prisma, companyId);
 };
@@ -126,12 +131,7 @@ export const updateCompanyProfile = async (
 
   try {
     return await fastify.prisma.$transaction(async (tx) => {
-      await assertOrganizationPermission(
-        tx,
-        userId,
-        companyId,
-        PERMISSIONS.COMPANY_PROFILE_WRITE,
-      );
+      await assertCompanyAdmin(tx, userId, companyId);
 
       return tx.company.update({
         where: {

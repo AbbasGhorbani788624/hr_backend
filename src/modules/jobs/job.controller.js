@@ -2,11 +2,22 @@ import { created, success } from "../../utils/response.js";
 import {
   createJob,
   deleteJob,
+  getJob,
   listJobs,
   listJobCompetencies,
   replaceJobCompetencies,
   updateJob,
 } from "./job.service.js";
+
+export const get = async (request, reply) => {
+  const result = await getJob(
+    request.server,
+    request.auth.companyId,
+    request.params.id,
+  );
+
+  return success(reply, result, "شغل دریافت شد");
+};
 
 export const list = async (request, reply) => {
   const result = await listJobs(

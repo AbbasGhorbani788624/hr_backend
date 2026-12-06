@@ -1,4 +1,5 @@
 import { createError } from "../../errors/error.js";
+import { findPositionJobRequirementOnDate } from "../position-job-requirements/position-job-requirement-resolution.js";
 import { resolveWorkDepartmentId } from "../departments/work-department.js";
 import { buildEffectiveCompetenciesFromContext } from "../competency-effective/competency-effective-resolution.service.js";
 import {
@@ -169,6 +170,11 @@ const loadHumanEmployeeInput = async (
       sections: {
         where: {
           OR: [
+            {
+              subject: "PERSON",
+              jobAssignmentId: null,
+              positionAssignmentId: null,
+            },
             ...(positionAssignmentId
               ? [{ positionAssignmentId }]
               : []),
@@ -228,7 +234,7 @@ export const resolveEmployeeProfile = async (
         },
       },
       company: {
-        select: { id: true, name: true, code: true },
+        select: { id: true, name: true },
       },
     },
   });
@@ -251,13 +257,11 @@ export const resolveEmployeeProfile = async (
   let positionJobRequirementStatus = "NOT_APPLICABLE";
   let positionJobRequirementValid = null;
   if (primaryPosition?.positionId && primaryJob?.jobId) {
-    const link = await prisma.positionJobRequirement.findFirst({
-      where: {
-        companyId,
-        positionId: primaryPosition.positionId,
-        jobId: primaryJob.jobId,
-      },
-      select: { id: true },
+    const link = await findPositionJobRequirementOnDate(prisma, {
+      companyId,
+      positionId: primaryPosition.positionId,
+      jobId: primaryJob.jobId,
+      asOfDate,
     });
     positionJobRequirementStatus = link ? "VALID" : "INVALID";
     positionJobRequirementValid = Boolean(link);

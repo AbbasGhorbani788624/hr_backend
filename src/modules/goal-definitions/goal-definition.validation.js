@@ -6,7 +6,17 @@ const frozenProfileStatuses = new Set(["SUPERSEDED", "ARCHIVED"]);
 
 const editableDefinitionStatuses = new Set(["DRAFT", "PENDING_APPROVAL"]);
 
-export const assertMutableEntityProfile = (profile) => {
+export const assertManagerOwnedGoalProfile = (profile) => {
+  if (profile?.contentSource !== "MANAGER") {
+    throw createError(
+      "مدیریت اهداف عملکرد فقط روی پروفایل مدیر مجاز است",
+      409,
+      "GOAL_PROFILE_SOURCE_FORBIDDEN",
+    );
+  }
+};
+
+export const assertMutableEntityProfile = (profile, options = {}) => {
   if (!profile) {
     throw createError("پروفایل سازمانی پیدا نشد", 404, "ENTITY_PROFILE_NOT_FOUND");
   }
@@ -17,6 +27,10 @@ export const assertMutableEntityProfile = (profile) => {
       409,
       "ENTITY_PROFILE_FROZEN",
     );
+  }
+
+  if (options.allowActiveProfile && profile.status === "ACTIVE") {
+    return;
   }
 
   if (!mutableProfileStatuses.has(profile.status)) {
@@ -66,6 +80,8 @@ export const assertLinkableDefinition = (definition, profile) => {
     );
   }
 
+  assertManagerOwnedGoalProfile(profile);
+
   if (frozenProfileStatuses.has(profile?.status)) {
     throw createError(
       "تعریف هدف متعلق به نسخه منقضی پروفایل است",
@@ -75,9 +91,13 @@ export const assertLinkableDefinition = (definition, profile) => {
   }
 };
 
-export const assertEditableGoalDefinition = (definition) => {
+export const assertEditableGoalDefinition = (definition, options = {}) => {
   if (!definition) {
     throw createError("تعریف هدف پیدا نشد", 404, "GOAL_DEFINITION_NOT_FOUND");
+  }
+
+  if (options.allowActiveDefinition && definition.status === "ACTIVE") {
+    return;
   }
 
   if (!editableDefinitionStatuses.has(definition.status)) {

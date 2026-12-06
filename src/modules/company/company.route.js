@@ -104,6 +104,67 @@ const statusSchema = {
   },
 };
 
+const companyUserParams = {
+  type: "object",
+  required: ["companyId", "userId"],
+  additionalProperties: false,
+  properties: {
+    companyId: { type: "string", format: "uuid" },
+    userId: { type: "string", format: "uuid" },
+  },
+};
+
+const listCompanyUsersSchema = {
+  params: companyParams,
+  querystring: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      page: { type: "integer", minimum: 1, default: 1 },
+      limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+      search: { type: "string", maxLength: 100, default: "" },
+    },
+  },
+};
+
+const updateCompanyUserSchema = {
+  params: companyUserParams,
+  body: {
+    type: "object",
+    minProperties: 1,
+    additionalProperties: false,
+    properties: {
+      roleCode: { type: "string", enum: ["EMPLOYEE", "COMPANY_ADMIN"] },
+      person: {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: {
+          firstName: { type: "string", minLength: 1, maxLength: 100 },
+          lastName: { type: "string", minLength: 1, maxLength: 100 },
+          phone: { anyOf: [{ type: "string", pattern: "^09[0-9]{9}$" }, { type: "null" }] },
+        },
+      },
+      user: {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: {
+          username: {
+            type: "string",
+            minLength: 3,
+            maxLength: 100,
+            pattern: "^[A-Za-z0-9._-]+$",
+          },
+          email: { type: "string", format: "email", maxLength: 255 },
+          isActive: { type: "boolean" },
+          password: { type: "string", minLength: 5, maxLength: 20 },
+        },
+      },
+    },
+  },
+};
+
 const createCompanyUserSchema = {
   params: companyParams,
   body: {
@@ -180,6 +241,15 @@ export default async function companyRoutes(fastify) {
     companyController.update,
   );
 
+  fastify.get(
+    "/:companyId/users",
+    {
+      schema: listCompanyUsersSchema,
+      preHandler: protectedBySuperAdmin,
+    },
+    companyController.listUsers,
+  );
+
   fastify.post(
     "/:companyId/users",
     {
@@ -187,6 +257,15 @@ export default async function companyRoutes(fastify) {
       preHandler: protectedBySuperAdmin,
     },
     companyController.createUser,
+  );
+
+  fastify.patch(
+    "/:companyId/users/:userId",
+    {
+      schema: updateCompanyUserSchema,
+      preHandler: protectedBySuperAdmin,
+    },
+    companyController.patchUser,
   );
 
   fastify.delete(

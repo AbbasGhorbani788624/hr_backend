@@ -96,6 +96,14 @@ export const assertAiRunEntityProfileLink = (
       );
     }
   }
+
+  if (profile.contentSource !== "AI") {
+    throw createError(
+      "اجرای AI باید به نسخه مستقل هوش مصنوعی متصل شود",
+      400,
+      "AI_RUN_PROFILE_SOURCE_MISMATCH",
+    );
+  }
 };
 
 export const assertAiRunIdempotentPayload = (existing, inputHash) => {

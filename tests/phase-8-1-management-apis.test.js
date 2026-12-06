@@ -38,17 +38,32 @@ test("createPositionJobRequirement demotes other primary links on same position"
       findFirst: async () => ({ id: jobId }),
     },
     positionJobRequirement: {
-      updateMany: async (args) => {
+      findMany: async ({ where }) => {
+        if (where.isPrimary) {
+          return [
+            {
+              id: "old-primary",
+              validFrom: new Date("2000-01-01"),
+              validTo: null,
+            },
+          ];
+        }
+        return [];
+      },
+      update: async (args) => {
         updates.push(args);
-        return { count: 1 };
+        return args;
       },
       create: async ({ data }) => ({
         id: linkId,
         ...data,
+        validFrom: data.validFrom ?? new Date(),
+        validTo: data.validTo ?? null,
         position: { id: positionId, title: "P", positionCode: "POS" },
         job: { id: jobId, title: "J", jobCode: "JOB" },
       }),
     },
+    auditLog: { create: async () => ({}) },
   };
 
   await createPositionJobRequirement(prisma, {
@@ -56,12 +71,12 @@ test("createPositionJobRequirement demotes other primary links on same position"
     companyId,
     positionId,
     jobId,
-    data: { isPrimary: true },
+    data: { isPrimary: true, validFrom: "2020-01-01" },
   });
 
   assert.equal(updates.length, 1);
-  assert.equal(updates[0].where.positionId, positionId);
   assert.equal(updates[0].data.isPrimary, false);
+  assert.equal(updates[0].where.id, "old-primary");
 });
 
 test("createAdminPositionAssignment writes audit log", async () => {

@@ -25,7 +25,7 @@ const assignmentSelect = {
   endDate: true,
   status: true,
   description: true,
-  job: { select: { id: true, title: true, jobCode: true } },
+  job: { select: { id: true, title: true, code: true } },
 };
 
 const assertEmployeeInCompany = async (tx, companyId, employeeId) => {

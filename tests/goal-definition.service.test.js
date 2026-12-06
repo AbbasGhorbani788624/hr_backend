@@ -26,6 +26,7 @@ test("createGoalDefinition requires writable profile", async () => {
       findFirst: async () => ({
         id: profileId,
         companyId,
+        contentSource: "MANAGER",
         status: "ACTIVE",
         scope: "COMPANY",
         sections: [{ sectionType: "PERFORMANCE" }],
@@ -44,7 +45,7 @@ test("createGoalDefinition requires writable profile", async () => {
         companyId,
         profileId,
         title: "هدف",
-        source: "ADMIN",
+        source: "MANAGER",
         createdById: userId,
         actorUserId: userId,
       }),
@@ -63,6 +64,7 @@ test("createGoalAlignment rejects cycle in service layer", async () => {
       findFirst: async () => ({
         id: profileId,
         companyId,
+        contentSource: "MANAGER",
         status: "DRAFT",
         scope: "COMPANY",
         sections: [{ sectionType: "PERFORMANCE" }],
@@ -116,7 +118,7 @@ test("linkOperationalGoalToDefinition stores snapshot", async () => {
     unit: null,
     weight: null,
     priority: null,
-    source: "ADMIN",
+    source: "MANAGER",
     status: "ACTIVE",
   };
 
@@ -128,6 +130,7 @@ test("linkOperationalGoalToDefinition stores snapshot", async () => {
       findFirst: async () => ({
         id: profileId,
         companyId,
+        contentSource: "MANAGER",
         status: "ACTIVE",
         scope: "JOB",
         sections: [{ sectionType: "PERFORMANCE" }],

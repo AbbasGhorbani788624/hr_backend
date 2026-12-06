@@ -1,4 +1,6 @@
-import resolveCompetencyCompany from "./competencyLevelCompany.js";
+import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
+import { PERMISSIONS } from "../rbac/permissions.catalog.js";
+import resolveCompetencyTenant from "./resolveCompetencyTenant.js";
 import * as competencyLevelController from "./competencyLevel.controller.js";
 
 const levelProperties = {
@@ -77,7 +79,7 @@ export default async function competencyLevelRoutes(fastify) {
     fastify.decorateRequest("competencyCompanyId", null);
   }
 
-  const preHandler = [fastify.authenticate, resolveCompetencyCompany];
+  const tenantHandler = [fastify.authenticate, resolveCompetencyTenant];
 
   fastify.get(
     "/",
@@ -85,7 +87,10 @@ export default async function competencyLevelRoutes(fastify) {
       schema: {
         params: competencyParams,
       },
-      preHandler,
+      preHandler: [
+        ...tenantHandler,
+        requireOrganizationPermission(PERMISSIONS.COMPETENCIES_READ),
+      ],
     },
     competencyLevelController.list,
   );
@@ -94,7 +99,10 @@ export default async function competencyLevelRoutes(fastify) {
     "/",
     {
       schema: createLevelSchema,
-      preHandler,
+      preHandler: [
+        ...tenantHandler,
+        requireOrganizationPermission(PERMISSIONS.COMPETENCIES_WRITE),
+      ],
     },
     competencyLevelController.create,
   );
@@ -103,7 +111,10 @@ export default async function competencyLevelRoutes(fastify) {
     "/:levelId",
     {
       schema: updateLevelSchema,
-      preHandler,
+      preHandler: [
+        ...tenantHandler,
+        requireOrganizationPermission(PERMISSIONS.COMPETENCIES_WRITE),
+      ],
     },
     competencyLevelController.update,
   );
@@ -112,7 +123,10 @@ export default async function competencyLevelRoutes(fastify) {
     "/:levelId",
     {
       schema: deleteLevelSchema,
-      preHandler,
+      preHandler: [
+        ...tenantHandler,
+        requireOrganizationPermission(PERMISSIONS.COMPETENCIES_WRITE),
+      ],
     },
     competencyLevelController.remove,
   );

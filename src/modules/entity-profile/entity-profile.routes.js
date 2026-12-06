@@ -21,6 +21,7 @@ const profileIdParams = {
 };
 
 const scopes = ["COMPANY", "DEPARTMENT", "POSITION", "JOB", "EMPLOYEE"];
+const contentSources = ["MANAGER", "AI"];
 
 const createProfileSchema = {
   params: companyIdParams,
@@ -53,6 +54,7 @@ const listProfilesSchema = {
       positionId: { type: "string", format: "uuid" },
       jobId: { type: "string", format: "uuid" },
       employeeId: { type: "string", format: "uuid" },
+      contentSource: { type: "string", enum: contentSources },
     },
   },
 };
@@ -72,9 +74,21 @@ const competencyLineBody = {
           competencyId: { type: "string", format: "uuid" },
           requiredLevelId: { type: "string", format: "uuid" },
           expectedLevelId: { type: "string", format: "uuid" },
-          importance: { type: "string", enum: ["CRITICAL", "IMPORTANT", "NICE_TO_HAVE"] },
+          importance: {
+            type: "string",
+            enum: ["ESSENTIAL", "IMPORTANT", "PREFERRED"],
+          },
           weight: { anyOf: [{ type: "number" }, { type: "string" }, { type: "null" }] },
           description: { anyOf: [{ type: "string", maxLength: 2000 }, { type: "null" }] },
+          assessmentMethod: {
+            anyOf: [
+              {
+                type: "string",
+                enum: ["EXAM", "OBSERVATION", "INTERVIEW", "ASSESSMENT"],
+              },
+              { type: "null" },
+            ],
+          },
         },
       },
     },

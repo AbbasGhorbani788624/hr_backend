@@ -15,7 +15,10 @@ import competencyCategoryRoutes from "./modules/competency-categories/competency
 import competencyLevelRoutes from "./modules/competency-levels/competencyLevel.routes.js";
 import positionRoutes from "./modules/positions/position.routes.js";
 import jobRoutes from "./modules/jobs/job.routes.js";
+import jobLevelRoutes from "./modules/jobs/job-level.routes.js";
+import jobFamilyRoutes from "./modules/jobs/job-family.routes.js";
 import personProfileRoutes from "./modules/person-profile/personProfile.routes.js";
+import personProfileInsightsRoutes from "./modules/person-profile/person-profile-insights.routes.js";
 import positionAssignmentRoutes from "./modules/position-assignments/position-assignment.routes.js";
 import goalDefinitionRoutes from "./modules/goal-definitions/goal-definition.routes.js";
 import entityProfileRoutes from "./modules/entity-profile/entity-profile.routes.js";
@@ -28,6 +31,8 @@ import positionJobRequirementRoutes from "./modules/position-job-requirements/po
 import employeeAssignmentAdminRoutes from "./modules/employee-assignments/employee-assignment.admin.routes.js";
 import departmentCompetencyPropagationRoutes from "./modules/competency-propagation/department-competency-propagation.routes.js";
 import competencyEffectiveRoutes from "./modules/competency-effective/competency-effective.routes.js";
+import auditLogRoutes from "./modules/audit-log/audit-log.routes.js";
+import orgStructureRoutes from "./modules/org-structure/org-structure.routes.js";
 import authPlugin from "./plugins/auth.js";
 import rateLimit from "@fastify/rate-limit";
 
@@ -102,6 +107,18 @@ await app.register(jobRoutes, {
   prefix: "/api/company/jobs",
 });
 
+await app.register(jobLevelRoutes, {
+  prefix: "/api/company/job-levels",
+});
+
+await app.register(jobFamilyRoutes, {
+  prefix: "/api/company/job-families",
+});
+
+await app.register(personProfileInsightsRoutes, {
+  prefix: "/api/me/profile",
+});
+
 await app.register(personProfileRoutes, {
   prefix: "/api/me/profile/person",
 });
@@ -150,6 +167,14 @@ await app.register(competencyEffectiveRoutes, {
   prefix: "/api/companies/:companyId",
 });
 
+await app.register(orgStructureRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(auditLogRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
 app.setErrorHandler((error, request, reply) => {
   request.log.error(error);
 
@@ -182,7 +207,11 @@ app.setErrorHandler((error, request, reply) => {
 
       code: error.code,
 
-      ...(error.details ? { details: error.details } : {}),
+      ...(error.details && typeof error.details === "object"
+        ? error.details
+        : error.details
+          ? { details: error.details }
+          : {}),
     });
   }
 

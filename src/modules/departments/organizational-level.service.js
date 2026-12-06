@@ -3,6 +3,7 @@ import {
   DEPARTMENT_ACTIONS,
   assertDepartmentActor,
 } from "./department.authorization.js";
+import { generateTitleCode } from "../../utils/titleCode.js";
 import { normalizeLevelInput } from "./department.validation.js";
 
 const levelSelect = {
@@ -67,8 +68,14 @@ export const createOrganizationalLevel = async (
   });
 
   const data = normalizeLevelInput(input);
+  if (!data.name) {
+    throw createError("نام رده سازمانی الزامی است", 400, "INVALID_LEVEL_NAME");
+  }
   if (!Number.isInteger(data.rank) || data.rank < 1) {
     throw createError("رتبه رده سازمانی باید عدد صحیح مثبت باشد", 400, "INVALID_LEVEL_RANK");
+  }
+  if (!data.code) {
+    data.code = generateTitleCode("LVL", data.name);
   }
 
   try {

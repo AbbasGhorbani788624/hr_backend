@@ -1,5 +1,9 @@
 import * as controller from "./person-job-profile.controller.js";
 import { createError } from "../../errors/error.js";
+import {
+  forbidJobOrPositionProfileInput,
+  requireJobAssignmentWrite,
+} from "./person-profile-assignment.guard.js";
 
 const jobProficiencyLevels = [
   "BEGINNER",
@@ -313,7 +317,7 @@ export default async function personJobProfileRoutes(fastify) {
     {
       schema: createAssignmentSchema,
       preValidation: rejectUnknownFields(assignmentBodyFields),
-      preHandler: fastify.authenticate,
+      preHandler: [fastify.authenticate, requireJobAssignmentWrite],
     },
     controller.createJobAssignment,
   );
@@ -323,7 +327,7 @@ export default async function personJobProfileRoutes(fastify) {
     {
       schema: updateAssignmentSchema,
       preValidation: rejectUnknownFields(assignmentBodyFields),
-      preHandler: fastify.authenticate,
+      preHandler: [fastify.authenticate, requireJobAssignmentWrite],
     },
     controller.updateJobAssignment,
   );
@@ -333,7 +337,7 @@ export default async function personJobProfileRoutes(fastify) {
     {
       schema: changeAssignmentSchema,
       preValidation: rejectUnknownFields(changeAssignmentBodyFields),
-      preHandler: fastify.authenticate,
+      preHandler: [fastify.authenticate, requireJobAssignmentWrite],
     },
     controller.changeJobAssignment,
   );
@@ -343,7 +347,10 @@ export default async function personJobProfileRoutes(fastify) {
     {
       schema: updateProfileSchema,
       preValidation: rejectUnknownFields(profileBodyFields),
-      preHandler: fastify.authenticate,
+      preHandler: [
+        fastify.authenticate,
+        forbidJobOrPositionProfileInput,
+      ],
     },
     controller.updateJobProfile,
   );

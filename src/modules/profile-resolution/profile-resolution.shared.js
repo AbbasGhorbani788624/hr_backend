@@ -26,6 +26,7 @@ export const buildOwnerDescriptors = (context) => {
       where: {
         companyId: context.companyId,
         scope: "COMPANY",
+        contentSource: "MANAGER",
         status: { in: ["ACTIVE", "SUPERSEDED"] },
       },
     });
@@ -40,6 +41,7 @@ export const buildOwnerDescriptors = (context) => {
         companyId: context.companyId,
         scope: "DEPARTMENT",
         departmentId: workDepartmentId,
+        contentSource: "MANAGER",
         status: { in: ["ACTIVE", "SUPERSEDED"] },
       },
     });
@@ -52,6 +54,7 @@ export const buildOwnerDescriptors = (context) => {
         companyId: context.companyId,
         scope: "POSITION",
         positionId: context.positionId,
+        contentSource: "MANAGER",
         status: { in: ["ACTIVE", "SUPERSEDED"] },
       },
     });
@@ -64,6 +67,7 @@ export const buildOwnerDescriptors = (context) => {
         companyId: context.companyId,
         scope: "JOB",
         jobId: context.jobId,
+        contentSource: "MANAGER",
         status: { in: ["ACTIVE", "SUPERSEDED"] },
       },
     });
@@ -76,6 +80,7 @@ export const buildOwnerDescriptors = (context) => {
         companyId: context.companyId,
         scope: "EMPLOYEE",
         employeeId: context.employeeId,
+        contentSource: "MANAGER",
         status: { in: ["ACTIVE", "SUPERSEDED"] },
       },
     });
@@ -83,19 +88,28 @@ export const buildOwnerDescriptors = (context) => {
   return descriptors;
 };
 
-export const loadProfilesEffectiveOnDate = async (prisma, descriptors, asOfDate) => {
+export const loadProfilesEffectiveOnDate = async (
+  prisma,
+  descriptors,
+  asOfDate,
+  contentSource = "MANAGER",
+) => {
   if (descriptors.length === 0) {
     return new Map();
   }
 
   const profiles = await prisma.entityProfile.findMany({
     where: {
-      OR: descriptors.map((item) => item.where),
+      OR: descriptors.map((item) => ({
+        ...item.where,
+        contentSource,
+      })),
     },
     select: {
       id: true,
       version: true,
       scope: true,
+      contentSource: true,
       status: true,
       companyId: true,
       departmentId: true,

@@ -151,8 +151,6 @@ const jobSelect = {
   id: true,
   code: true,
   title: true,
-  description: true,
-  purpose: true,
   employmentCategory: true,
   status: true,
   competencies: {

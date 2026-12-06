@@ -47,6 +47,12 @@ function createProfilePrisma(initialProficiencyLevel = null) {
   };
 
   const prisma = {
+    userCompanyRole: {
+      findFirst: async () => ({ id: "role-1" }),
+    },
+    rolePermission: {
+      findFirst: async () => ({ id: "perm-1" }),
+    },
     employee: {
       findFirst: async () => ({
         id: "employee-id",
@@ -81,11 +87,16 @@ function createProfilePrisma(initialProficiencyLevel = null) {
 }
 
 before(async () => {
+  const { prisma } = createProfilePrisma();
   app = Fastify();
-  app.decorate("authenticate", async (_request, reply) => {
-    reply.code(204).send();
+  app.decorate("authenticate", async (request) => {
+    request.auth = { userId: "user-id" };
   });
-  await app.register(personJobProfileRoutes);
+  app.decorate("prisma", prisma);
+  await app.register(personJobProfileRoutes, {
+    prefix: "/api/me/profile/person",
+  });
+  await app.ready();
 });
 
 after(async () => {
@@ -96,7 +107,8 @@ test("POST accepts each supported job proficiency level", async () => {
   for (const proficiencyLevel of proficiencyLevels) {
     const response = await app.inject({
       method: "POST",
-      url: "/jobs",
+      url: "/api/me/profile/person/jobs",
+      headers: { "x-user": "user-id" },
       payload: {
         jobId,
         startDate: "2026-01-01",
@@ -104,7 +116,7 @@ test("POST accepts each supported job proficiency level", async () => {
       },
     });
 
-    assert.equal(response.statusCode, 204, proficiencyLevel);
+    assert.equal(response.statusCode, 201, proficiencyLevel);
   }
 });
 
@@ -115,11 +127,12 @@ test("POST allows proficiency level to be omitted or null", async () => {
   ]) {
     const response = await app.inject({
       method: "POST",
-      url: "/jobs",
+      url: "/api/me/profile/person/jobs",
+      headers: { "x-user": "user-id" },
       payload,
     });
 
-    assert.equal(response.statusCode, 204);
+    assert.equal(response.statusCode, 201);
   }
 });
 
@@ -127,18 +140,20 @@ test("PATCH accepts and clears job proficiency level", async () => {
   for (const proficiencyLevel of [...proficiencyLevels, null]) {
     const response = await app.inject({
       method: "PATCH",
-      url: `/jobs/${assignmentId}`,
+      url: `/api/me/profile/person/jobs/${assignmentId}`,
+      headers: { "x-user": "user-id" },
       payload: { proficiencyLevel },
     });
 
-    assert.equal(response.statusCode, 204, String(proficiencyLevel));
+    assert.equal(response.statusCode, 200, String(proficiencyLevel));
   }
 });
 
 test("POST and PATCH reject unsupported proficiency values", async () => {
   const postResponse = await app.inject({
     method: "POST",
-    url: "/jobs",
+    url: "/api/me/profile/person/jobs",
+    headers: { "x-user": "user-id" },
     payload: {
       jobId,
       startDate: "2026-01-01",
@@ -147,7 +162,8 @@ test("POST and PATCH reject unsupported proficiency values", async () => {
   });
   const patchResponse = await app.inject({
     method: "PATCH",
-    url: `/jobs/${assignmentId}`,
+    url: `/api/me/profile/person/jobs/${assignmentId}`,
+    headers: { "x-user": "user-id" },
     payload: { proficiencyLevel: 6 },
   });
 

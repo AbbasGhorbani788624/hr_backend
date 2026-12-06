@@ -1,5 +1,9 @@
 import * as controller from "./person-position-profile.controller.js";
 import { createError } from "../../errors/error.js";
+import {
+  forbidJobOrPositionProfileInput,
+  requirePositionAssignmentWrite,
+} from "./person-profile-assignment.guard.js";
 
 const nullableText = (maxLength) => ({
   anyOf: [{ type: "string", maxLength }, { type: "null" }],
@@ -219,7 +223,7 @@ export default async function personPositionProfileRoutes(fastify) {
     "/positions",
     {
       schema: createAssignmentSchema,
-      preHandler: fastify.authenticate,
+      preHandler: [fastify.authenticate, requirePositionAssignmentWrite],
     },
     controller.createPositionAssignment,
   );
@@ -229,7 +233,7 @@ export default async function personPositionProfileRoutes(fastify) {
     {
       schema: updateAssignmentSchema,
       preValidation: rejectUnknownAssignmentFields,
-      preHandler: fastify.authenticate,
+      preHandler: [fastify.authenticate, requirePositionAssignmentWrite],
     },
     controller.updatePositionAssignment,
   );
@@ -238,7 +242,10 @@ export default async function personPositionProfileRoutes(fastify) {
     "/positions/:assignmentId/profile",
     {
       schema: patchPositionProfileSchema,
-      preHandler: fastify.authenticate,
+      preHandler: [
+        fastify.authenticate,
+        forbidJobOrPositionProfileInput,
+      ],
     },
     controller.updatePositionProfile,
   );

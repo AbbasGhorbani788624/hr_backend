@@ -1,5 +1,6 @@
 import * as controller from "./person-performance.controller.js";
 import { createError } from "../../errors/error.js";
+import { forbidSelfPerformanceWrite } from "./person-profile-assignment.guard.js";
 
 const performanceItem = {
   type: "object",
@@ -92,7 +93,7 @@ export default async function personPerformanceRoutes(fastify) {
         },
       },
       preValidation: rejectUnknownFields,
-      preHandler: fastify.authenticate,
+      preHandler: [fastify.authenticate, forbidSelfPerformanceWrite],
     },
     controller.updatePerformance,
   );

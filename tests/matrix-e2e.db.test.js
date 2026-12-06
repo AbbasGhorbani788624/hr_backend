@@ -162,6 +162,7 @@ test("Phase 8.3.1 — full five-level matrix via HTTP + Prisma", async (t) => {
     positionId,
     jobId,
     isPrimary: true,
+    validFrom: "2020-01-01",
   });
   assert.equal(linkRes.statusCode, 201, linkRes.payload);
 
@@ -230,7 +231,7 @@ test("Phase 8.3.1 — full five-level matrix via HTTP + Prisma", async (t) => {
     cookies,
     "POST",
     `${prefix}/entity-profiles/${profiles.COMPANY}/goal-definitions`,
-    { title: "Company OKR", source: "ADMIN" },
+    { title: "Company OKR", source: "MANAGER" },
   );
   assertOk(companyGoalRes, "company goal");
   const companyDefId = parseData(companyGoalRes).id;
@@ -246,7 +247,7 @@ test("Phase 8.3.1 — full five-level matrix via HTTP + Prisma", async (t) => {
     cookies,
     "POST",
     `${prefix}/entity-profiles/${profiles.DEPARTMENT}/goal-definitions`,
-    { title: "Dept goal", source: "ADMIN" },
+    { title: "Dept goal", source: "MANAGER" },
   );
   assertOk(deptGoalRes, "dept goal");
   const deptDefId = parseData(deptGoalRes).id;

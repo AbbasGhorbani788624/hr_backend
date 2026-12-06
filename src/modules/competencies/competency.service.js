@@ -6,6 +6,17 @@ import {
   normalizeNullableText,
   normalizeText,
 } from "../../utils/text.js";
+import {
+  BLOCKING_COMPETENCY_EXPECTATION_STATUSES,
+  buildCompetencyInUsePayload,
+  collectCompetencyDependencies,
+  competencyHasBlockingReferences,
+  purgeExpectationJunctionRowsForCompetencyDelete,
+} from "./competencyDependencies.js";
+
+const blockingExpectationCount = {
+  where: { status: { in: BLOCKING_COMPETENCY_EXPECTATION_STATUSES } },
+};
 
 const competencySelect = {
   id: true,
@@ -29,10 +40,11 @@ const competencyWithDependenciesSelect = {
   _count: {
     select: {
       levels: true,
-      jobCompetencies: true,
-      positionCompetencies: true,
-      companyCompetencies: true,
-      departmentCompetencies: true,
+      jobCompetencies: blockingExpectationCount,
+      jobCareerPathCompetencies: true,
+      positionCompetencies: blockingExpectationCount,
+      companyCompetencies: blockingExpectationCount,
+      departmentCompetencies: blockingExpectationCount,
       personCompetencies: true,
       employeeCompetencies: true,
       performanceEvaluationItems: true,
@@ -52,7 +64,13 @@ const throwDatabaseError = (error, operation) => {
     );
   }
 
-  if (error?.code === "P2003" && operation === "delete") {
+  const message = error?.message ?? "";
+  if (
+    operation === "delete" &&
+    (error?.code === "P2003" ||
+      message.includes("violates foreign key") ||
+      message.includes("23001"))
+  ) {
     throw createError(
       "شایستگی دارای سوابق یا وابستگی است و حذف آن مجاز نیست",
       409,
@@ -237,6 +255,9 @@ export const updateCompetency = async (fastify, input) => {
   }
 };
 
+export const getCompetencyDeleteImpact = async (fastify, { companyId, id }) =>
+  collectCompetencyDependencies(fastify.prisma, { companyId, competencyId: id });
+
 export const deleteCompetency = async (fastify, { companyId, id }) => {
   try {
     return await fastify.prisma.$transaction(
@@ -250,16 +271,35 @@ export const deleteCompetency = async (fastify, { companyId, id }) => {
           throw createError("شایستگی پیدا نشد", 404, "COMPETENCY_NOT_FOUND");
         }
 
-        const hasReferences = Object.entries(competency._count).some(
-          ([relation, count]) => relation !== "levels" && count > 0,
-        );
-        if (hasReferences) {
+        if (competencyHasBlockingReferences(competency._count)) {
+          const impact = await collectCompetencyDependencies(tx, {
+            companyId,
+            competencyId: id,
+          });
+          if (impact.canDelete) {
+            throw createError(
+              "این شایستگی هم‌اکنون توسط بخش دیگری سیستم استفاده می‌شود؛ لطفاً دوباره بررسی کنید.",
+              409,
+              "COMPETENCY_IN_USE",
+              {
+                canDelete: false,
+                dependencies: [],
+                categorySummary: impact.categorySummary,
+              },
+            );
+          }
           throw createError(
-            "شایستگی دارای سوابق یا وابستگی است و حذف آن مجاز نیست؛ تاریخچه باید حفظ شود",
+            "این شایستگی در بخش‌های دیگری استفاده شده است.",
             409,
             "COMPETENCY_IN_USE",
+            buildCompetencyInUsePayload(impact),
           );
         }
+
+        await purgeExpectationJunctionRowsForCompetencyDelete(tx, {
+          companyId,
+          competencyId: id,
+        });
 
         return tx.competency.delete({
           where: { id, companyId },

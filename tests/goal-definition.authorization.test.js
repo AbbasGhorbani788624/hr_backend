@@ -72,7 +72,9 @@ const makeTx = ({
       );
       return match ? { id: "scope" } : null;
     },
+    findMany: async () => [],
   },
+  positionPermission: { findMany: async () => [] },
   position: {
     findFirst: async () => ({ departmentId }),
   },
@@ -347,6 +349,45 @@ test("SUBORDINATES scope allows POSITION profile write for child post", async ()
   await assert.doesNotReject(() =>
     assertGoalDefinitionActor(tx, {
       userId: "lead",
+      companyId,
+      profile,
+      action: GOAL_DEFINITION_ACTIONS.WRITE,
+    }),
+  );
+});
+
+test("PositionPermission on held seat allows POSITION profile write", async () => {
+  const seatId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const profile = {
+    ...profileCompany,
+    scope: "POSITION",
+    positionId: seatId,
+  };
+
+  const tx = {
+    ...makeTx({}),
+    user: {
+      findUnique: async () => ({
+        person: { employee: { id: "emp-1", companyId } },
+      }),
+    },
+    employeePositionAssignment: {
+      findMany: async () => [{ positionId: seatId }],
+    },
+    positionPermission: {
+      findMany: async () => [{ positionId: seatId, scope: "OWN" }],
+    },
+    position: { findFirst: async () => ({ departmentId }) },
+    positionRelation: { findMany: async () => [] },
+    userPositionScope: {
+      findFirst: async () => null,
+      findMany: async () => [],
+    },
+  };
+
+  await assert.doesNotReject(() =>
+    assertGoalDefinitionActor(tx, {
+      userId: "seat-holder",
       companyId,
       profile,
       action: GOAL_DEFINITION_ACTIONS.WRITE,

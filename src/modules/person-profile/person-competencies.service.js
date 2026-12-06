@@ -3,6 +3,7 @@ import { formatDate, parseDate } from "../../utils/dates.js";
 import { hasOwn } from "../../utils/object.js";
 import { normalizeNullableText } from "../../utils/text.js";
 import { getAuthenticatedEmployee } from "./personProfileContext.js";
+import { resolveEmployeeProfile } from "../profile-resolution/profile-resolution.service.js";
 
 const handlePrismaError = (error) => {
   if (error?.code === "P2002") {
@@ -154,7 +155,13 @@ const validateTraining = (item) => ({
   date: parseDate(item.date),
 });
 
-const validateCompetencies = async (tx, context, section, items) => {
+const validateCompetencies = async (
+  tx,
+  context,
+  section,
+  items,
+  { actorUserId },
+) => {
   const competencyIds = [...new Set(items.map((item) => item.competencyId))];
 
   if (items.length !== competencyIds.length) {
@@ -217,6 +224,30 @@ const validateCompetencies = async (tx, context, section, items) => {
         "سطح خودارزیابی متعلق به شایستگی انتخاب‌شده نیست",
         400,
         "INVALID_SELF_LEVEL",
+      );
+    }
+  }
+
+  if (actorUserId) {
+    const resolved = await resolveEmployeeProfile(tx, {
+      companyId: context.companyId,
+      employeeId: context.id,
+      actorUserId,
+      asOfDate: new Date(),
+    });
+    const effectiveIds = new Set(
+      (resolved.competencies ?? []).map(
+        (row) => row.data?.competencyId ?? row.competencyId,
+      ),
+    );
+    const supplementary = items.filter(
+      (item) => !effectiveIds.has(item.competencyId),
+    );
+    if (supplementary.length > 15) {
+      throw createError(
+        "حداکثر ۱۵ شایستگی تکمیلی می‌توانید ثبت کنید",
+        400,
+        "SUPPLEMENTARY_COMPETENCY_LIMIT",
       );
     }
   }
@@ -467,6 +498,7 @@ export const updatePersonCompetenciesProfile = async (
             context,
             section,
             input.competencies,
+            { actorUserId: userId },
           );
         }
       }
