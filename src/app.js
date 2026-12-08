@@ -33,6 +33,7 @@ import departmentCompetencyPropagationRoutes from "./modules/competency-propagat
 import competencyEffectiveRoutes from "./modules/competency-effective/competency-effective.routes.js";
 import auditLogRoutes from "./modules/audit-log/audit-log.routes.js";
 import orgStructureRoutes from "./modules/org-structure/org-structure.routes.js";
+import aiStudioRoutes from "./modules/ai-studio/chat.routes.js";
 import authPlugin from "./plugins/auth.js";
 import rateLimit from "@fastify/rate-limit";
 
@@ -69,6 +70,10 @@ app.get("/health", async () => {
 
 await app.register(authRoutes, {
   prefix: "/api/auth",
+});
+
+await app.register(aiStudioRoutes, {
+  prefix: "/api",
 });
 
 await app.register(companyRoutes, {
