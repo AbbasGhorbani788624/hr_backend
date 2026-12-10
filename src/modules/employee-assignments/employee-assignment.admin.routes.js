@@ -87,6 +87,26 @@ const patchJobBody = {
 
 const endJobBody = endPositionBody;
 
+const changeJobBody = {
+  type: "object",
+  additionalProperties: false,
+  required: ["newJobId", "effectiveDate"],
+  properties: {
+    newJobId: { type: "string", format: "uuid" },
+    effectiveDate: { type: "string", format: "date" },
+    isPrimary: { type: "boolean" },
+    proficiencyLevel: {
+      anyOf: [
+        { type: "string", enum: controller.jobProficiencyEnum },
+        { type: "null" },
+      ],
+    },
+    description: {
+      anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }],
+    },
+  },
+};
+
 const createJobBody = {
   type: "object",
   additionalProperties: false,
@@ -168,5 +188,14 @@ export default async function employeeAssignmentAdminRoutes(fastify) {
       preHandler,
     },
     controller.endJobAssignment,
+  );
+
+  fastify.post(
+    "/employees/:employeeId/job-assignments/:assignmentId/change",
+    {
+      schema: { params: jobAssignmentParams, body: changeJobBody },
+      preHandler,
+    },
+    controller.changeJobAssignment,
   );
 }

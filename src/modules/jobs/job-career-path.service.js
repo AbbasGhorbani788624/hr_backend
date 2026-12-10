@@ -203,7 +203,19 @@ export const createJobCareerPath = async (
 };
 
 export const updateJobCareerPath = async (prisma, companyId, id, input) => {
-  await findPath(prisma, companyId, id);
+  const current = await prisma.jobCareerPath.findFirst({
+    where: { id, companyId },
+    select: {
+      id: true,
+      fromJobId: true,
+      toJobId: true,
+      status: true,
+    },
+  });
+
+  if (!current) {
+    throw createError("مسیر شغلی پیدا نشد", 404, "JOB_CAREER_PATH_NOT_FOUND");
+  }
 
   const data = {};
 
@@ -219,6 +231,37 @@ export const updateJobCareerPath = async (prisma, companyId, id, input) => {
 
   if (Object.keys(data).length === 0) {
     throw createError("هیچ فیلدی برای به‌روزرسانی ارسال نشده", 400, "EMPTY_PATCH");
+  }
+
+  const reactivating =
+    hasOwn(input, "status") &&
+    input.status === "ACTIVE" &&
+    current.status === "INACTIVE";
+
+  if (reactivating) {
+    await Promise.all([
+      assertActiveJob(prisma, companyId, current.fromJobId, "INVALID_FROM_JOB"),
+      assertActiveJob(prisma, companyId, current.toJobId, "INVALID_TO_JOB"),
+    ]);
+
+    const edges = await prisma.jobCareerPath.findMany({
+      where: { companyId, status: "ACTIVE" },
+      select: { fromJobId: true, toJobId: true },
+    });
+
+    if (
+      wouldCreateCareerPathCycle(
+        edges,
+        current.fromJobId,
+        current.toJobId,
+      )
+    ) {
+      throw createError(
+        "فعال‌سازی این مسیر باعث ایجاد حلقه بین مشاغل می‌شود",
+        400,
+        "JOB_CAREER_PATH_CYCLE",
+      );
+    }
   }
 
   try {

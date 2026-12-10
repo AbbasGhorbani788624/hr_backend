@@ -11,6 +11,10 @@ import {
   validateJobAssignmentDateRange,
 } from "./job-assignment.rules.js";
 import { hasOwn } from "../../utils/object.js";
+import {
+  applyEmployeeJobChange,
+  findActiveJobAssignmentWithDifferentJob,
+} from "./job-change.service.js";
 
 const jobProficiencyLevels = ["BEGINNER", "BASIC", "INTERMEDIATE", "ADVANCED", "EXPERT"];
 
@@ -147,6 +151,20 @@ export const createAdminJobAssignment = async (
       await tx.$queryRaw`
         SELECT id FROM employees WHERE id = ${employeeId}::uuid FOR UPDATE
       `;
+
+      const conflictingActive = await findActiveJobAssignmentWithDifferentJob(
+        tx,
+        companyId,
+        employeeId,
+        input.jobId,
+      );
+      if (conflictingActive) {
+        throw createError(
+          "کارمند هم‌اکنون سابقه شغلی فعال دیگری دارد؛ برای تغییر شغل از مسیر تغییر شغل استفاده کنید",
+          409,
+          "JOB_ASSIGNMENT_USE_CHANGE_ENDPOINT",
+        );
+      }
 
       const job = await ensureActiveJob(tx, companyId, input.jobId);
       const isPrimary = input.isPrimary ?? false;
@@ -288,6 +306,106 @@ export const patchAdminJobAssignment = async (
       });
 
       return mapJobRow(updated);
+    });
+  } catch (error) {
+    handleDatabaseError(error);
+  }
+};
+
+export const changeAdminJobAssignment = async (
+  prisma,
+  {
+    userId,
+    companyId,
+    employeeId,
+    assignmentId,
+    input,
+    ipAddress = null,
+  },
+) => {
+  await assertOrganizationPermission(
+    prisma,
+    userId,
+    companyId,
+    PERMISSIONS.EMPLOYEES_WRITE,
+  );
+
+  if (
+    input.proficiencyLevel &&
+    !jobProficiencyLevels.includes(input.proficiencyLevel)
+  ) {
+    throw createError("سطح مهارت نامعتبر است", 400, "INVALID_PROFICIENCY_LEVEL");
+  }
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await assertEmployeeInCompany(tx, companyId, employeeId);
+      await tx.$queryRaw`
+        SELECT id FROM employees WHERE id = ${employeeId}::uuid FOR UPDATE
+      `;
+
+      const changeResult = await applyEmployeeJobChange(tx, {
+        companyId,
+        employeeId,
+        assignmentId,
+        newJobId: input.newJobId,
+        effectiveDate: input.effectiveDate,
+        isPrimary: input.isPrimary ?? false,
+        proficiencyLevel: input.proficiencyLevel ?? null,
+        description: input.description,
+      });
+
+      const [previousAssignment, newAssignment] = await Promise.all([
+        tx.employeeJobAssignment.findFirst({
+          where: {
+            id: changeResult.previousAssignmentId,
+            companyId,
+            employeeId,
+          },
+          select: assignmentSelect,
+        }),
+        tx.employeeJobAssignment.findFirst({
+          where: {
+            id: changeResult.newAssignmentId,
+            companyId,
+            employeeId,
+          },
+          select: assignmentSelect,
+        }),
+      ]);
+
+      await tx.auditLog.create({
+        data: {
+          companyId,
+          userId,
+          action: "EMPLOYEE_JOB_ASSIGNMENT_CHANGED",
+          entityType: "EMPLOYEE_JOB_ASSIGNMENT",
+          entityId: changeResult.newAssignmentId,
+          oldValues: {
+            previousAssignmentId: changeResult.previousAssignmentId,
+            employeeId,
+          },
+          newValues: {
+            newAssignmentId: changeResult.newAssignmentId,
+            jobId: input.newJobId,
+            effectiveDate: input.effectiveDate,
+          },
+          ipAddress,
+        },
+      });
+
+      if (!previousAssignment || !newAssignment) {
+        throw createError(
+          "تغییر شغل ثبت شد اما بازیابی سوابق ناموفق بود",
+          500,
+          "JOB_CHANGE_ASSIGNMENT_NOT_FOUND",
+        );
+      }
+
+      return {
+        previousAssignment: mapJobRow(previousAssignment),
+        assignment: mapJobRow(newAssignment),
+      };
     });
   } catch (error) {
     handleDatabaseError(error);

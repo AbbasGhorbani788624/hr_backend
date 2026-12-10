@@ -144,6 +144,9 @@ test("change job ends previous assignment and creates new record", async () => {
       findFirst: async () => ({ id: jobIdB }),
       findMany: async () => [jobShell(jobIdA, "کارشناس"), jobShell(jobIdB, "مدیر")],
     },
+    jobCareerPath: {
+      findFirst: async () => ({ id: "path-1" }),
+    },
     employeeJobAssignment: {
       findFirst: async ({ where }) =>
         where.id === assignmentId ? assignments[0] : null,

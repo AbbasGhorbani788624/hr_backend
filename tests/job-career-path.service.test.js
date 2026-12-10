@@ -118,3 +118,37 @@ test("updateJobCareerPath can deactivate relationship", async () => {
   await updateJobCareerPath(prisma, companyId, pathId, { status: "INACTIVE" });
   assert.equal(updated.status, "INACTIVE");
 });
+
+test("updateJobCareerPath revalidates cycle when reactivating", async () => {
+  const pathId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+  const prisma = {
+    jobCareerPath: {
+      findFirst: async () => ({
+        id: pathId,
+        companyId,
+        fromJobId: jobA,
+        toJobId: jobB,
+        status: "INACTIVE",
+      }),
+      findMany: async () => [
+        { fromJobId: jobB, toJobId: jobC },
+        { fromJobId: jobC, toJobId: jobA },
+      ],
+      update: async () => {
+        throw new Error("should not update");
+      },
+    },
+    job: {
+      findFirst: async ({ where }) =>
+        [jobA, jobB].includes(where.id)
+          ? { id: where.id, status: "ACTIVE", title: "Job" }
+          : null,
+    },
+  };
+
+  await assert.rejects(
+    () => updateJobCareerPath(prisma, companyId, pathId, { status: "ACTIVE" }),
+    (error) => error.code === "JOB_CAREER_PATH_CYCLE",
+  );
+});

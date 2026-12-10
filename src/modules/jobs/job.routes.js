@@ -2,6 +2,7 @@ import resolveCompanyAdminContext from "../competency-categories/companyContext.
 import requireOrganizationPermission from "../../middleware/requireOrganizationPermission.js";
 import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import * as jobController from "./job.controller.js";
+import * as jobCareerPathController from "./job-career-path.controller.js";
 
 const statuses = ["ACTIVE", "INACTIVE"];
 
@@ -191,6 +192,17 @@ export default async function jobRoutes(fastify) {
     ...tenantAuth,
     requireOrganizationPermission(PERMISSIONS.JOBS_WRITE),
   ];
+
+  fastify.get(
+    "/:jobId/career-paths",
+    {
+      schema: {
+        params: jobCompetenciesParamsSchema,
+      },
+      preHandler: readAuth,
+    },
+    jobCareerPathController.listForJob,
+  );
 
   fastify.get(
     "/:id",

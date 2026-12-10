@@ -17,6 +17,7 @@ import positionRoutes from "./modules/positions/position.routes.js";
 import jobRoutes from "./modules/jobs/job.routes.js";
 import jobLevelRoutes from "./modules/jobs/job-level.routes.js";
 import jobFamilyRoutes from "./modules/jobs/job-family.routes.js";
+import jobCareerPathRoutes from "./modules/jobs/job-career-path.routes.js";
 import personProfileRoutes from "./modules/person-profile/personProfile.routes.js";
 import personProfileInsightsRoutes from "./modules/person-profile/person-profile-insights.routes.js";
 import positionAssignmentRoutes from "./modules/position-assignments/position-assignment.routes.js";
@@ -118,6 +119,10 @@ await app.register(jobLevelRoutes, {
 
 await app.register(jobFamilyRoutes, {
   prefix: "/api/company/job-families",
+});
+
+await app.register(jobCareerPathRoutes, {
+  prefix: "/api/company/job-career-paths",
 });
 
 await app.register(personProfileInsightsRoutes, {

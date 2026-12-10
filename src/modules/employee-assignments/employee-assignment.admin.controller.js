@@ -1,5 +1,6 @@
 import { created, success } from "../../utils/response.js";
 import {
+  changeAdminJobAssignment,
   createAdminJobAssignment,
   listAdminJobAssignments,
   jobProficiencyLevels,
@@ -101,6 +102,18 @@ export const endJobAssignment = async (request, reply) => {
     ipAddress: request.ip,
   });
   return success(reply, result, "سابقه شغلی پایان یافت");
+};
+
+export const changeJobAssignment = async (request, reply) => {
+  const result = await changeAdminJobAssignment(request.server.prisma, {
+    userId: request.auth.userId,
+    companyId: request.params.companyId,
+    employeeId: request.params.employeeId,
+    assignmentId: request.params.assignmentId,
+    input: request.body,
+    ipAddress: request.ip,
+  });
+  return created(reply, result, "تغییر شغل کارمند ثبت شد");
 };
 
 export const jobProficiencyEnum = jobProficiencyLevels;

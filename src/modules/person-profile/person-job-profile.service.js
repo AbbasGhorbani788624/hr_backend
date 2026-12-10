@@ -4,6 +4,10 @@ import { hasOwn } from "../../utils/object.js";
 import { normalizeNullableText } from "../../utils/text.js";
 import { getAuthenticatedEmployee } from "./personProfileContext.js";
 import { demoteOverlappingPrimaryJobAssignments } from "../employee-assignments/assignment-primary.js";
+import {
+  applyEmployeeJobChange,
+  resolveJobChangeEndDate,
+} from "../employee-assignments/job-change.service.js";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const DAYS_PER_YEAR = 365.2425;
@@ -17,31 +21,7 @@ const asUtcDate = (value) => {
 
 const todayUtc = () => asUtcDate(new Date());
 
-const previousDateOnly = (isoDate) => {
-  const date = parseDate(isoDate);
-  date.setUTCDate(date.getUTCDate() - 1);
-  return formatDate(date);
-};
-
-export const resolveJobChangeEndDate = (assignmentStartDate, effectiveDate) => {
-  const start = formatDate(assignmentStartDate);
-  if (!effectiveDate || effectiveDate <= start) {
-    throw createError(
-      "تاریخ مؤثر تغییر شغل باید بعد از تاریخ شروع این سابقه باشد",
-      400,
-      "INVALID_JOB_CHANGE_EFFECTIVE_DATE",
-    );
-  }
-  const endDate = previousDateOnly(effectiveDate);
-  if (endDate < start) {
-    throw createError(
-      "بازهٔ خاتمهٔ سابقه قبلی با تاریخ شروع آن سازگار نیست",
-      400,
-      "INVALID_JOB_CHANGE_DATE_RANGE",
-    );
-  }
-  return endDate;
-};
+export { resolveJobChangeEndDate };
 
 const roundExperienceYears = (days) =>
   Math.round((days / DAYS_PER_YEAR) * 100) / 100;
@@ -870,93 +850,16 @@ export const changePersonJobAssignment = async (
       const context = await getAuthenticatedEmployee(tx, userId);
       await lockEmployeeJobProfile(tx, context.id);
 
-      const current = await tx.employeeJobAssignment.findFirst({
-        where: {
-          id: assignmentId,
-          companyId: context.companyId,
-          employeeId: context.id,
-        },
-        select: {
-          id: true,
-          jobId: true,
-          status: true,
-          startDate: true,
-          endDate: true,
-          isPrimary: true,
-        },
-      });
-
-      if (!current) {
-        throw createError(
-          "سابقه شغلی پیدا نشد",
-          404,
-          "JOB_ASSIGNMENT_NOT_FOUND",
-        );
-      }
-
-      if (current.status !== "ACTIVE") {
-        throw createError(
-          "فقط سابقهٔ شغلی فعال را می‌توان با تغییر شغل خاتمه داد",
-          409,
-          "JOB_ASSIGNMENT_NOT_ACTIVE_FOR_CHANGE",
-        );
-      }
-
-      if (newJobId === current.jobId) {
-        throw createError(
-          "شغل مقصد باید با شغل فعلی متفاوت باشد",
-          409,
-          "JOB_CHANGE_SAME_JOB",
-        );
-      }
-
-      await ensureActiveJob(tx, context.companyId, newJobId);
-
-      const previousEndDate = resolveJobChangeEndDate(
-        current.startDate,
+      return applyEmployeeJobChange(tx, {
+        companyId: context.companyId,
+        employeeId: context.id,
+        assignmentId,
+        newJobId,
         effectiveDate,
-      );
-
-      await tx.employeeJobAssignment.update({
-        where: { id: current.id },
-        data: {
-          status: "INACTIVE",
-          endDate: parseDate(previousEndDate),
-          isPrimary: false,
-        },
-      });
-
-      const newStartDate = parseDate(effectiveDate);
-      const newState = {
-        startDate: newStartDate,
-        endDate: null,
-        status: "ACTIVE",
         isPrimary,
-      };
-
-      if (isPrimary) {
-        await demoteOverlappingPrimaryAssignments(tx, context, newState);
-      }
-
-      const created = await tx.employeeJobAssignment.create({
-        data: {
-          companyId: context.companyId,
-          employeeId: context.id,
-          jobId: newJobId,
-          isPrimary: newState.isPrimary,
-          proficiencyLevel,
-          startDate: newState.startDate,
-          endDate: null,
-          status: "ACTIVE",
-          description,
-        },
-        select: { id: true },
+        proficiencyLevel,
+        description,
       });
-
-      return {
-        previousAssignmentId: current.id,
-        newAssignmentId: created.id,
-      };
     });
 
     const profile = await getPersonJobProfile(fastify, userId);
