@@ -1223,6 +1223,128 @@ function normalizeChart(content) {
   return normalized;
 }
 
+const CARD_FLAT_KPI_KEYS = new Set([
+  "title",
+  "description",
+  "variant",
+  "value",
+  "label",
+  "metric",
+  "trend",
+  "hint",
+  "children",
+]);
+
+function scalarKpiValue(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  return undefined;
+}
+
+function coerceFlatCardKpiOnCard(content, changes) {
+  if (!isRecord(content)) return content;
+  if (Array.isArray(content.children) && content.children.length > 0) {
+    return content;
+  }
+  const title =
+    typeof content.title === "string" && content.title.trim().length > 0
+      ? content.title.trim()
+      : null;
+  if (!title) return content;
+
+  const value = scalarKpiValue(content.value);
+  const label = scalarKpiValue(content.label);
+  const metric = scalarKpiValue(content.metric);
+  if (value === undefined && label === undefined && metric === undefined) {
+    return content;
+  }
+
+  const statLabel =
+    typeof label === "string"
+      ? String(label).slice(0, 500)
+      : title.slice(0, 500);
+  const statValue = value ?? metric ?? label ?? title;
+  const props = {
+    label: statLabel,
+    value: statValue,
+  };
+  if (typeof content.hint === "string" && content.hint.trim()) {
+    props.hint = content.hint.trim().slice(0, 500);
+  } else if (typeof content.description === "string" && content.description.trim()) {
+    props.hint = content.description.trim().slice(0, 500);
+  }
+  if (typeof content.trend === "string" && content.trend.trim()) {
+    props.trend = content.trend.trim().slice(0, 200);
+  }
+
+  recordNormalizationChange(changes, ["children"], "CARD_FLAT_KPI_COERCED", {
+    title,
+    value: content.value,
+    label: content.label,
+    metric: content.metric,
+    trend: content.trend,
+    hint: content.hint,
+  });
+
+  for (const key of Object.keys(content)) {
+    if (!CARD_FLAT_KPI_KEYS.has(key)) {
+      recordNormalizationChange(changes, [key], "UNKNOWN_FIELD_IGNORED", content[key]);
+    }
+  }
+
+  return {
+    ...(typeof content.title === "string" ? { title: content.title } : {}),
+    ...(typeof content.description === "string"
+      ? { description: content.description }
+      : {}),
+    ...(content.variant !== undefined ? { variant: content.variant } : {}),
+    children: [{ type: "custom", component: "StatCard", props }],
+  };
+}
+
+function coerceFlatCustomProps(content, changes) {
+  if (!isRecord(content) || isRecord(content.props)) return content;
+
+  const componentFields = Object.hasOwn(CUSTOM_COMPONENT_FIELDS, content.component)
+    ? CUSTOM_COMPONENT_FIELDS[content.component]
+    : undefined;
+  if (!componentFields) return content;
+
+  const props = {};
+  const remaining = { ...content };
+  for (const [key, value] of Object.entries(content)) {
+    if (componentFields.has(key)) {
+      props[key] = value;
+      delete remaining[key];
+    }
+  }
+  if (!Object.keys(props).length) return content;
+
+  const change = recordNormalizationChange(changes, ["props"], "CUSTOM_FLAT_PROPS");
+  if (change) {
+    change.component = content.component;
+    change.message = "Flat custom component fields were moved into props.";
+  }
+  return { ...remaining, props };
+}
+
+function coerceStringChildrenOnContainer(content, changes) {
+  if (!isRecord(content) || !Array.isArray(content.children)) return content;
+  let changed = false;
+  const children = content.children.map((child, index) => {
+    if (typeof child !== "string") return child;
+    changed = true;
+    recordNormalizationChange(
+      changes,
+      ["children", index],
+      "STRING_CHILD_COERCED",
+      child,
+    );
+    return { type: "text", content: child.slice(0, MAX_TEXT) };
+  });
+  return changed ? { ...content, children } : content;
+}
+
 function normalizeAliases(type, content) {
   if (!isRecord(content)) return content;
   if (type === "table") return normalizeTable(content);
@@ -1239,7 +1361,7 @@ function normalizeAliases(type, content) {
 }
 
 function recordNormalizationChange(changes, path, code, preservedValue) {
-  if (changes.length >= 50) return;
+  if (changes.length >= 50) return undefined;
   const change = { path: path.slice(0, 8), code };
   if (arguments.length >= 4) {
     const safeValue = preserveRawContent(preservedValue);
@@ -1253,6 +1375,7 @@ function recordNormalizationChange(changes, path, code, preservedValue) {
     }
   }
   changes.push(change);
+  return change;
 }
 
 function keepAllowedFields(value, allowedFields, path, changes) {
@@ -1551,6 +1674,7 @@ function createErrorBlock(
   context,
   code = "INVALID_BLOCK_CONTENT",
   countNode = true,
+  normalizationChanges = [],
 ) {
   if (countNode) context.nodeCount += 1;
   const preserved = preserveRawContent(content);
@@ -1565,6 +1689,7 @@ function createErrorBlock(
         validationCode: issue.code,
         path: issue.path,
         rawTruncated: isRecord(preserved) && preserved.truncated === true,
+        ...(normalizationChanges.length ? { changes: normalizationChanges } : {}),
       },
     },
     error: {
@@ -1847,7 +1972,16 @@ function createNormalizedBlock(raw, context, parentDepth = 1, reservedNodes = 0)
   }
 
   content = normalizeAliases(type, content);
+  if (type === "card" && isRecord(content)) {
+    content = coerceFlatCardKpiOnCard(content, normalizationChanges);
+  }
+  if (type === "custom" && isRecord(content)) {
+    content = coerceFlatCustomProps(content, normalizationChanges);
+  }
   if (COMPOSABLE_TYPES.has(type) && isRecord(content)) {
+    if (Array.isArray(content.children)) {
+      content = coerceStringChildrenOnContainer(content, normalizationChanges);
+    }
     const depthIssue =
       parentDepth > MAX_COMPOSITION_DEPTH && Array.isArray(content.children);
     if (depthIssue) {
@@ -1858,6 +1992,7 @@ function createNormalizedBlock(raw, context, parentDepth = 1, reservedNodes = 0)
         context,
         "INVALID_BLOCK_CONTENT",
         false,
+        normalizationChanges,
       );
     }
     if (
@@ -1871,6 +2006,7 @@ function createNormalizedBlock(raw, context, parentDepth = 1, reservedNodes = 0)
         context,
         "INVALID_BLOCK_CONTENT",
         false,
+        normalizationChanges,
       );
     }
     if (Array.isArray(content.children)) {
@@ -1900,6 +2036,7 @@ function createNormalizedBlock(raw, context, parentDepth = 1, reservedNodes = 0)
       context,
       "INVALID_BLOCK_CONTENT",
       false,
+      normalizationChanges,
     );
   }
   return {

@@ -34,7 +34,7 @@ const SUPPORTED_BLOCK_TYPES = new Set([
   "card",
 ]);
 const SIMPLE_BLOCK_TYPES = [...SUPPORTED_BLOCK_TYPES].filter(
-  (type) => type !== "card" && type !== "form",
+  (type) => type !== "card" && type !== "form" && type !== "custom",
 );
 
 const SYSTEM_PROMPT = `You are AI Studio, an assistant that responds with structured UI content for a Generative UI renderer.
@@ -55,6 +55,90 @@ Supported block types and fields:
 - layout: direction row|column, optional align start|center|stretch, gap sm|md|lg, title, and children.
 - grid: columns 1-4, optional gap sm|md|lg, title, and children.
 - card: optional title, description, variant default|muted|outline, and children.
+
+Card and KPI rules:
+- Every card MUST include a valid "children" array with one or more nested blocks that match this contract.
+- Never place KPI or metric fields (value, label, metric, trend, hint) directly on a card object.
+- For KPIs and headline stats, nest a "custom" block with component StatCard inside card children (StatCard props: label, value, optional hint, optional trend).
+- Every custom block MUST include a registered component and a valid object-valued "props". Never put custom component props directly on the custom block or omit "props". StatCard supports only label, value, optional hint, and optional trend; use the enclosing card's description for explanatory copy.
+- For explanatory copy inside a card, nest a "text" block in children.
+- Grid and layout children must likewise be valid block objects, not raw strings.
+
+Example valid sales dashboard:
+{
+  "blocks": [
+    {
+      "type": "grid",
+      "columns": 2,
+      "gap": "md",
+      "title": "داشبورد فروش",
+      "children": [
+        {
+          "type": "card",
+          "title": "درآمد روزانه",
+          "description": "مجموع فروش ثبت‌شده امروز",
+          "children": [
+            {
+              "type": "custom",
+              "component": "StatCard",
+              "props": {
+                "label": "فروش امروز",
+                "value": 125000000,
+                "trend": "+12%",
+                "hint": "نسبت به دیروز"
+              }
+            }
+          ]
+        },
+        {
+          "type": "card",
+          "title": "سفارش‌ها",
+          "description": "سفارش‌های ثبت‌شده امروز",
+          "children": [
+            {
+              "type": "custom",
+              "component": "StatCard",
+              "props": {
+                "label": "تعداد سفارش‌ها",
+                "value": 48
+              }
+            }
+          ]
+        },
+        {
+          "type": "card",
+          "title": "سبد خرید",
+          "description": "میانگین ارزش هر سفارش",
+          "children": [
+            {
+              "type": "custom",
+              "component": "StatCard",
+              "props": {
+                "label": "میانگین سبد خرید",
+                "value": 2604166
+              }
+            }
+          ]
+        },
+        {
+          "type": "card",
+          "title": "مشتریان جدید",
+          "description": "مشتریان اضافه‌شده امروز",
+          "children": [
+            {
+              "type": "custom",
+              "component": "StatCard",
+              "props": {
+                "label": "مشتری جدید",
+                "value": 12
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
 
 Composition rules:
 - Nest layout, grid, and card blocks; leaf blocks may be their children.
@@ -103,13 +187,31 @@ function createStructuredOutputSchema() {
     },
     additionalProperties: true,
   });
-  const childBlockSchema = {
+  const customBlockSchema = {
     type: "object",
-    required: ["type"],
+    required: ["type", "component", "props"],
     properties: {
-      type: { type: "string", enum: [...SUPPORTED_BLOCK_TYPES] },
+      type: { const: "custom" },
+      component: { type: "string" },
+      props: { type: "object" },
     },
     additionalProperties: true,
+  };
+  const childBlockSchema = {
+    anyOf: [
+      {
+        type: "object",
+        required: ["type"],
+        properties: {
+          type: {
+            type: "string",
+            enum: [...SUPPORTED_BLOCK_TYPES].filter((type) => type !== "custom"),
+          },
+        },
+        additionalProperties: true,
+      },
+      customBlockSchema,
+    ],
   };
 
   return {
@@ -131,6 +233,7 @@ function createStructuredOutputSchema() {
               },
               additionalProperties: true,
             },
+            customBlockSchema,
             {
               type: "object",
               required: ["type", "children"],
@@ -501,4 +604,27 @@ export async function* streamChatResponse(messages, options = {}) {
       },
     });
   }
+}
+
+export function createStreamTerminalErrorEvent({
+  requestId,
+  messageId,
+  sequence,
+  serviceError,
+}) {
+  return {
+    schemaVersion: AI_RESPONSE_SCHEMA_VERSION,
+    requestId,
+    messageId,
+    sequence,
+    event: "message.error",
+    payload: {
+      status: "error",
+      error: {
+        code: serviceError.code ?? "AI_SERVICE_ERROR",
+        message: serviceError.message,
+        retryable: serviceError.retryable ?? false,
+      },
+    },
+  };
 }

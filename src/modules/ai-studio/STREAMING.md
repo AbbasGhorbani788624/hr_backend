@@ -12,6 +12,36 @@ The endpoint does not retry Provider requests. A `401` refresh performed by the
 browser happens before the authenticated chat handler runs. A manual chat retry
 uses a new idempotency key.
 
+## Conversations
+
+The Frontend creates a Backend-owned Conversation for a new chat with the
+authenticated endpoint:
+
+```http
+POST /api/chat/conversations
+```
+
+The response contains an opaque `conversationId`. Send that ID in subsequent
+`/api/chat/stream` request bodies to keep requests associated with that
+Conversation. The Backend verifies that a supplied UUID exists and belongs to
+the authenticated user; missing or foreign UUIDs return
+`CONVERSATION_NOT_FOUND`. The client does not choose or assert ownership using
+a `companyId`.
+
+Conversation rows currently store ownership and creation time only; chat
+messages and history are not persisted by this feature.
+
+During rollout, `conversationId` remains optional. Requests without one share
+a legacy Conversation per authenticated user, so older clients and multiple
+tabs that do not send an ID cannot be distinguished from each other. A
+non-UUID legacy identifier is mapped to a user-scoped canonical ID. These
+compatibility paths should be removed after all clients persist and send the
+Backend-issued ID.
+
+The canonical ID is also included in
+`message.started.payload.metadata.conversationId`; the event name, ordering,
+and schema-version 1.1 envelope are unchanged.
+
 ## Event envelope
 
 Every event uses the current schema version `1.1` and has a strictly increasing sequence:
@@ -93,4 +123,36 @@ Provider work again. This guard is not shared across Backend replicas and does
 not survive process restarts; deployments requiring cross-replica guarantees
 must use a shared idempotency store. No Provider retry or stream resume is
 attempted.
+
+## Concurrency limits and deployment scope
+
+The Backend resolves Company context from active Backend-side memberships; it
+does not trust a client-supplied `X-Company-Id`. Missing or ambiguous Company
+context is rejected before stream capacity is reserved. The Backend then
+reserves Global, User, Company, and Conversation capacity synchronously in
+each Node.js process, after verifying Conversation ownership and before
+starting Provider work. Only one stream may hold a given Conversation lock at
+a time. Conversation-lock conflicts return HTTP 409
+(`CONVERSATION_STREAM_LOCKED`); capacity-limit rejections return HTTP 429
+(`STREAM_CAPACITY_LIMIT_REACHED`). Reservations are released once during
+completion, failure, or disconnect.
+
+Configure the limits with positive integers:
+
+| Environment variable | Default | Meaning |
+| --- | ---: | --- |
+| `AI_STREAM_MAX_GLOBAL` | `50` | Active streams in this Node.js process |
+| `AI_STREAM_MAX_PER_USER` | `2` | Active streams for one authenticated user |
+| `AI_STREAM_MAX_PER_COMPANY` | `15` | Active streams for one resolved Company |
+| `AI_STREAM_DRAIN_TIMEOUT_MS` | `30000` | Maximum wait for a writable SSE response |
+
+These in-memory capacity and Conversation locks are shared by route
+registrations within one process, but not between workers, replicas, or process
+restarts. The limits therefore are not deployment-wide guarantees. The current
+deployment target is one Backend process per installation.
+
+The new Conversation records are stored in `ai_studio_conversations` and owned
+by the authenticated User. Apply the corresponding Prisma migration as part of
+deployment before enabling the updated routes, then deploy the Backend before
+the Frontend that calls the Conversation-creation endpoint.
 

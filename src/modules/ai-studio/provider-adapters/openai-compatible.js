@@ -67,26 +67,16 @@ export function createOpenAICompatibleAdapter({
   keyEnv,
   baseUrlEnv,
   modelEnv,
-  fallbackKeyEnv,
-  fallbackBaseUrlEnv,
-  fallbackModelEnv,
 }) {
   return {
     id,
     resolveConfig(env) {
-      const apiKey = requireApiKey(
-        env[keyEnv] ?? (fallbackKeyEnv ? env[fallbackKeyEnv] : undefined),
-        id,
-      );
+      const apiKey = requireApiKey(env[keyEnv], id);
       return {
         apiKey,
         baseURL:
-          (env[baseUrlEnv] ?? (fallbackBaseUrlEnv ? env[fallbackBaseUrlEnv] : undefined))
-            ?.trim()
-            .replace(/\/+$/, "") || defaultBaseURL,
-        model:
-          (env[modelEnv] ?? (fallbackModelEnv ? env[fallbackModelEnv] : undefined))
-            ?.trim() || defaultModel,
+          env[baseUrlEnv]?.trim().replace(/\/+$/, "") || defaultBaseURL,
+        model: env[modelEnv]?.trim() || defaultModel,
       };
     },
     createRequest(config, input, { stream }) {

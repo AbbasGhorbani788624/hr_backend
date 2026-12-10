@@ -1853,6 +1853,8 @@ model User {
   companyRoles                 UserCompanyRole[]
   positionScopes               UserPositionScope[]
   sessions                     UserSession[]
+  aiStudioConversations         AiStudioConversation[]      @relation("AiStudioConversationOwner")
+  legacyAiStudioConversation    AiStudioConversation?        @relation("AiStudioLegacyConversationOwner")
   evaluationCyclesCreated      EvaluationCycle[]
   goalsCreated                 PerformanceGoal[]
   goalUpdates                  PerformanceGoalUpdate[]
@@ -2007,6 +2009,21 @@ model UserSession {
   @@index([userId, expiresAt])
   @@index([tokenHash])
   @@map("user_sessions")
+}
+
+model AiStudioConversation {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @map("user_id") @db.Uuid
+  legacyOwnerId         String?  @unique @map("legacy_owner_id") @db.Uuid
+  legacyConversationKey String?  @map("legacy_conversation_key") @db.VarChar(128)
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  user        User  @relation("AiStudioConversationOwner", fields: [userId], references: [id], onDelete: Cascade)
+  legacyOwner User? @relation("AiStudioLegacyConversationOwner", fields: [legacyOwnerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, legacyConversationKey])
+  @@index([userId, createdAt])
+  @@map("ai_studio_conversations")
 }
 
 // ============================================================

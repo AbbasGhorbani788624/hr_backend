@@ -179,6 +179,13 @@ with their props constrained as follows:
 * `InfoCard`: required string `title` and `body`; optional `variant` of
   `default` or `warning`.
 
+The `submit_content_blocks` schema requires every `custom` block to include a
+string `component` and object-valued `props`. For compatibility with legacy
+inputs that reach normalization, flat fields declared by a registered
+component may be moved into `props`; this is recorded as a
+`CUSTOM_FLAT_PROPS` normalization change. Unknown fields are not promoted to
+component props, and invalid component props remain validation errors.
+
 The frontend host may register additional components and Zod props schemas,
 but the backend does not currently receive that registry. Such components
 must not be emitted by the backend until an equivalent server-side allowlist

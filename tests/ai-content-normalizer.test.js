@@ -319,6 +319,111 @@ describe("AI response content normalizer and validator", () => {
     assert.deepEqual(validateAIResponse(response), []);
   });
 
+  it("normalizes legacy flat props for registered custom components only", () => {
+    const response = normalize([
+      {
+        type: "custom",
+        component: "StatCard",
+        props: { label: "فروش امروز", value: 125 },
+      },
+      {
+        type: "custom",
+        component: "StatCard",
+        label: "فروش امروز",
+        value: 125,
+        unknown: "not a prop",
+      },
+      { type: "custom", component: "StatCard" },
+      {
+        type: "custom",
+        component: "StatCard",
+        props: "invalid",
+        label: "فروش امروز",
+        value: 125,
+      },
+      {
+        type: "custom",
+        id: "system-custom",
+        status: "error",
+        metadata: { internal: true },
+        component: "StatCard",
+        label: "سیستمی",
+        value: 2,
+      },
+      { type: "text", content: "unchanged" },
+      {
+        type: "card",
+        title: "Existing card",
+        children: [{ type: "text", content: "Card body" }],
+      },
+      {
+        type: "grid",
+        columns: 2,
+        children: [{ type: "text", content: "Grid child" }],
+      },
+    ]);
+
+    const [standard, flat, missing, invalidProps, systemFields, text, card, grid] =
+      response.blocks;
+    assert.equal(standard.status, "complete");
+    assert.deepEqual(standard.content.props, {
+      label: "فروش امروز",
+      value: 125,
+    });
+    assert.deepEqual(standard.metadata, {});
+
+    assert.equal(flat.status, "complete");
+    assert.deepEqual(flat.content.props, {
+      label: "فروش امروز",
+      value: 125,
+    });
+    const flatDiagnostic = flat.metadata.diagnostics.changes.find(
+      (change) => change.code === "CUSTOM_FLAT_PROPS",
+    );
+    assert.equal(flatDiagnostic.component, "StatCard");
+    assert.equal(
+      flatDiagnostic.message,
+      "Flat custom component fields were moved into props.",
+    );
+    assert.ok(
+      flat.metadata.diagnostics.changes.some(
+        (change) =>
+          change.code === "UNKNOWN_FIELD_IGNORED" &&
+          change.path[0] === "unknown",
+      ),
+    );
+
+    assert.equal(missing.status, "error");
+    assert.equal(
+      missing.metadata.diagnostics.validationCode,
+      "PROPS_MUST_BE_OBJECT",
+    );
+
+    assert.equal(invalidProps.status, "complete");
+    assert.deepEqual(invalidProps.content.props, {
+      label: "فروش امروز",
+      value: 125,
+    });
+    assert.ok(
+      invalidProps.metadata.diagnostics.changes.some(
+        (change) => change.code === "CUSTOM_FLAT_PROPS",
+      ),
+    );
+
+    assert.equal(systemFields.id, "system-custom");
+    assert.equal(systemFields.status, "complete");
+    assert.deepEqual(systemFields.content.props, {
+      label: "سیستمی",
+      value: 2,
+    });
+    assert.equal(text.content, "unchanged");
+    assert.equal(card.status, "complete");
+    assert.equal(card.content.children[0].content, "Card body");
+    assert.equal(grid.status, "complete");
+    assert.equal(grid.content.children[0].content, "Grid child");
+    assert.deepEqual(validateAIResponse(response), []);
+  });
+
   it("keeps a form with valid fields when an unsupported field must be omitted", () => {
     const response = normalize([
       {
@@ -449,6 +554,143 @@ describe("AI response content normalizer and validator", () => {
     assert.ok(
       (typeof raw === "string" ? raw : raw.preview).includes('"blocks":'),
     );
+  });
+
+  it("accepts valid card blocks with nested children", () => {
+    const response = normalize([
+      {
+        type: "card",
+        title: "Summary",
+        children: [{ type: "text", content: "Body copy" }],
+      },
+    ]);
+    assert.equal(response.blocks.length, 1);
+    assert.equal(response.blocks[0].status, "complete");
+    assert.equal(response.blocks[0].content.title, "Summary");
+    assert.deepEqual(validateAIResponse(response), []);
+  });
+
+  it("coerces flat KPI fields on card into a StatCard child", () => {
+    const response = normalize([
+      {
+        type: "card",
+        title: "Inflation",
+        value: "44%",
+        label: "CPI",
+        trend: "+2%",
+      },
+    ]);
+    assert.equal(response.blocks[0].status, "complete");
+    const { content, metadata } = response.blocks[0];
+    assert.equal(content.title, "Inflation");
+    assert.equal(content.children.length, 1);
+    const statChild = content.children[0];
+    assert.equal(statChild.status, "complete");
+    assert.equal(statChild.type, "custom");
+    assert.deepEqual(statChild.content, {
+      component: "StatCard",
+      props: {
+        label: "CPI",
+        value: "44%",
+        trend: "+2%",
+      },
+    });
+    assert.ok(
+      metadata.diagnostics.changes.some(
+        (change) => change.code === "CARD_FLAT_KPI_COERCED",
+      ),
+    );
+    assert.deepEqual(validateAIResponse(response), []);
+  });
+
+  it("keeps card without children and without KPI fields invalid", () => {
+    const response = normalize([{ type: "card", title: "Missing children" }]);
+    assert.equal(response.blocks[0].status, "error");
+    assert.equal(
+      response.blocks[0].metadata.diagnostics.validationCode,
+      "INVALID_CHILDREN",
+    );
+  });
+
+  it("isolates invalid card children without invalidating the parent card", () => {
+    const response = normalize([
+      {
+        type: "card",
+        title: "Broken child",
+        children: [{ type: "text" }],
+      },
+    ]);
+    assert.equal(response.blocks[0].status, "complete");
+    assert.equal(response.blocks[0].content.children[0].status, "error");
+    assert.deepEqual(validateAIResponse(response), []);
+  });
+
+  it("rejects card blocks when children are not an array", () => {
+    const response = normalize([
+      {
+        type: "card",
+        title: "Broken child",
+        children: "not-an-array",
+      },
+    ]);
+    assert.equal(response.blocks[0].status, "error");
+    assert.equal(
+      response.blocks[0].metadata.diagnostics.validationCode,
+      "INVALID_CHILDREN",
+    );
+  });
+
+  it("records unknown fields when coercing flat KPI cards", () => {
+    const response = normalize([
+      {
+        type: "card",
+        title: "Users",
+        value: 120,
+        label: "Active",
+        extraMetric: "ignored-but-logged",
+      },
+    ]);
+    assert.equal(response.blocks[0].status, "complete");
+    assert.ok(
+      response.blocks[0].metadata.diagnostics.changes.some(
+        (change) =>
+          change.code === "UNKNOWN_FIELD_IGNORED" &&
+          change.path[0] === "extraMetric",
+      ),
+    );
+  });
+
+  it("keeps dashboard compositions valid when one nested card is invalid", () => {
+    const response = normalize([
+      {
+        type: "grid",
+        columns: 2,
+        children: [
+          { type: "card", title: "Users", value: 42, label: "DAU" },
+          { type: "card", title: "Broken" },
+          {
+            type: "card",
+            title: "Note",
+            children: [{ type: "text", content: "Healthy" }],
+          },
+        ],
+      },
+    ]);
+    assert.equal(response.blocks[0].status, "complete");
+    const children = response.blocks[0].content.children;
+    assert.equal(children[0].status, "complete");
+    assert.equal(children[0].content.children[0].type, "custom");
+    assert.equal(
+      children[0].content.children[0].content.component,
+      "StatCard",
+    );
+    assert.equal(children[1].status, "error");
+    assert.equal(
+      children[1].metadata.diagnostics.validationCode,
+      "INVALID_CHILDREN",
+    );
+    assert.equal(children[2].status, "complete");
+    assert.deepEqual(validateAIResponse(response), []);
   });
 
   it("rejects unsupported schema versions and invalid normalized envelopes", () => {
