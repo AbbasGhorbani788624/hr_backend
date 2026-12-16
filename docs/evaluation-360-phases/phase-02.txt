@@ -1,0 +1,74 @@
+فاز ۲ — قالب فرم Admin و Snapshot نهایی در فعال‌سازی
+=====================================================
+
+هدف: Admin برای هر رابطه (BOTTOM_UP, PEER, INTERNAL_CUSTOMER, EXTERNAL_CUSTOMER)
+یک قالب فرم منتشرشده داشته باشد؛ با ACTIVE شدن دوره snapshot نهایی روی هر Assignment ساخته شود.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] EvaluationFormTemplate + EvaluationFormQuestion.
+[x] EvaluationFormSnapshot (kind = FINAL_EVALUATION, form_source = ADMIN_DEFINED).
+[x] Partial unique: یک template PUBLISHED per relationship per company (SQL).
+[x] Immutable snapshot (trigger UPDATE/DELETE).
+    → backend/prisma/migrations/20261215160000_evaluation_360_phase2/migration.sql
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] CRUD قالب (DRAFT) + انتشار (PUBLISHED) + آرشیو.
+[x] انواع سؤال: متن، تک‌گزینه، چندگزینه، بله/خیر، مقیاس امتیاز، اجباری/اختیاری.
+[x] validation انتشار: حداقل یک سؤال، ساختار config معتبر.
+[x] فعال‌سازی دوره (ACTIVE) — تراکنش:
+      - برای هر assignment با رابطه غیر TOP_DOWN: قالب PUBLISHED همان relationship.
+      - ساخت EvaluationFormSnapshot (schema JSON منجمد + templateId/version).
+[x] EXTERNAL_CUSTOMER: همان چک is_sales_unit فاز ۱ در assignment/activate.
+[x] TOP_DOWN در این فاز snapshot نهایی نمی‌گیرد.
+
+API (پیشوند /api/companies/:companyId):
+  GET    /evaluation-form-templates
+  GET    /evaluation-form-templates/published-summary
+  POST   /evaluation-form-templates
+  GET    /evaluation-form-templates/:templateId
+  PATCH  /evaluation-form-templates/:templateId
+  PUT    /evaluation-form-templates/:templateId/questions
+  POST   /evaluation-form-templates/:templateId/publish
+  POST   /evaluation-form-templates/:templateId/archive
+  GET    /evaluation-cycles/:cycleId/activation-readiness
+
+GET assignment (Admin / templates.read / assignments.read): فیلد finalFormSnapshot
+
+AI: فاز ۲ بدون فراخوانی AI — رجوع به AI-PROVIDER.txt برای فازهای بعد.
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] Admin: صفحه «قالب‌های ارزیابی» — چهار تب رابطه.
+[ ] ویرایشگر ساده سؤالات + دکمه Publish.
+[ ] در صفحه دوره: چک‌لیست «قالب‌های آماده» قبل از دکمه «فعال‌سازی دوره».
+[ ] پس از ACTIVE: نمایش readonly snapshot در جزئیات assignment (Admin).
+
+────────────────────────────────────────
+تست قبل از فاز ۳
+────────────────────────────────────────
+[x] دو template PUBLISHED برای یک relationship → خطا (partial unique + آرشیو خودکار هنگام publish جدید).
+[x] ACTIVE بدون قالب PEER در حالی که assignment PEER دارد → PUBLISHED_TEMPLATE_REQUIRED.
+[x] بعد از ACTIVE، تغییر قالب اصلی → snapshot assignment تغییر نکند (immutable + schema منجمد).
+[x] شرکت بدون دپارتمان فروش + EXTERNAL_CUSTOMER → رد در assignment/activate (فاز ۱).
+[x] node --test
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«دوره active؛ هر assignment غیر TOP_DOWN یک فرم نهایی منجمد دارد»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma validate
+npx prisma migrate dev
+npx prisma generate
+node seed.js
+node --test tests/evaluation.routes.test.js tests/evaluation-phase1.routes.test.js tests/evaluation-form-question.unit.test.js tests/evaluation-assignment.unit.test.js
+

@@ -1972,6 +1972,33 @@ function createNormalizedBlock(raw, context, parentDepth = 1, reservedNodes = 0)
   }
 
   content = normalizeAliases(type, content);
+  if (
+    type === "card" &&
+    isRecord(content) &&
+    Array.isArray(content.fields) &&
+    content.fields.length > 0
+  ) {
+    type = "form";
+    const title =
+      typeof content.title === "string" && content.title.trim().length > 0
+        ? content.title.trim()
+        : "فرم";
+    content = {
+      title,
+      fields: content.fields,
+      ...(typeof content.description === "string"
+        ? { description: content.description }
+        : {}),
+      ...(typeof content.submitLabel === "string"
+        ? { submitLabel: content.submitLabel }
+        : {}),
+    };
+    recordNormalizationChange(
+      normalizationChanges,
+      ["type"],
+      "CARD_FORM_SHAPE_NORMALIZED",
+    );
+  }
   if (type === "card" && isRecord(content)) {
     content = coerceFlatCardKpiOnCard(content, normalizationChanges);
   }

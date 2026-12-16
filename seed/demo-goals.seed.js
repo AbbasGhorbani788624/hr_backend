@@ -2,10 +2,9 @@ import {
   approveGoalDefinition,
   createGoalAlignment,
   createGoalDefinition,
-  linkOperationalGoalToDefinition,
 } from "../src/modules/goal-definitions/goal-definition.service.js";
 import { createDraftEntityProfile } from "../src/modules/entity-profile/entity-profile.service.js";
-import { date, decimal } from "./demo-utils.js";
+import { date } from "./demo-utils.js";
 
 const COMPANY_GOAL = {
   title: "افزایش بهره‌وری و کیفیت خدمات دیجیتال",
@@ -191,76 +190,6 @@ async function ensureAlignment(prisma, {
   });
 }
 
-const operationalGoalDescription = (title, description) =>
-  `${description} شاخص اجرایی مرتبط: ${title}.`;
-
-async function ensureOperationalGoal(prisma, {
-  companyId,
-  cycle,
-  employee,
-  positionAssignment,
-  definition,
-  createdById,
-}) {
-  const existingByDefinition = await prisma.performanceGoal.findFirst({
-    where: {
-      companyId,
-      cycleId: cycle.id,
-      employeeId: employee.id,
-      goalDefinitionId: definition.id,
-    },
-  });
-  if (existingByDefinition) return existingByDefinition;
-
-  const existingByTitle = await prisma.performanceGoal.findFirst({
-    where: {
-      companyId,
-      cycleId: cycle.id,
-      employeeId: employee.id,
-      title: definition.title,
-    },
-  });
-  if (existingByTitle) {
-    if (existingByTitle.goalDefinitionId) {
-      throw new Error(
-        `Operational goal "${definition.title}" is already linked to a different definition`,
-      );
-    }
-    return linkOperationalGoalToDefinition(prisma, {
-      companyId,
-      performanceGoalId: existingByTitle.id,
-      goalDefinitionId: definition.id,
-      actorUserId: createdById,
-    });
-  }
-
-  const goal = await prisma.performanceGoal.create({
-    data: {
-      companyId,
-      cycleId: cycle.id,
-      employeeId: employee.id,
-      positionAssignmentId: positionAssignment?.id ?? null,
-      title: definition.title,
-      description: operationalGoalDescription(
-        definition.title,
-        definition.description ?? "هدف عملکردی فردی دوره",
-      ),
-      goalType: "INDIVIDUAL",
-      weight: definition.weight ?? decimal(100),
-      startDate: cycle.startDate,
-      dueDate: cycle.endDate,
-      status: "ACTIVE",
-      createdById,
-    },
-  });
-  return linkOperationalGoalToDefinition(prisma, {
-    companyId,
-    performanceGoalId: goal.id,
-    goalDefinitionId: definition.id,
-    actorUserId: createdById,
-  });
-}
-
 function buildDepartmentParentByCode(departmentSpecs) {
   return Object.fromEntries(
     departmentSpecs.map(([code, , parentCode]) => [code, parentCode]),
@@ -273,7 +202,6 @@ export async function seedDemoGoalHierarchy(prisma, {
   departmentSpecs,
   employees,
   people,
-  cycle,
   adminUserId,
 }) {
   const companyProfile = await findOrCreateGoalProfile(prisma, {
@@ -419,14 +347,6 @@ export async function seedDemoGoalHierarchy(prisma, {
         companyId,
         fromDefinition: departmentDefinition,
         toDefinition: definition,
-        createdById: adminUserId,
-      });
-      await ensureOperationalGoal(prisma, {
-        companyId,
-        cycle,
-        employee,
-        positionAssignment,
-        definition,
         createdById: adminUserId,
       });
     }

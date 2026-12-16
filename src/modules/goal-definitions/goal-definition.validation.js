@@ -67,30 +67,6 @@ export const assertApprovableEntityProfile = (profile) => {
   }
 };
 
-export const assertLinkableDefinition = (definition, profile) => {
-  if (!definition) {
-    throw createError("تعریف هدف پیدا نشد", 404, "GOAL_DEFINITION_NOT_FOUND");
-  }
-
-  if (definition.status !== "ACTIVE") {
-    throw createError(
-      "فقط تعریف هدف فعال قابل اتصال به هدف عملکردی است",
-      409,
-      "GOAL_DEFINITION_NOT_ACTIVE",
-    );
-  }
-
-  assertManagerOwnedGoalProfile(profile);
-
-  if (frozenProfileStatuses.has(profile?.status)) {
-    throw createError(
-      "تعریف هدف متعلق به نسخه منقضی پروفایل است",
-      409,
-      "ENTITY_PROFILE_FROZEN",
-    );
-  }
-};
-
 export const assertEditableGoalDefinition = (definition, options = {}) => {
   if (!definition) {
     throw createError("تعریف هدف پیدا نشد", 404, "GOAL_DEFINITION_NOT_FOUND");
@@ -152,18 +128,3 @@ export const wouldCreateAlignmentCycle = (edges, fromDefinitionId, toDefinitionI
 
   return false;
 };
-
-export const buildDefinitionSnapshot = (definition) => ({
-  id: definition.id,
-  profileId: definition.profileId,
-  title: definition.title,
-  description: definition.description ?? null,
-  measurementMethod: definition.measurementMethod ?? null,
-  targetValue: definition.targetValue?.toString?.() ?? definition.targetValue ?? null,
-  unit: definition.unit ?? null,
-  weight: definition.weight?.toString?.() ?? definition.weight ?? null,
-  priority: definition.priority ?? null,
-  source: definition.source,
-  status: definition.status,
-  capturedAt: new Date().toISOString(),
-});

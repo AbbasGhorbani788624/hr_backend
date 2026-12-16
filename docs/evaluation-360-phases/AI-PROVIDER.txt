@@ -1,0 +1,13 @@
+ارزیابی ۳۶۰ — پیکربندی AI موقت
+================================
+
+تا آماده‌شدن همکار AI، برای فازهای بعد (خودارزیابی AI، فرم نهایی TOP_DOWN، تعامل):
+از همان متغیرهای backend/.env استفاده می‌شود که ماژول ai-studio الان می‌خواند:
+
+  ANTHROPIC_API_KEY
+  ANTHROPIC_BASE_URL
+  ANTHROPIC_MODEL
+
+مسیر کد: backend/src/modules/ai-studio/provider-adapters/
+
+فاز ۲ به AI نیاز ندارد؛ فقط قالب Admin و snapshot دستی است.

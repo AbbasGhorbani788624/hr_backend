@@ -28,12 +28,6 @@ async function verify() {
     jobAssignments,
     competencies,
     personCompetencies,
-    goals,
-    cycles,
-    evaluationAssignments,
-    activeEvaluationAssignments,
-    evaluationFiles,
-    evaluationItems,
     goalDefinitions,
     goalAlignments,
   ] = await Promise.all([
@@ -45,14 +39,6 @@ async function verify() {
     prisma.employeeJobAssignment.count({ where: { companyId } }),
     prisma.competency.count({ where: { companyId } }),
     prisma.personCompetency.count({ where: { companyId } }),
-    prisma.performanceGoal.count({ where: { companyId } }),
-    prisma.evaluationCycle.count({ where: { companyId } }),
-    prisma.evaluationAssignment.count({ where: { companyId } }),
-    prisma.evaluationAssignment.count({
-      where: { companyId, status: { not: "CANCELLED" } },
-    }),
-    prisma.performanceEvaluation.count({ where: { companyId } }),
-    prisma.performanceEvaluationItem.count({ where: { companyId } }),
     prisma.performanceGoalDefinition.count({ where: { companyId } }),
     prisma.goalAlignment.count({ where: { companyId } }),
   ]);
@@ -65,8 +51,6 @@ async function verify() {
   check(jobAssignments >= 15, "Job assignment count is too low", { jobAssignments });
   check(competencies >= 15, "Competency count is too low", { competencies });
   check(personCompetencies >= 1, "Person-level competency expectation is missing");
-  check(goals >= 2, "Performance goals are missing", { goals });
-  check(cycles >= 1, "Evaluation cycle is missing", { cycles });
   check(goalDefinitions >= departments + employees, "Goal definitions are incomplete", {
     goalDefinitions,
     departments,
@@ -133,105 +117,6 @@ async function verify() {
     },
   });
   check(crossTenantAssignments === 0, "Cross-tenant position assignments detected", { crossTenantAssignments });
-
-  const demoCycles = await prisma.evaluationCycle.findMany({
-    where: { companyId, name: "ارزیابی عملکرد نیمه‌اول 1405" },
-    include: {
-      assignments: {
-        include: {
-          evaluator: { select: { companyId: true } },
-          evaluatee: { select: { companyId: true } },
-          evaluatorPositionAssignment: {
-            select: {
-              companyId: true,
-              employeeId: true,
-              workDepartmentId: true,
-              position: { select: { departmentId: true, managementLevel: true } },
-            },
-          },
-          evaluateePositionAssignment: {
-            select: {
-              companyId: true,
-              employeeId: true,
-              workDepartmentId: true,
-              position: { select: { departmentId: true, managementLevel: true } },
-            },
-          },
-        },
-      },
-    },
-  });
-  const supportedDirections = new Set();
-  let invalidEvaluationAssignments = 0;
-  for (const cycle of demoCycles) {
-    const allowedDirections = new Set([
-      ...(cycle.allowSelf ? ["SELF"] : []),
-      ...(cycle.allowTopDown ? ["TOP_DOWN"] : []),
-      ...(cycle.allowBottomUp ? ["BOTTOM_UP"] : []),
-      ...(cycle.allowPeer ? ["PEER"] : []),
-    ]);
-    for (const assignment of cycle.assignments) {
-      const tenantSafe =
-        assignment.companyId === companyId &&
-        assignment.evaluator.companyId === companyId &&
-        assignment.evaluatee.companyId === companyId &&
-        (!assignment.evaluatorPositionAssignment ||
-          (assignment.evaluatorPositionAssignment.companyId === companyId &&
-            assignment.evaluatorPositionAssignment.employeeId === assignment.evaluatorEmployeeId)) &&
-        (!assignment.evaluateePositionAssignment ||
-          (assignment.evaluateePositionAssignment.companyId === companyId &&
-            assignment.evaluateePositionAssignment.employeeId === assignment.evaluateeEmployeeId));
-      if (assignment.status !== "CANCELLED") {
-        supportedDirections.add(assignment.evaluationDirection);
-      }
-      let policySafe = true;
-      if (
-        assignment.status !== "CANCELLED" &&
-        assignment.evaluationDirection === "PEER" &&
-        cycle.peerSameDepartmentOnly
-      ) {
-        const evaluatorDepartment =
-          assignment.evaluatorPositionAssignment?.workDepartmentId ??
-          assignment.evaluatorPositionAssignment?.position?.departmentId;
-        const evaluateeDepartment =
-          assignment.evaluateePositionAssignment?.workDepartmentId ??
-          assignment.evaluateePositionAssignment?.position?.departmentId;
-        policySafe =
-          Boolean(evaluatorDepartment) &&
-          evaluatorDepartment === evaluateeDepartment;
-      }
-      if (
-        assignment.status !== "CANCELLED" &&
-        assignment.evaluationDirection === "PEER" &&
-        cycle.peerSameLevelOnly
-      ) {
-        const evaluatorLevel =
-          assignment.evaluatorPositionAssignment?.position?.managementLevel;
-        const evaluateeLevel =
-          assignment.evaluateePositionAssignment?.position?.managementLevel;
-        policySafe =
-          policySafe &&
-          Boolean(evaluatorLevel) &&
-          evaluatorLevel === evaluateeLevel;
-      }
-      if (
-        !tenantSafe ||
-        (assignment.status !== "CANCELLED" &&
-          (!allowedDirections.has(assignment.evaluationDirection) ||
-            !policySafe))
-      ) {
-        invalidEvaluationAssignments += 1;
-      }
-    }
-    check(
-      [...allowedDirections].every((direction) => supportedDirections.has(direction)),
-      "A supported evaluation direction has no demo assignment",
-      { allowedDirections: [...allowedDirections], assignedDirections: [...supportedDirections] },
-    );
-  }
-  check(invalidEvaluationAssignments === 0, "Invalid or cross-tenant evaluation assignments detected", {
-    invalidEvaluationAssignments,
-  });
 
   const definitions = await prisma.performanceGoalDefinition.findMany({
     where: { companyId },
@@ -391,26 +276,15 @@ async function verify() {
     profiles,
     competencies,
     personCompetencies,
-    goals,
-    evaluations: cycles,
-    evaluationAssignments,
-    activeEvaluationAssignments,
-    evaluationFiles,
-    evaluationItems,
     goalDefinitions,
     goalAlignments,
-    evaluationResponsesWorkflowAvailable: false,
   };
 
   if (failures.length) {
     throw new VerificationError(failures, counts);
   }
 
-  console.log(
-    evaluationFiles > 0 && evaluationItems > 0
-      ? "Demo verification passed"
-      : "Demo seed verified with known limitation: evaluation response/result workflow is unavailable",
-  );
+  console.log("Demo verification passed");
   console.log(counts);
 }
 

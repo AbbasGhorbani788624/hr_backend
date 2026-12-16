@@ -163,73 +163,6 @@ enum ApprovalStatus {
   PENDING
 }
 
-enum EvaluationCategory {
-  PERFORMANCE
-  COMPETENCY
-}
-
-enum PeriodType {
-  WEEKLY
-  MONTHLY
-  CUSTOM_MONTHS
-  QUARTERLY
-  SEMI_ANNUAL
-  ANNUAL
-  CUSTOM
-}
-
-enum CycleStatus {
-  DRAFT
-  SCHEDULED
-  ACTIVE
-  COMPLETED
-  CANCELLED
-}
-
-enum PeerSelectionMode {
-  AUTO
-  HR_APPROVED
-}
-
-enum EvaluationDirection {
-  SELF
-  TOP_DOWN
-  BOTTOM_UP
-  PEER
-}
-
-enum EvaluationAssignmentStatus {
-  PENDING
-  IN_PROGRESS
-  SUBMITTED
-  REVIEWED
-  CANCELLED
-}
-
-enum EvaluationFileStatus {
-  CREATED
-  IN_PROGRESS
-  COMPLETED
-}
-
-enum GoalType {
-  INDIVIDUAL
-  TEAM
-  ORGANIZATIONAL
-}
-
-enum GoalStatus {
-  DRAFT
-  ACTIVE
-  COMPLETED
-}
-
-enum MeasurementFrequency {
-  DAILY
-  WEEKLY
-  MONTHLY
-}
-
 enum PlanStatus {
   PLANNED
   IN_PROGRESS
@@ -465,6 +398,134 @@ enum CompetencyLineStatus {
   SUPERSEDED
 }
 
+enum EvaluationCycleStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum EvaluationAssignmentStatus {
+  PENDING
+  ACTIVE
+  CLOSED
+  COMPLETED
+  CANCELLED
+}
+
+enum EvaluationPhaseKind {
+  INITIAL
+  DURING
+  FINAL
+}
+
+enum EvaluationPhaseStatus {
+  UPCOMING
+  OPEN
+  CLOSED
+}
+
+enum EvaluationRelationship {
+  TOP_DOWN
+  BOTTOM_UP
+  PEER
+  INTERNAL_CUSTOMER
+  EXTERNAL_CUSTOMER
+}
+
+enum EvaluationCloseReason {
+  INITIAL_GOAL_AGREEMENT_EXPIRED
+  PHASE_TASKS_INCOMPLETE
+  ADMIN_CANCELLED
+  OTHER
+}
+
+enum EvaluationFormTemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum EvaluationFormQuestionType {
+  TEXT
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  YES_NO
+  RATING_SCALE
+}
+
+enum EvaluationFormSnapshotKind {
+  FINAL_EVALUATION
+  SELF_ASSESSMENT
+}
+
+enum EvaluationFormSource {
+  ADMIN_DEFINED
+  AI_GENERATED
+}
+
+enum EvaluationGoalStatus {
+  DRAFT
+  PENDING_AGREEMENT
+  LOCKED
+}
+
+enum EvaluationGoalRevisionSource {
+  AI_SUGGESTION
+  EVALUATOR_EDIT
+}
+
+enum EvaluationAiRunKind {
+  GOAL_SUGGESTION
+  SELF_ASSESSMENT_FORM
+  TEXT_FORMALIZATION
+  FINAL_FORM_GENERATION
+  FAIRNESS_REVIEW
+  COMPLETENESS_REVIEW
+  REALISM_REVIEW
+  SYNTHESIS_REPORT
+}
+
+enum EvaluationResultStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum EvaluationInteractionParticipantRole {
+  EVALUATOR
+  EVALUATEE
+}
+
+enum EvaluationEvidenceSource {
+  EVALUATOR
+  EVALUATEE
+}
+
+enum EvaluationEvidenceCategory {
+  ACTIVITY
+  ACHIEVEMENT
+  OBSERVATION
+  OTHER
+}
+
+enum EvaluationAiRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum EvaluationSelfAssessmentStatus {
+  DRAFT
+  SUBMITTED
+}
+
+enum EvaluationFormResponseStatus {
+  DRAFT
+  SUBMITTED
+}
+
 // ============================================================
 // 1) Company & organization
 // ============================================================
@@ -501,10 +562,6 @@ model Company {
   competencyCategories   CompetencyCategory[]
   competencies           Competency[]
   companyCompetencies    CompanyCompetency[]
-  evaluationCycles       EvaluationCycle[]
-  performanceGoals       PerformanceGoal[]
-  performanceEvaluations PerformanceEvaluation[]
-  competencyAssessments  CompetencyAssessment[]
   jobAnalyses            JobAnalysis[]
   roles                  Role[]
   userCompanyRoles       UserCompanyRole[]
@@ -520,6 +577,23 @@ model Company {
   goalAlignments              GoalAlignment[]
   departmentCompetencyPropagations DepartmentCompetencyPropagation[]
   departmentCompetencyPropagationPositions DepartmentCompetencyPropagationPosition[]
+  evaluationCycles                       EvaluationCycle[]
+  evaluationAssignments                  EvaluationAssignment[]
+  evaluationAssignmentPhases           EvaluationAssignmentPhase[]
+  evaluationExternalContacts             EvaluationExternalContact[]
+  evaluationExternalAccessGrants         EvaluationExternalAccessGrant[]
+  evaluationAgentReports                 EvaluationAgentReport[]
+  evaluationResults                      EvaluationResult[]
+  evaluationFormTemplates                EvaluationFormTemplate[]
+  evaluationFormQuestions                EvaluationFormQuestion[]
+  evaluationFormSnapshots                EvaluationFormSnapshot[]
+  evaluationGoals                        EvaluationGoal[]
+  evaluationGoalRevisions                EvaluationGoalRevision[]
+  evaluationAiRuns                       EvaluationAiRun[]
+  evaluationSelfAssessments              EvaluationSelfAssessment[]
+  evaluationFormResponses                EvaluationFormResponse[]
+  evaluationInteractions                 EvaluationInteraction[]
+  evaluationEvidence                   EvaluationEvidence[]
 
   @@map("companies")
 }
@@ -557,6 +631,7 @@ model Department {
   process                  String?      @db.Text
   supplementaryDescription String?      @map("supplementary_description") @db.Text
   managerPositionId        String?      @map("manager_position_id") @db.Uuid
+  isSalesUnit              Boolean      @default(false) @map("is_sales_unit")
   status                ActiveStatus @default(ACTIVE)
   createdAt             DateTime     @default(now()) @map("created_at")
   updatedAt             DateTime     @updatedAt @map("updated_at")
@@ -635,20 +710,15 @@ model Employee {
   positionAssignments         EmployeePositionAssignment[]
   competencies                EmployeeCompetency[]         @relation("EmployeeCompetencyEmployee")
   assessedCompetencies        EmployeeCompetency[]         @relation("EmployeeCompetencyAssessor")
-  performanceGoals            PerformanceGoal[]
-  performanceEvaluations      PerformanceEvaluation[]
-  performanceDevelopmentPlans PerformanceDevelopmentPlan[] @relation("DevPlanEmployee")
-  responsibleDevelopmentPlans PerformanceDevelopmentPlan[] @relation("DevPlanResponsible")
-  competencyAssessments       CompetencyAssessment[]
   competencyDevelopmentPlans  CompetencyDevelopmentPlan[]
-  evaluatorAssignments        EvaluationAssignment[]       @relation("AssignmentEvaluator")
-  evaluateeAssignments        EvaluationAssignment[]       @relation("AssignmentEvaluatee")
   workflowTasks               WorkflowTask[]
   workflowTaskHistoryChanges  WorkflowTaskHistory[]        @relation("WorkflowTaskHistoryEmployee")
   personCompetencies          PersonCompetency[]
   profile                     EmployeeProfile?
   entityProfiles              EntityProfile[]
   aiRuns                      AiRun[]
+  evaluationAssignmentsAsEvaluatee EvaluationAssignment[] @relation("EvaluationEvaluatee")
+  evaluationAssignmentsAsEvaluator EvaluationAssignment[] @relation("EvaluationEvaluatorEmployee")
 
   // A person works for exactly one company: personId is globally unique,
   // so one Person has at most one Employee row. company_id is immutable
@@ -762,6 +832,7 @@ model Job {
   parentJobId        String?      @map("parent_job_id") @db.Uuid
   title                    String
   code                     String?
+  purpose                  String?      @db.Text
   supplementaryDescription String?      @map("supplementary_description") @db.Text
   employmentCategory       String?      @map("employment_category")
   minimumExperience  Int?         @map("minimum_experience")
@@ -844,6 +915,7 @@ model Position {
   departmentId    String?          @map("department_id") @db.Uuid
   positionCode             String           @map("position_code")
   title                    String
+  purpose                  String?          @db.Text
   description              String?          @db.Text
   positionType             PositionType?    @map("position_type")
   managementLevel ManagementLevel? @map("management_level")
@@ -958,11 +1030,6 @@ model EmployeePositionAssignment {
   cancelledBy    User?       @relation("EmployeePositionAssignmentCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   deletedBy      User?       @relation("EmployeePositionAssignmentDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
-  performanceGoals       PerformanceGoal[]
-  performanceEvaluations PerformanceEvaluation[]
-  competencyAssessments  CompetencyAssessment[]
-  evaluatorAssignments   EvaluationAssignment[]  @relation("AssignmentEvaluatorPosition")
-  evaluateeAssignments   EvaluationAssignment[]  @relation("AssignmentEvaluateePosition")
   profileSections        ProfileSection[]
 
   @@unique([id, employeeId, companyId])
@@ -1089,8 +1156,6 @@ model Competency {
   departmentCompetencies     DepartmentCompetency[]
   personCompetencies         PersonCompetency[]
   employeeCompetencies       EmployeeCompetency[]
-  performanceEvaluationItems PerformanceEvaluationItem[]
-  competencyAssessmentItems  CompetencyAssessmentItem[]
   developmentPlans           CompetencyDevelopmentPlan[]
   profileCompetencyEntries   ProfileCompetencyEntry[]
 
@@ -1120,8 +1185,6 @@ model CompetencyLevel {
   employeeCompetencies     EmployeeCompetency[]
   historyPrevious          EmployeeCompetencyHistory[] @relation("HistoryPreviousLevel")
   historyNew               EmployeeCompetencyHistory[] @relation("HistoryNewLevel")
-  assessmentItemsExpected  CompetencyAssessmentItem[]  @relation("AssessmentExpectedLevel")
-  assessmentItemsAssessed  CompetencyAssessmentItem[]  @relation("AssessmentAssessedLevel")
   plansCurrent             CompetencyDevelopmentPlan[] @relation("PlanCurrentLevel")
   plansTarget              CompetencyDevelopmentPlan[] @relation("PlanTargetLevel")
   profileCompetencyEntries ProfileCompetencyEntry[]
@@ -1383,305 +1446,8 @@ model EmployeeCompetencyHistory {
 }
 
 // ============================================================
-// 5) Unified evaluation cycles & assignments
+// 5) Competency development
 // ============================================================
-
-model EvaluationCycle {
-  id                     String             @id @default(uuid()) @db.Uuid
-  companyId              String             @map("company_id") @db.Uuid
-  name                   String
-  description            String?            @db.Text
-  evaluationCategory     EvaluationCategory @map("evaluation_category")
-  periodType             PeriodType         @map("period_type")
-  startDate              DateTime           @map("start_date") @db.Date
-  endDate                DateTime           @map("end_date") @db.Date
-  evaluationStart        DateTime           @map("evaluation_start")
-  evaluationEnd          DateTime           @map("evaluation_end")
-  allowTopDown           Boolean            @default(false) @map("allow_top_down")
-  allowBottomUp          Boolean            @default(false) @map("allow_bottom_up")
-  allowPeer              Boolean            @default(false) @map("allow_peer")
-  allowSelf              Boolean            @default(false) @map("allow_self")
-  peerSelectionMode      PeerSelectionMode? @map("peer_selection_mode")
-  peerMaxCount           Int?               @map("peer_max_count")
-  peerSameDepartmentOnly Boolean            @default(false) @map("peer_same_department_only")
-  peerSameLevelOnly      Boolean            @default(false) @map("peer_same_level_only")
-  isAnonymous            Boolean            @default(false) @map("is_anonymous")
-  status                 CycleStatus        @default(DRAFT)
-  createdById            String             @map("created_by") @db.Uuid
-  createdAt              DateTime           @default(now()) @map("created_at")
-  updatedAt              DateTime           @updatedAt @map("updated_at")
-
-  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Restrict)
-
-  assignments            EvaluationAssignment[]
-  performanceGoals       PerformanceGoal[]
-  performanceEvaluations PerformanceEvaluation[]
-  competencyAssessments  CompetencyAssessment[]
-
-  @@unique([id, companyId])
-  @@index([companyId, evaluationCategory, status, startDate])
-  @@index([createdById])
-  @@map("evaluation_cycles")
-}
-
-model EvaluationAssignment {
-  id                            String                     @id @default(uuid()) @db.Uuid
-  companyId                     String                     @map("company_id") @db.Uuid
-  cycleId                       String                     @map("cycle_id") @db.Uuid
-  evaluatorEmployeeId           String                     @map("evaluator_employee_id") @db.Uuid
-  evaluateeEmployeeId           String                     @map("evaluatee_employee_id") @db.Uuid
-  evaluationDirection           EvaluationDirection        @map("evaluation_direction")
-  evaluatorPositionAssignmentId String?                    @map("evaluator_position_assignment_id") @db.Uuid
-  evaluateePositionAssignmentId String?                    @map("evaluatee_position_assignment_id") @db.Uuid
-  status                        EvaluationAssignmentStatus @default(PENDING)
-  weight                        Decimal?                   @db.Decimal(10, 2)
-  // Frozen copy of job / position / manager relation at assignment time. Not a foreign key.
-  snapshot                      Json?
-  assignedAt                    DateTime                   @default(now()) @map("assigned_at")
-  completedAt                   DateTime?                  @map("completed_at")
-
-  cycle                       EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  evaluator                   Employee                    @relation("AssignmentEvaluator", fields: [evaluatorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  evaluatee                   Employee                    @relation("AssignmentEvaluatee", fields: [evaluateeEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  evaluatorPositionAssignment EmployeePositionAssignment? @relation("AssignmentEvaluatorPosition", fields: [evaluatorPositionAssignmentId, evaluatorEmployeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
-  evaluateePositionAssignment EmployeePositionAssignment? @relation("AssignmentEvaluateePosition", fields: [evaluateePositionAssignmentId, evaluateeEmployeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
-
-  performanceEvaluationItems PerformanceEvaluationItem[]
-  competencyAssessmentItems  CompetencyAssessmentItem[]
-
-  // NULL position-assignment ids are not covered by this unique constraint.
-  // Partial unique indexes in database_constraints.sql close that gap.
-  @@unique([cycleId, evaluatorEmployeeId, evaluateeEmployeeId, evaluationDirection, evaluatorPositionAssignmentId, evaluateePositionAssignmentId])
-  @@unique([id, companyId, evaluateeEmployeeId, cycleId])
-  @@index([companyId, cycleId, status])
-  @@index([evaluatorEmployeeId, status])
-  @@index([evaluateeEmployeeId, status])
-  @@map("evaluation_assignments")
-}
-
-// ============================================================
-// 6) Performance management
-// ============================================================
-
-model PerformanceGoal {
-  id                   String     @id @default(uuid()) @db.Uuid
-  companyId            String     @map("company_id") @db.Uuid
-  cycleId              String     @map("cycle_id") @db.Uuid
-  employeeId           String     @map("employee_id") @db.Uuid
-  positionAssignmentId String?    @map("position_assignment_id") @db.Uuid
-  parentGoalId         String?    @map("parent_goal_id") @db.Uuid
-  title                String
-  description          String?    @db.Text
-  goalType             GoalType   @map("goal_type")
-  weight               Decimal?   @db.Decimal(10, 2)
-  startDate            DateTime?  @map("start_date") @db.Date
-  dueDate              DateTime?  @map("due_date") @db.Date
-  status               GoalStatus @default(DRAFT)
-  goalDefinitionId     String?    @map("goal_definition_id") @db.Uuid
-  definitionSnapshot   Json?      @map("definition_snapshot")
-  createdById          String     @map("created_by") @db.Uuid
-
-  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  cycle              EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  employee           Employee                    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  positionAssignment EmployeePositionAssignment? @relation(fields: [positionAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
-  parentGoal         PerformanceGoal?            @relation("GoalHierarchy", fields: [parentGoalId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  childGoals         PerformanceGoal[]           @relation("GoalHierarchy")
-  createdBy          User                        @relation(fields: [createdById], references: [id], onDelete: Restrict)
-
-  kpis                      PerformanceKpi[]
-  updates                   PerformanceGoalUpdate[]
-  evaluationItems           PerformanceEvaluationItem[]
-  profilePerformanceEntries ProfilePerformanceEntry[]
-  goalDefinition            PerformanceGoalDefinition?  @relation(fields: [goalDefinitionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-
-  @@unique([id, companyId])
-  @@unique([id, companyId, employeeId])
-  @@unique([id, companyId, employeeId, cycleId])
-  @@index([cycleId, employeeId, status])
-  @@index([companyId, status])
-  @@index([parentGoalId])
-  @@index([positionAssignmentId])
-  @@index([createdById])
-  @@index([goalDefinitionId])
-  @@map("performance_goals")
-}
-
-model PerformanceKpi {
-  id                   String                @id @default(uuid()) @db.Uuid
-  goalId               String                @map("goal_id") @db.Uuid
-  name                 String
-  description          String?               @db.Text
-  unit                 String?
-  baselineValue        Decimal?              @map("baseline_value") @db.Decimal(18, 4)
-  targetValue          Decimal?              @map("target_value") @db.Decimal(18, 4)
-  actualValue          Decimal?              @map("actual_value") @db.Decimal(18, 4)
-  weight               Decimal?              @db.Decimal(10, 2)
-  measurementFrequency MeasurementFrequency? @map("measurement_frequency")
-  dataSource           String?               @map("data_source")
-
-  goal PerformanceGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
-
-  @@index([goalId])
-  @@map("performance_kpis")
-}
-
-model PerformanceGoalUpdate {
-  id                 String   @id @default(uuid()) @db.Uuid
-  goalId             String   @map("goal_id") @db.Uuid
-  progressPercentage Decimal? @map("progress_percentage") @db.Decimal(10, 2)
-  actualValue        Decimal? @map("actual_value") @db.Decimal(18, 4)
-  comment            String?  @db.Text
-  evidenceUrl        String?  @map("evidence_url") @db.Text
-  submittedById      String   @map("submitted_by") @db.Uuid
-  submittedAt        DateTime @default(now()) @map("submitted_at")
-
-  goal        PerformanceGoal @relation(fields: [goalId], references: [id], onDelete: Restrict)
-  submittedBy User            @relation(fields: [submittedById], references: [id], onDelete: Restrict)
-
-  @@index([goalId, submittedAt])
-  @@index([submittedById])
-  @@map("performance_goal_updates")
-}
-
-// Result file per (cycle, evaluatee, position assignment). Evaluator tasks live in evaluation_assignments.
-model PerformanceEvaluation {
-  id                   String               @id @default(uuid()) @db.Uuid
-  companyId            String               @map("company_id") @db.Uuid
-  cycleId              String               @map("cycle_id") @db.Uuid
-  employeeId           String               @map("employee_id") @db.Uuid
-  positionAssignmentId String?              @map("position_assignment_id") @db.Uuid
-  status               EvaluationFileStatus @default(CREATED)
-  overallScore         Decimal?             @map("overall_score") @db.Decimal(10, 2)
-  finalComment         String?              @map("final_comment") @db.Text
-  submittedAt          DateTime?            @map("submitted_at")
-  completedAt          DateTime?            @map("completed_at")
-
-  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  cycle              EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  employee           Employee                    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  positionAssignment EmployeePositionAssignment? @relation(fields: [positionAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
-
-  items            PerformanceEvaluationItem[]
-  developmentPlans PerformanceDevelopmentPlan[]
-
-  @@unique([cycleId, employeeId, positionAssignmentId])
-  @@unique([id, employeeId, companyId])
-  @@unique([id, companyId, employeeId, cycleId])
-  @@index([companyId, cycleId, status])
-  @@index([employeeId, cycleId])
-  @@index([positionAssignmentId])
-  @@map("performance_evaluations")
-}
-
-model PerformanceEvaluationItem {
-  id            String   @id @default(uuid()) @db.Uuid
-  evaluationId  String   @map("evaluation_id") @db.Uuid
-  // Copied from the evaluation so assignment, competency, and goal stay on the same company, employee, and cycle.
-  companyId     String   @map("company_id") @db.Uuid
-  employeeId    String   @map("employee_id") @db.Uuid
-  cycleId       String   @map("cycle_id") @db.Uuid
-  assignmentId  String?  @map("assignment_id") @db.Uuid
-  competencyId  String?  @map("competency_id") @db.Uuid
-  goalId        String?  @map("goal_id") @db.Uuid
-  criterionName String   @map("criterion_name")
-  score         Decimal? @db.Decimal(10, 2)
-  weight        Decimal? @db.Decimal(10, 2)
-  comment       String?  @db.Text
-  evidence      String?  @db.Text
-
-  evaluation PerformanceEvaluation @relation(fields: [evaluationId, companyId, employeeId, cycleId], references: [id, companyId, employeeId, cycleId], onDelete: Cascade, onUpdate: Restrict)
-  assignment EvaluationAssignment? @relation(fields: [assignmentId, companyId, employeeId, cycleId], references: [id, companyId, evaluateeEmployeeId, cycleId], onDelete: Restrict, onUpdate: Restrict)
-  competency Competency?           @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  goal       PerformanceGoal?      @relation(fields: [goalId, companyId, employeeId, cycleId], references: [id, companyId, employeeId, cycleId], onDelete: Restrict, onUpdate: Restrict)
-
-  @@index([evaluationId])
-  @@index([assignmentId])
-  @@index([goalId])
-  @@index([competencyId])
-  @@map("performance_evaluation_items")
-}
-
-model PerformanceDevelopmentPlan {
-  id                  String     @id @default(uuid()) @db.Uuid
-  companyId           String     @map("company_id") @db.Uuid
-  employeeId          String     @map("employee_id") @db.Uuid
-  evaluationId        String?    @map("evaluation_id") @db.Uuid
-  title               String
-  identifiedGap       String?    @map("identified_gap") @db.Text
-  actionPlan          String?    @map("action_plan") @db.Text
-  responsiblePersonId String?    @map("responsible_person_id") @db.Uuid
-  startDate           DateTime?  @map("start_date") @db.Date
-  dueDate             DateTime?  @map("due_date") @db.Date
-  status              PlanStatus @default(PLANNED)
-
-  employee    Employee               @relation("DevPlanEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  evaluation  PerformanceEvaluation? @relation(fields: [evaluationId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
-  responsible Employee?              @relation("DevPlanResponsible", fields: [responsiblePersonId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-
-  @@index([companyId, employeeId, status])
-  @@index([responsiblePersonId])
-  @@index([evaluationId])
-  @@map("performance_development_plans")
-}
-
-// ============================================================
-// 7) Competency assessment
-// ============================================================
-
-model CompetencyAssessment {
-  id                   String               @id @default(uuid()) @db.Uuid
-  companyId            String               @map("company_id") @db.Uuid
-  employeeId           String               @map("employee_id") @db.Uuid
-  positionAssignmentId String?              @map("position_assignment_id") @db.Uuid
-  cycleId              String               @map("cycle_id") @db.Uuid
-  status               EvaluationFileStatus @default(CREATED)
-  overallScore         Decimal?             @map("overall_score") @db.Decimal(10, 2)
-  createdAt            DateTime             @default(now()) @map("created_at")
-
-  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  employee           Employee                    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  positionAssignment EmployeePositionAssignment? @relation(fields: [positionAssignmentId, employeeId, companyId], references: [id, employeeId, companyId], onDelete: Restrict, onUpdate: Restrict)
-  cycle              EvaluationCycle             @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-
-  items CompetencyAssessmentItem[]
-
-  @@unique([cycleId, employeeId, positionAssignmentId])
-  @@unique([id, companyId, employeeId, cycleId])
-  @@index([companyId, cycleId, status])
-  @@index([employeeId, cycleId])
-  @@index([positionAssignmentId])
-  @@map("competency_assessments")
-}
-
-model CompetencyAssessmentItem {
-  id              String   @id @default(uuid()) @db.Uuid
-  assessmentId    String   @map("assessment_id") @db.Uuid
-  companyId       String   @map("company_id") @db.Uuid
-  employeeId      String   @map("employee_id") @db.Uuid
-  cycleId         String   @map("cycle_id") @db.Uuid
-  assignmentId    String?  @map("assignment_id") @db.Uuid
-  competencyId    String   @map("competency_id") @db.Uuid
-  expectedLevelId String?  @map("expected_level_id") @db.Uuid
-  assessedLevelId String?  @map("assessed_level_id") @db.Uuid
-  score           Decimal? @db.Decimal(10, 2)
-  evidence        String?  @db.Text
-  comment         String?  @db.Text
-
-  assessment    CompetencyAssessment  @relation(fields: [assessmentId, companyId, employeeId, cycleId], references: [id, companyId, employeeId, cycleId], onDelete: Cascade, onUpdate: Restrict)
-  assignment    EvaluationAssignment? @relation(fields: [assignmentId, companyId, employeeId, cycleId], references: [id, companyId, evaluateeEmployeeId, cycleId], onDelete: Restrict, onUpdate: Restrict)
-  competency    Competency            @relation(fields: [competencyId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
-  expectedLevel CompetencyLevel?      @relation("AssessmentExpectedLevel", fields: [expectedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
-  assessedLevel CompetencyLevel?      @relation("AssessmentAssessedLevel", fields: [assessedLevelId, competencyId], references: [id, competencyId], onDelete: Restrict, onUpdate: Restrict)
-
-  @@index([assessmentId])
-  @@index([assignmentId])
-  @@index([competencyId, expectedLevelId])
-  @@index([competencyId, assessedLevelId])
-  @@map("competency_assessment_items")
-}
-
 model CompetencyDevelopmentPlan {
   id                String     @id @default(uuid()) @db.Uuid
   companyId         String     @map("company_id") @db.Uuid
@@ -1708,7 +1474,7 @@ model CompetencyDevelopmentPlan {
 }
 
 // ============================================================
-// 8) Job analysis
+// 6) Job analysis
 // ============================================================
 
 model JobAnalysis {
@@ -1833,7 +1599,7 @@ model JobAnalysisInteraction {
 }
 
 // ============================================================
-// 9) Users, roles, permissions
+// 7) Users, roles, permissions
 // ============================================================
 
 // User is global and belongs to one Person. Company access is UserCompanyRole.
@@ -1855,9 +1621,6 @@ model User {
   sessions                     UserSession[]
   aiStudioConversations         AiStudioConversation[]      @relation("AiStudioConversationOwner")
   legacyAiStudioConversation    AiStudioConversation?        @relation("AiStudioLegacyConversationOwner")
-  evaluationCyclesCreated      EvaluationCycle[]
-  goalsCreated                 PerformanceGoal[]
-  goalUpdates                  PerformanceGoalUpdate[]
   competencyHistoryChanges     EmployeeCompetencyHistory[]
   analysesAnalyzed             JobAnalysis[]                @relation("JobAnalysisAnalyst")
   analysesApproved             JobAnalysis[]                @relation("JobAnalysisApprover")
@@ -1878,6 +1641,12 @@ model User {
   jobCareerPathsCreated        JobCareerPath[]                @relation("JobCareerPathCreator")
   departmentCompetencyPropagationsCreated  DepartmentCompetencyPropagation[] @relation("DepartmentCompetencyPropagationCreatedBy")
   departmentCompetencyPropagationsCancelled DepartmentCompetencyPropagation[] @relation("DepartmentCompetencyPropagationCancelledBy")
+  evaluationCyclesCreated      EvaluationCycle[]
+  evaluationFormTemplatesCreated EvaluationFormTemplate[]
+  evaluationAiRunsRequested      EvaluationAiRun[]          @relation("EvaluationAiRunRequestedBy")
+  evaluationExternalAccessGrantsCreated EvaluationExternalAccessGrant[] @relation("EvaluationExternalAccessGrantCreatedBy")
+  evaluationResultsPublished       EvaluationResult[]         @relation("EvaluationResultPublishedBy")
+  evaluationGoalRevisionsCreated EvaluationGoalRevision[]
 
   @@map("users")
 }
@@ -2027,7 +1796,7 @@ model AiStudioConversation {
 }
 
 // ============================================================
-// 10) Workflow
+// 8) Workflow
 // ============================================================
 
 model WorkflowDefinition {
@@ -2148,7 +1917,7 @@ model WorkflowTaskHistory {
 }
 
 // ============================================================
-// 11) Files, notifications, audit
+// 9) Files, notifications, audit
 // ============================================================
 
 model File {
@@ -2166,6 +1935,7 @@ model File {
   uploadedBy User?   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
 
   profilePerformanceEntries ProfilePerformanceEntry[]
+  evaluationEvidence        EvaluationEvidence[]
 
   @@unique([id, companyId])
   @@index([companyId, createdAt])
@@ -2205,7 +1975,11 @@ model AuditLog {
   entityId   String?  @map("entity_id") @db.Uuid
   oldValues  Json?    @map("old_values")
   newValues  Json?    @map("new_values")
+  actorRole  String?  @map("actor_role")
+  outcome    String   @default("SUCCESS")
+  errorCode  String?  @map("error_code")
   ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
   createdAt  DateTime @default(now()) @map("created_at")
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -2213,11 +1987,14 @@ model AuditLog {
 
   @@index([companyId, entityType, entityId, createdAt])
   @@index([userId, createdAt])
+  @@index([outcome, createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, createdAt])
   @@map("audit_logs")
 }
 
 // ============================================================
-// 11) Versioned entity profiles & AI runs (Phase 2)
+// 10) Versioned entity profiles & AI runs (Phase 2)
 // ============================================================
 //
 // Organizational profile versions per owner (Company / Department / Position /
@@ -2380,7 +2157,6 @@ model PerformanceGoalDefinition {
   profile               EntityProfile                              @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   createdBy             User                                       @relation("GoalDefinitionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   approvedBy            User?                                      @relation("GoalDefinitionApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
-  operationalGoals      PerformanceGoal[]
   alignmentsFrom        GoalAlignment[]                            @relation("GoalAlignmentFrom")
   alignmentsTo          GoalAlignment[]                            @relation("GoalAlignmentTo")
   qualitativeCriteria   PerformanceGoalDefinitionQualitativeCriterion[]
@@ -2435,7 +2211,7 @@ model GoalAlignment {
 }
 
 // ============================================================
-// 12) Employee profile (self-filled)
+// 11) Employee profile (self-filled)
 // ============================================================
 //
 // Every employee has ONE profile split into three subjects:
@@ -2519,8 +2295,6 @@ model ProfilePerformanceEntry {
   companyId      String    @map("company_id") @db.Uuid
   employeeId     String    @map("employee_id") @db.Uuid
   sectionId      String    @map("section_id") @db.Uuid
-  // Optional link to an existing goal of the same employee.
-  goalId         String?   @map("goal_id") @db.Uuid
   title          String
   description    String?   @db.Text
   expectedResult String?   @map("expected_result") @db.Text
@@ -2532,11 +2306,9 @@ model ProfilePerformanceEntry {
   createdAt      DateTime  @default(now()) @map("created_at")
 
   section      ProfileSection   @relation(fields: [sectionId, companyId, employeeId], references: [id, companyId, employeeId], onDelete: Cascade, onUpdate: Restrict)
-  goal         PerformanceGoal? @relation(fields: [goalId, companyId, employeeId], references: [id, companyId, employeeId], onDelete: Restrict, onUpdate: Restrict)
   evidenceFile File?            @relation(fields: [evidenceFileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([sectionId])
-  @@index([goalId])
   @@index([evidenceFileId])
   @@map("profile_performance_entries")
 }
@@ -2561,4 +2333,447 @@ model ProfileCompetencyEntry {
   @@unique([sectionId, competencyId])
   @@index([competencyId, selfLevelId])
   @@map("profile_competency_entries")
+}
+
+// ============================================================
+// Evaluation 360 (phase 1 — cycles & assignments)
+// ============================================================
+
+model EvaluationExternalContact {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  displayName  String   @map("display_name")
+  email        String
+  organization String?  @db.VarChar(300)
+  phone        String?  @db.VarChar(50)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  company     Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignments EvaluationAssignment[] @relation("AssignmentExternalEvaluator")
+  accessGrants EvaluationExternalAccessGrant[]
+  submittedFinalForms EvaluationFormResponse[] @relation("FinalFormExternalSubmitter")
+
+  @@unique([id, companyId])
+  @@unique([companyId, email])
+  @@index([companyId, isActive])
+  @@map("evaluation_external_contacts")
+}
+
+model EvaluationExternalAccessGrant {
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  assignmentId      String    @map("assignment_id") @db.Uuid
+  externalContactId String    @map("external_contact_id") @db.Uuid
+  tokenHash         String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt         DateTime  @map("expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  lastAccessAt      DateTime? @map("last_access_at")
+  createdById       String?   @map("created_by") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  company         Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment      EvaluationAssignment      @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  externalContact EvaluationExternalContact @relation(fields: [externalContactId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  createdBy       User?                     @relation("EvaluationExternalAccessGrantCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, assignmentId])
+  @@map("evaluation_external_access_grants")
+}
+
+model EvaluationCycle {
+  id            String                @id @default(uuid()) @db.Uuid
+  companyId     String                @map("company_id") @db.Uuid
+  cycleNumber   Int                   @map("cycle_number")
+  name          String
+  description   String?               @db.Text
+  purpose       String?               @db.Text
+  status        EvaluationCycleStatus @default(DRAFT)
+  startDate     DateTime              @map("start_date") @db.Date
+  endDate       DateTime              @map("end_date") @db.Date
+  initialEndsAt DateTime              @map("initial_ends_at")
+  duringEndsAt  DateTime              @map("during_ends_at")
+  finalEndsAt   DateTime              @map("final_ends_at")
+  createdById   String                @map("created_by") @db.Uuid
+  activatedAt   DateTime?             @map("activated_at")
+  completedAt   DateTime?             @map("completed_at")
+  cancelledAt   DateTime?             @map("cancelled_at")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  company     Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy   User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  assignments EvaluationAssignment[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, cycleNumber])
+  @@index([companyId, status, startDate])
+  @@map("evaluation_cycles")
+}
+
+model EvaluationAssignment {
+  id                         String                     @id @default(uuid()) @db.Uuid
+  companyId                  String                     @map("company_id") @db.Uuid
+  cycleId                    String                     @map("cycle_id") @db.Uuid
+  relationship               EvaluationRelationship?
+  status                     EvaluationAssignmentStatus @default(PENDING)
+  closeReason                EvaluationCloseReason?     @map("close_reason")
+  closeReasonDetail          String?                    @map("close_reason_detail") @db.Text
+  closedAt                   DateTime?                  @map("closed_at")
+  evaluateeEmployeeId        String                     @map("evaluatee_employee_id") @db.Uuid
+  evaluatorEmployeeId        String?                    @map("evaluator_employee_id") @db.Uuid
+  evaluatorExternalContactId String?                    @map("evaluator_external_contact_id") @db.Uuid
+  orgSnapshot                Json?                      @map("org_snapshot")
+  currentPhase               EvaluationPhaseKind?       @map("current_phase")
+  goalsSubmittedForAgreementAt DateTime?                @map("goals_submitted_for_agreement_at")
+  evaluateeGoalsApprovedAt DateTime?                    @map("evaluatee_goals_approved_at")
+  evaluatorGoalsApprovedAt DateTime?                    @map("evaluator_goals_approved_at")
+  createdAt                  DateTime                   @default(now()) @map("created_at")
+  updatedAt                  DateTime                   @updatedAt @map("updated_at")
+
+  company           Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  cycle             EvaluationCycle            @relation(fields: [cycleId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluatee         Employee                   @relation("EvaluationEvaluatee", fields: [evaluateeEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluatorEmployee Employee?                  @relation("EvaluationEvaluatorEmployee", fields: [evaluatorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  evaluatorExternal EvaluationExternalContact? @relation("AssignmentExternalEvaluator", fields: [evaluatorExternalContactId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  phases            EvaluationAssignmentPhase[]
+  formSnapshots     EvaluationFormSnapshot[]
+  goals             EvaluationGoal[]
+  aiRuns            EvaluationAiRun[]
+  selfAssessment    EvaluationSelfAssessment?
+  finalFormResponse EvaluationFormResponse?
+  externalAccessGrants EvaluationExternalAccessGrant[]
+  agentReports      EvaluationAgentReport[]
+  evaluationResult  EvaluationResult?
+  interactions      EvaluationInteraction[]
+  evidence          EvaluationEvidence[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, cycleId, evaluateeEmployeeId, evaluatorEmployeeId], map: "evaluation_assignments_cycle_evaluatee_evaluator_key")
+  @@unique([companyId, cycleId, evaluateeEmployeeId, evaluatorExternalContactId], map: "evaluation_assignments_cycle_evaluatee_external_key")
+  @@index([companyId, cycleId, status])
+  @@index([companyId, evaluatorEmployeeId, status])
+  @@index([companyId, evaluateeEmployeeId, status])
+  @@map("evaluation_assignments")
+}
+
+model EvaluationAssignmentPhase {
+  id           String                @id @default(uuid()) @db.Uuid
+  companyId    String                @map("company_id") @db.Uuid
+  assignmentId String                @map("assignment_id") @db.Uuid
+  phase        EvaluationPhaseKind
+  status       EvaluationPhaseStatus @default(UPCOMING)
+  opensAt      DateTime              @map("opens_at")
+  closesAt     DateTime              @map("closes_at")
+  closedAt     DateTime?             @map("closed_at")
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([companyId, assignmentId, phase])
+  @@map("evaluation_assignment_phases")
+}
+
+// ============================================================
+// Evaluation 360 (phase 2 — admin form templates & snapshots)
+// ============================================================
+
+model EvaluationFormTemplate {
+  id           String                       @id @default(uuid()) @db.Uuid
+  companyId    String                       @map("company_id") @db.Uuid
+  relationship EvaluationRelationship
+  title        String                       @default("قالب ارزیابی")
+  status       EvaluationFormTemplateStatus @default(DRAFT)
+  version      Int?
+  publishedAt  DateTime?                    @map("published_at")
+  archivedAt   DateTime?                    @map("archived_at")
+  createdById  String                       @map("created_by") @db.Uuid
+  createdAt    DateTime                     @default(now()) @map("created_at")
+  updatedAt    DateTime                     @updatedAt @map("updated_at")
+
+  company   Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy User                     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  questions EvaluationFormQuestion[]
+  snapshots EvaluationFormSnapshot[]
+
+  @@unique([id, companyId])
+  @@index([companyId, relationship, status])
+  @@map("evaluation_form_templates")
+}
+
+model EvaluationFormQuestion {
+  id           String                     @id @default(uuid()) @db.Uuid
+  companyId    String                     @map("company_id") @db.Uuid
+  templateId   String                     @map("template_id") @db.Uuid
+  sortOrder    Int                        @map("sort_order")
+  questionType EvaluationFormQuestionType @map("question_type")
+  prompt       String                     @db.Text
+  required     Boolean                    @default(true)
+  config       Json                       @default("{}")
+  createdAt    DateTime                   @default(now()) @map("created_at")
+  updatedAt    DateTime                   @updatedAt @map("updated_at")
+
+  company  Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  template EvaluationFormTemplate @relation(fields: [templateId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([companyId, templateId, sortOrder])
+  @@index([companyId, templateId])
+  @@map("evaluation_form_questions")
+}
+
+model EvaluationFormSnapshot {
+  id              String                   @id @default(uuid()) @db.Uuid
+  companyId       String                   @map("company_id") @db.Uuid
+  assignmentId    String                   @map("assignment_id") @db.Uuid
+  kind            EvaluationFormSnapshotKind
+  formSource      EvaluationFormSource     @map("form_source")
+  templateId      String?                  @map("template_id") @db.Uuid
+  templateVersion Int?                     @map("template_version")
+  schema          Json
+  createdAt       DateTime                 @default(now()) @map("created_at")
+
+  company    Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment   @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  template       EvaluationFormTemplate?   @relation(fields: [templateId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  selfAssessment EvaluationSelfAssessment?
+  formResponse   EvaluationFormResponse?
+
+  @@unique([id, companyId])
+  @@unique([companyId, assignmentId, kind])
+  @@index([companyId, templateId])
+  @@map("evaluation_form_snapshots")
+}
+
+// ============================================================
+// Evaluation 360 (phase 3 — cycle goals & agreement)
+// ============================================================
+
+model EvaluationAiRun {
+  id            String                @id @default(uuid()) @db.Uuid
+  companyId     String                @map("company_id") @db.Uuid
+  assignmentId  String                @map("assignment_id") @db.Uuid
+  kind          EvaluationAiRunKind
+  status        EvaluationAiRunStatus @default(PENDING)
+  inputSnapshot Json                  @map("input_snapshot")
+  output        Json?
+  model         String?
+  promptVersion String?               @map("prompt_version")
+  error           String?               @db.Text
+  idempotencyKey  String?               @map("idempotency_key")
+  requestedById   String                @map("requested_by") @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment   EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  requestedBy  User                 @relation("EvaluationAiRunRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  goalRevisions    EvaluationGoalRevision[]
+  selfAssessments  EvaluationSelfAssessment[]
+  formResponses    EvaluationFormResponse[]
+  interactions     EvaluationInteraction[]
+  agentReport      EvaluationAgentReport?
+  synthesizedResults EvaluationResult[] @relation("EvaluationResultSynthesisRun")
+
+  @@unique([id, companyId])
+  @@index([companyId, assignmentId, kind])
+  @@map("evaluation_ai_runs")
+}
+
+model EvaluationGoal {
+  id              String               @id @default(uuid()) @db.Uuid
+  companyId       String               @map("company_id") @db.Uuid
+  assignmentId    String               @map("assignment_id") @db.Uuid
+  sortOrder       Int                  @map("sort_order")
+  title           String
+  successCriteria String               @map("success_criteria") @db.Text
+  ratingScale     Json                 @map("rating_scale")
+  status          EvaluationGoalStatus @default(DRAFT)
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+
+  company    Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment     @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  revisions  EvaluationGoalRevision[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, assignmentId, sortOrder])
+  @@index([companyId, assignmentId, status])
+  @@map("evaluation_goals")
+}
+
+model EvaluationGoalRevision {
+  id          String                       @id @default(uuid()) @db.Uuid
+  companyId   String                       @map("company_id") @db.Uuid
+  goalId      String                       @map("goal_id") @db.Uuid
+  revisionNo  Int                          @map("revision_no")
+  source      EvaluationGoalRevisionSource
+  aiRunId     String?                      @map("ai_run_id") @db.Uuid
+  snapshot    Json
+  createdById String                       @map("created_by") @db.Uuid
+  createdAt   DateTime                     @default(now()) @map("created_at")
+
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  goal      EvaluationGoal    @relation(fields: [goalId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  aiRun     EvaluationAiRun?  @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  createdBy User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([companyId, goalId, revisionNo])
+  @@index([companyId, goalId])
+  @@map("evaluation_goal_revisions")
+}
+
+// ============================================================
+// Evaluation 360 (phase 4 — self-assessment)
+// ============================================================
+
+model EvaluationSelfAssessment {
+  id             String                       @id @default(uuid()) @db.Uuid
+  companyId      String                       @map("company_id") @db.Uuid
+  assignmentId   String                       @map("assignment_id") @db.Uuid
+  formSnapshotId String                       @map("form_snapshot_id") @db.Uuid
+  aiRunId        String?                      @map("ai_run_id") @db.Uuid
+  status         EvaluationSelfAssessmentStatus @default(DRAFT)
+  responses      Json                         @default("{}")
+  submittedAt    DateTime?                    @map("submitted_at")
+  createdAt      DateTime                     @default(now()) @map("created_at")
+  updatedAt      DateTime                     @updatedAt @map("updated_at")
+
+  company      Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment   EvaluationAssignment   @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  formSnapshot EvaluationFormSnapshot @relation(fields: [formSnapshotId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  aiRun        EvaluationAiRun?       @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([assignmentId, companyId])
+  @@unique([formSnapshotId, companyId])
+  @@map("evaluation_self_assessments")
+}
+
+// ============================================================
+// Evaluation 360 (phase 6 — final form response)
+// ============================================================
+
+model EvaluationFormResponse {
+  id                           String                       @id @default(uuid()) @db.Uuid
+  companyId                    String                       @map("company_id") @db.Uuid
+  assignmentId                 String                       @map("assignment_id") @db.Uuid
+  formSnapshotId               String                       @map("form_snapshot_id") @db.Uuid
+  aiRunId                      String?                      @map("ai_run_id") @db.Uuid
+  status                       EvaluationFormResponseStatus @default(DRAFT)
+  responses                    Json                         @default("{}")
+  submittedAt                  DateTime?                    @map("submitted_at")
+  submittedByEmployeeId        String?                      @map("submitted_by_employee_id") @db.Uuid
+  submittedByExternalContactId String?                      @map("submitted_by_external_contact_id") @db.Uuid
+  createdAt                    DateTime                     @default(now()) @map("created_at")
+  updatedAt                    DateTime                     @updatedAt @map("updated_at")
+
+  company    Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment   @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  formSnapshot EvaluationFormSnapshot @relation(fields: [formSnapshotId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  aiRun      EvaluationAiRun?       @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  submittedByExternal EvaluationExternalContact? @relation("FinalFormExternalSubmitter", fields: [submittedByExternalContactId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([assignmentId, companyId])
+  @@unique([formSnapshotId, companyId])
+  @@map("evaluation_form_responses")
+}
+
+// ============================================================
+// Evaluation 360 (phase 5 — during interactions & evidence)
+// ============================================================
+
+model EvaluationInteraction {
+  id               String                           @id @default(uuid()) @db.Uuid
+  companyId        String                           @map("company_id") @db.Uuid
+  assignmentId     String                           @map("assignment_id") @db.Uuid
+  participantRole  EvaluationInteractionParticipantRole @map("participant_role")
+  authorEmployeeId String                           @map("author_employee_id") @db.Uuid
+  rawContent       String                           @map("raw_content") @db.Text
+  processedContent String                           @map("processed_content") @db.Text
+  publishedContent String                           @map("published_content") @db.Text
+  aiRunId          String?                          @map("ai_run_id") @db.Uuid
+  createdAt        DateTime                         @default(now()) @map("created_at")
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  aiRun      EvaluationAiRun?     @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, assignmentId, createdAt])
+  @@map("evaluation_interactions")
+}
+
+model EvaluationEvidence {
+  id               String                     @id @default(uuid()) @db.Uuid
+  companyId        String                     @map("company_id") @db.Uuid
+  assignmentId     String                     @map("assignment_id") @db.Uuid
+  source           EvaluationEvidenceSource
+  category         EvaluationEvidenceCategory @default(OTHER)
+  title            String
+  description      String?                    @db.Text
+  fileId           String?                    @map("file_id") @db.Uuid
+  authorEmployeeId String                     @map("author_employee_id") @db.Uuid
+  createdAt        DateTime                   @default(now()) @map("created_at")
+  updatedAt        DateTime                   @updatedAt @map("updated_at")
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  file       File?                @relation(fields: [fileId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, assignmentId, createdAt])
+  @@map("evaluation_evidence")
+}
+
+// ============================================================
+// Evaluation 360 (phase 8 — AI analysis & published result)
+// ============================================================
+
+model EvaluationAgentReport {
+  id           String              @id @default(uuid()) @db.Uuid
+  companyId    String              @map("company_id") @db.Uuid
+  assignmentId String              @map("assignment_id") @db.Uuid
+  aiRunId      String              @map("ai_run_id") @db.Uuid
+  agentKind    EvaluationAiRunKind @map("agent_kind")
+  report       Json
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  aiRun      EvaluationAiRun      @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([aiRunId, companyId])
+  @@index([companyId, assignmentId, agentKind])
+  @@map("evaluation_agent_reports")
+}
+
+model EvaluationResult {
+  id                String                 @id @default(uuid()) @db.Uuid
+  companyId         String                 @map("company_id") @db.Uuid
+  assignmentId      String                 @map("assignment_id") @db.Uuid
+  status            EvaluationResultStatus @default(DRAFT)
+  draftSnapshot     Json?                  @map("draft_snapshot")
+  publishedSnapshot Json?                  @map("published_snapshot")
+  synthesisAiRunId  String?                @map("synthesis_ai_run_id") @db.Uuid
+  publishedAt       DateTime?              @map("published_at")
+  publishedById     String?                @map("published_by") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+
+  company        Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment     EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  synthesisAiRun EvaluationAiRun?     @relation("EvaluationResultSynthesisRun", fields: [synthesisAiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  publishedBy    User?                @relation("EvaluationResultPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([assignmentId, companyId])
+  @@map("evaluation_results")
 }

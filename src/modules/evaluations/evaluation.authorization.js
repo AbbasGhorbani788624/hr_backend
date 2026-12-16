@@ -1,11 +1,8 @@
+import { assertTenantCompanyGate as assertGoalTenantGate } from "../goal-definitions/goal-definition.authorization.js";
+import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
 import { createError } from "../../errors/error.js";
-import { assertTenantCompanyGate } from "../goal-definitions/goal-definition.authorization.js";
-import { assertOrganizationPermission } from "../rbac/organization.authorization.js";
-import { PERMISSIONS } from "../rbac/permissions.catalog.js";
-import {
-  isCompanyAdmin,
-  userHasPermission,
-} from "../rbac/rbac.service.js";
+
+export const assertTenantCompanyGate = assertGoalTenantGate;
 
 const getActorEmployeeId = async (tx, userId, companyId) => {
   const user = await tx.user.findUnique({
@@ -13,9 +10,7 @@ const getActorEmployeeId = async (tx, userId, companyId) => {
     select: {
       person: {
         select: {
-          employee: {
-            select: { id: true, companyId: true },
-          },
+          employee: { select: { id: true, companyId: true } },
         },
       },
     },
@@ -27,94 +22,68 @@ const getActorEmployeeId = async (tx, userId, companyId) => {
   return employee.id;
 };
 
-export const assertEvaluationCycleWrite = async (tx, userId, companyId) => {
-  await assertTenantCompanyGate(tx, userId, companyId);
-  await assertOrganizationPermission(
-    tx,
-    userId,
-    companyId,
-    PERMISSIONS.EVALUATION_CYCLES_WRITE,
-  );
+/** Company-wide evaluation management: actual COMPANY_ADMIN of the company only. */
+export const assertEvaluationCyclesRead = async (tx, userId, companyId) => {
+  await assertCompanyAdmin(tx, userId, companyId);
 };
 
-export const assertEvaluationCycleRead = async (tx, userId, companyId) => {
-  await assertTenantCompanyGate(tx, userId, companyId);
-  await assertOrganizationPermission(
-    tx,
-    userId,
-    companyId,
-    PERMISSIONS.EVALUATION_CYCLES_READ,
-  );
+export const assertEvaluationCyclesWrite = async (tx, userId, companyId) => {
+  await assertCompanyAdmin(tx, userId, companyId);
 };
 
-export const assertEvaluationAssignmentWrite = async (tx, userId, companyId) => {
-  await assertTenantCompanyGate(tx, userId, companyId);
-  await assertOrganizationPermission(
-    tx,
-    userId,
-    companyId,
-    PERMISSIONS.EVALUATION_ASSIGNMENTS_WRITE,
-  );
+export const assertEvaluationAssignmentsWrite = async (tx, userId, companyId) => {
+  await assertCompanyAdmin(tx, userId, companyId);
 };
 
-export const assertEvaluationSnapshotCapture = async (tx, userId, companyId) => {
-  await assertTenantCompanyGate(tx, userId, companyId);
-
-  if (await isCompanyAdmin(tx, userId, companyId)) {
-    return;
-  }
-
-  if (
-    await userHasPermission(
-      tx,
-      userId,
-      companyId,
-      PERMISSIONS.EVALUATION_SNAPSHOT_CAPTURE,
-    )
-  ) {
-    return;
-  }
-
-  throw createError(
-    "ثبت Snapshot پروفایل ارزیابی مجاز نیست",
-    403,
-    "EVALUATION_SNAPSHOT_FORBIDDEN",
-  );
+export const assertEvaluationAssignmentsRead = async (tx, userId, companyId) => {
+  await assertCompanyAdmin(tx, userId, companyId);
 };
 
-export const assertEvaluationAssignmentReader = async (
+/**
+ * Read a single assignment: company admin (all) or assigned evaluator/evaluatee only.
+ * Delegated RBAC permissions do not grant company-wide assignment access.
+ */
+export const assertCanReadAssignment = async (
   tx,
-  { userId, companyId, assignment },
+  userId,
+  companyId,
+  assignment,
 ) => {
-  await assertTenantCompanyGate(tx, userId, companyId);
-
-  if (await isCompanyAdmin(tx, userId, companyId)) {
+  try {
+    await assertCompanyAdmin(tx, userId, companyId);
     return;
-  }
-
-  if (
-    await userHasPermission(
-      tx,
-      userId,
-      companyId,
-      PERMISSIONS.EVALUATION_ASSIGNMENTS_READ,
-    )
-  ) {
-    return;
+  } catch {
+    // party check
   }
 
   const actorEmployeeId = await getActorEmployeeId(tx, userId, companyId);
+  if (!actorEmployeeId) {
+    throw createError("دسترسی به این تخصیص مجاز نیست", 403, "FORBIDDEN");
+  }
+
   if (
-    actorEmployeeId &&
-    (actorEmployeeId === assignment.evaluatorEmployeeId ||
-      actorEmployeeId === assignment.evaluateeEmployeeId)
+    assignment.evaluateeEmployeeId === actorEmployeeId ||
+    assignment.evaluatorEmployeeId === actorEmployeeId
   ) {
     return;
   }
 
-  throw createError(
-    "دسترسی به تخصیص ارزیابی این کارمند مجاز نیست",
-    403,
-    "EVALUATION_ASSIGNMENT_FORBIDDEN",
-  );
+  throw createError("دسترسی به این تخصیص مجاز نیست", 403, "FORBIDDEN");
+};
+
+export const assertEvaluationTemplatesRead = async (tx, userId, companyId) => {
+  await assertCompanyAdmin(tx, userId, companyId);
+};
+
+export const assertEvaluationTemplatesWrite = async (tx, userId, companyId) => {
+  await assertCompanyAdmin(tx, userId, companyId);
+};
+
+export const canViewAssignmentAdminFormSnapshot = async (tx, userId, companyId) => {
+  try {
+    await assertCompanyAdmin(tx, userId, companyId);
+    return true;
+  } catch {
+    return false;
+  }
 };

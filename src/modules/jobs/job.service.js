@@ -22,6 +22,7 @@ const jobSelect = {
   parentJobId: true,
   title: true,
   code: true,
+  purpose: true,
   supplementaryDescription: true,
   employmentCategory: true,
   minimumExperience: true,
@@ -330,6 +331,7 @@ const normalizeJobData = (input) => {
     "parentJobId",
     "title",
     "code",
+    "purpose",
     "supplementaryDescription",
     "employmentCategory",
     "minimumExperience",
@@ -345,6 +347,7 @@ const normalizeJobData = (input) => {
     if (
       [
         "code",
+        "purpose",
         "supplementaryDescription",
         "employmentCategory",
       ].includes(field)

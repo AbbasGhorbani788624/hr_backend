@@ -1,0 +1,59 @@
+فاز ۴ — خودارزیابی اولیه (جدا از فرم نهایی)
+==============================================
+
+هدف: Evaluatee در تعامل با AI فرم خودارزیابی را تکمیل کند؛ داده ساختاریافته ذخیره شود.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] EvaluationFormSnapshot با kind = SELF_ASSESSMENT, form_source = AI_GENERATED.
+[x] EvaluationSelfAssessment (یکتا per assignment؛ DRAFT/SUBMITTED).
+[x] EvaluationAiRun: SELF_ASSESSMENT_FORM (از قبل در enum فاز ۳).
+    → backend/prisma/migrations/20261215200000_evaluation_360_phase4/migration.sql
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] پس از LOCK اهداف: evaluatee → POST generate → AI → snapshot + ردیف DRAFT.
+[x] Evaluatee تنها submit / ویرایش پاسخ (PATCH responses).
+[x] composite FK: formSnapshotId + assignmentId هم‌خوان.
+[x] بعد از SUBMITTED: قفل پاسخ‌ها.
+[x] Evaluator فقط SUBMITTED را می‌بیند؛ evaluatee فرم DRAFT را می‌بیند.
+[x] ورود به DURING: پس از submit خودارزیابی (قفل اهداف دیگر فاز ۳ بلافاصله DURING نمی‌رود).
+
+API (پیشوند /api/companies/:companyId):
+  GET    /evaluation-assignments/:assignmentId/self-assessment
+  POST   /evaluation-assignments/:assignmentId/self-assessment/generate
+  PATCH  /evaluation-assignments/:assignmentId/self-assessment/responses
+  POST   /evaluation-assignments/:assignmentId/self-assessment/submit
+
+AI: ANTHROPIC_* در backend/.env (AI-PROVIDER.txt).
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] Evaluatee: صفحه assignment → چت/فرم خودارزیابی (تک صفحه ساده).
+[ ] Evaluator: نمایش readonly پاسخ‌های خودارزیابی.
+
+────────────────────────────────────────
+تست قبل از فاز ۵
+────────────────────────────────────────
+[x] evaluatee دوم / کاربر دیگر → 403 روی submit.
+[x] ویرایش بعد از submit → SELF_ASSESSMENT_SUBMITTED.
+[x] snapshot با kind اشتباه → INVALID_SNAPSHOT_KIND.
+[x] node --test
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«خودارزیابی اولیه ثبت‌شده برای evaluatee»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma validate
+npx prisma migrate dev
+npx prisma generate
+node --test tests/evaluation*.test.js tests/evaluation-self-assessment.unit.test.js
+

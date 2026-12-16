@@ -477,12 +477,16 @@ const resolveOccupantForPosition = (assignments, positionId, asOfDate) => {
   const rows = assignments.filter((row) => row.positionId === positionId);
   const { employee, ambiguous } = pickOccupantFromAssignments(rows, asOfDate);
   if (ambiguous) {
-    return { name: null, reason: "AMBIGUOUS_PARENT_OCCUPANT" };
+    return {
+      employeeId: null,
+      name: null,
+      reason: "AMBIGUOUS_PARENT_OCCUPANT",
+    };
   }
   if (!employee) {
-    return { name: null, reason: "PARENT_POSITION_VACANT" };
+    return { employeeId: null, name: null, reason: "PARENT_POSITION_VACANT" };
   }
-  return { name: employee.name, reason: null };
+  return { employeeId: employee.id, name: employee.name, reason: null };
 };
 
 export const buildOrgContextMapForEmployees = async (
@@ -640,6 +644,7 @@ export const buildOrgContextMapForEmployees = async (
     let workDepartmentName = null;
     let positionAssignmentTiming = "NONE";
     let directManagerName = null;
+    let directManagerEmployeeId = null;
     let directManagerReason = null;
 
     if (primary) {
@@ -661,6 +666,7 @@ export const buildOrgContextMapForEmployees = async (
           parentId,
           asOfDate,
         );
+        directManagerEmployeeId = occ.employeeId;
         directManagerName = occ.name;
         directManagerReason = occ.reason;
       }
@@ -670,6 +676,7 @@ export const buildOrgContextMapForEmployees = async (
       workDepartmentName,
       positionTitle,
       jobTitle: primaryJob?.job?.title ?? null,
+      directManagerEmployeeId,
       directManagerName,
       directManagerReason,
       positionAssignmentTiming,

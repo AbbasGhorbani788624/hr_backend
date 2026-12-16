@@ -7,7 +7,7 @@ import helmetPlugin from "./plugins/helmet.js";
 import multipartPlugin from "./plugins/multipart.js";
 import staticPlugin from "./plugins/static.js";
 import authRoutes from "./modules/auth/auth.route.js";
-import companyRoutes from "./modules/company/company.route.js";
+import superAdminRoutes from "./modules/super-admin/super-admin.routes.js";
 import companyProfileRoutes from "./modules/company-profile/companyProfile.route.js";
 import employeeRoutes from "./modules/employee/employee.route.js";
 import competencyRoutes from "./modules/competencies/competency.routes.js";
@@ -26,7 +26,6 @@ import entityProfileRoutes from "./modules/entity-profile/entity-profile.routes.
 import departmentRoutes from "./modules/departments/department.routes.js";
 import roleRoutes from "./modules/rbac/role.routes.js";
 import profileResolutionRoutes from "./modules/profile-resolution/profile-resolution.routes.js";
-import evaluationRoutes from "./modules/evaluations/evaluation.routes.js";
 import employeeCompetencyRoutes from "./modules/employee-competencies/employee-competency.routes.js";
 import positionJobRequirementRoutes from "./modules/position-job-requirements/position-job-requirement.routes.js";
 import employeeAssignmentAdminRoutes from "./modules/employee-assignments/employee-assignment.admin.routes.js";
@@ -35,6 +34,8 @@ import competencyEffectiveRoutes from "./modules/competency-effective/competency
 import auditLogRoutes from "./modules/audit-log/audit-log.routes.js";
 import orgStructureRoutes from "./modules/org-structure/org-structure.routes.js";
 import aiStudioRoutes from "./modules/ai-studio/chat.routes.js";
+import evaluationRoutes from "./modules/evaluations/evaluation.routes.js";
+import evaluationExternalAccessRoutes from "./modules/evaluations/evaluation-external-access.routes.js";
 import authPlugin from "./plugins/auth.js";
 import rateLimit from "@fastify/rate-limit";
 
@@ -77,9 +78,7 @@ await app.register(aiStudioRoutes, {
   prefix: "/api",
 });
 
-await app.register(companyRoutes, {
-  prefix: "/api/admin/companies",
-});
+await app.register(superAdminRoutes);
 
 await app.register(companyProfileRoutes, {
   prefix: "/api/company",
@@ -137,6 +136,14 @@ await app.register(goalDefinitionRoutes, {
   prefix: "/api/companies/:companyId",
 });
 
+await app.register(evaluationRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(evaluationExternalAccessRoutes, {
+  prefix: "/api/evaluation/external",
+});
+
 await app.register(entityProfileRoutes, {
   prefix: "/api/companies/:companyId",
 });
@@ -150,10 +157,6 @@ await app.register(roleRoutes, {
 });
 
 await app.register(profileResolutionRoutes, {
-  prefix: "/api/companies/:companyId",
-});
-
-await app.register(evaluationRoutes, {
   prefix: "/api/companies/:companyId",
 });
 

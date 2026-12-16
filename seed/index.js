@@ -3,7 +3,6 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
 import { PERMISSION_CATALOG, SYSTEM_ROLE_CODES } from "../src/modules/rbac/permissions.catalog.js";
 import { DEMO_MARKER, date, decimal, demoEmail, fakeNationalCode, getDemoPassword } from "./demo-utils.js";
-import { seedDemoEvaluationAssignments } from "./demo-evaluations.seed.js";
 import { seedDemoGoalHierarchy } from "./demo-goals.seed.js";
 
 const prisma = new PrismaClient();
@@ -585,48 +584,25 @@ async function seed() {
       ],
     });
 
-    // Evaluation cycle and assignments.
     const adminUser = await tx.user.findUnique({ where: { username: "ratoor.admin" } });
-    let cycle = await tx.evaluationCycle.findFirst({ where: { companyId, name: "ارزیابی عملکرد نیمه‌اول 1405" } });
-    if (!cycle) {
-      cycle = await tx.evaluationCycle.create({
-        data: {
-          companyId, name: "ارزیابی عملکرد نیمه‌اول 1405", description: "چرخه ارزیابی عملکرد نمونه شرکت",
-          evaluationCategory: "PERFORMANCE", periodType: "SEMI_ANNUAL",
-          startDate: date("2026-01-01"), endDate: date("2026-06-30"),
-          evaluationStart: date("2026-06-25"), evaluationEnd: date("2026-07-15"),
-          allowTopDown: true, allowBottomUp: true, allowPeer: true, allowSelf: true,
-          peerSelectionMode: "HR_APPROVED", peerMaxCount: 3, peerSameDepartmentOnly: true,
-          status: "ACTIVE", createdById: adminUser.id,
-        },
-      });
-    }
-
     goalSeedContext = {
       companyId,
       departments,
       departmentSpecs,
       employees,
       people,
-      cycle,
       adminUserId: adminUser.id,
       companyCode: process.env.SEED_DEMO_COMPANY_CODE || "demo-ratoor",
     };
   }, { maxWait: 30000, timeout: 120000 });
 
-  const evaluationSeedResult = await seedDemoEvaluationAssignments(
-    prisma,
-    goalSeedContext,
-  );
   const goalSeedResult = await seedDemoGoalHierarchy(prisma, goalSeedContext);
   console.log({
     companyId: goalSeedContext.companyId,
     companyCode: goalSeedContext.companyCode,
     demoUsers: goalSeedContext.people.map(([username]) => username),
     passwordSource: "SEED_DEMO_PASSWORD or SUPER_ADMIN_PASSWORD",
-    evaluationSeedResult,
     goalSeedResult,
-    evaluationResponsesAndResults: "not generated: no response/result workflow exists",
   });
 }
 

@@ -11,10 +11,8 @@ import {
   assertApprovableEntityProfile,
   assertDistinctAlignmentEnds,
   assertEditableGoalDefinition,
-  assertLinkableDefinition,
   assertManagerOwnedGoalProfile,
   assertMutableEntityProfile,
-  buildDefinitionSnapshot,
   wouldCreateAlignmentCycle,
 } from "./goal-definition.validation.js";
 import {
@@ -489,21 +487,16 @@ export const deleteGoalDefinition = async (
     action: GOAL_DEFINITION_ACTIONS.DELETE,
   });
 
-  const [alignmentCount, operationalCount] = await Promise.all([
-    prisma.goalAlignment.count({
-      where: {
-        companyId,
-        OR: [{ fromDefinitionId: id }, { toDefinitionId: id }],
-      },
-    }),
-    prisma.performanceGoal.count({
-      where: { companyId, goalDefinitionId: id },
-    }),
-  ]);
+  const alignmentCount = await prisma.goalAlignment.count({
+    where: {
+      companyId,
+      OR: [{ fromDefinitionId: id }, { toDefinitionId: id }],
+    },
+  });
 
-  if (alignmentCount > 0 || operationalCount > 0) {
+  if (alignmentCount > 0) {
     throw createError(
-      "تعریف هدف دارای ارتباط یا هدف اجرایی است و حذف آن مجاز نیست",
+      "تعریف هدف دارای ارتباط است و حذف آن مجاز نیست",
       409,
       "GOAL_DEFINITION_IN_USE",
     );
@@ -687,62 +680,6 @@ export const deleteGoalAlignment = async (
   try {
     await prisma.goalAlignment.delete({ where: { id } });
     return { id };
-  } catch (error) {
-    throwDefinitionDbError(error);
-  }
-};
-
-export const linkOperationalGoalToDefinition = async (
-  prisma,
-  { companyId, performanceGoalId, goalDefinitionId, actorUserId },
-) => {
-  await assertGoalDefinitionActor(prisma, {
-    userId: actorUserId,
-    companyId,
-    profile: { companyId },
-    action: GOAL_DEFINITION_ACTIONS.LINK_OPERATIONAL,
-  });
-
-  const goal = await prisma.performanceGoal.findFirst({
-    where: { id: performanceGoalId, companyId },
-  });
-
-  if (!goal) {
-    throw createError("هدف عملکردی پیدا نشد", 404, "PERFORMANCE_GOAL_NOT_FOUND");
-  }
-
-  let definition = null;
-  let profile = null;
-
-  if (goalDefinitionId) {
-    definition = await getDefinitionForCompany(prisma, companyId, goalDefinitionId);
-    if (!definition) {
-      throw createError("تعریف هدف پیدا نشد", 404, "GOAL_DEFINITION_NOT_FOUND");
-    }
-    profile = await getProfileForCompany(prisma, companyId, definition.profileId);
-    assertLinkableDefinition(definition, profile);
-  }
-
-  const definitionSnapshot = definition
-    ? buildDefinitionSnapshot(definition)
-    : null;
-
-  try {
-    const updated = await prisma.performanceGoal.update({
-      where: { id: goal.id },
-      data: {
-        goalDefinitionId: goalDefinitionId ?? null,
-        definitionSnapshot,
-      },
-      select: {
-        id: true,
-        companyId: true,
-        goalDefinitionId: true,
-        definitionSnapshot: true,
-      },
-    });
-
-    return updated;
   } catch (error) {
     throwDefinitionDbError(error);
   }

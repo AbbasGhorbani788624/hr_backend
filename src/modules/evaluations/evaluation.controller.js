@@ -1,186 +1,826 @@
-import { created, success } from "../../utils/response.js";
+import { createError } from "../../errors/error.js";
+import { getEvaluationModuleHealth } from "./evaluation.service.js";
+import * as cycleService from "./evaluation-cycle.service.js";
+import * as assignmentService from "./evaluation-assignment.service.js";
+import * as formTemplateService from "./evaluation-form-template.service.js";
+import * as goalService from "./evaluation-goal.service.js";
+import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.service.js";
+import { processInitialPhaseExpirations } from "./evaluation-initial-expiry.service.js";
+import { processDuringPhaseExpirations } from "./evaluation-during-expiry.service.js";
+import { processFinalPhaseExpirations } from "./evaluation-final-expiry.service.js";
+import { processEvaluationPhaseSchedule } from "./evaluation-phase-scheduler.service.js";
+import { listParticipationAssignments } from "./evaluation-participation-list.service.js";
+import * as interactionService from "./evaluation-interaction.service.js";
+import * as evidenceService from "./evaluation-evidence.service.js";
+import * as selfAssessmentService from "./evaluation-self-assessment.service.js";
+import * as finalFormService from "./evaluation-final-form.service.js";
+import { bootstrapFinalFormForAssignment } from "./evaluation-final-bootstrap.service.js";
 import {
-  assertEvaluationAssignmentWrite,
-  assertEvaluationCycleRead,
-  assertEvaluationCycleWrite,
-  assertEvaluationSnapshotCapture,
+  issueExternalAccessGrant,
+  revokeExternalAccessGrants,
+} from "./evaluation-external-access-grant.service.js";
+import {
+  getAssignmentAnalysisStatus,
+  listAssignmentAgentReports,
+  runAssignmentAnalysisPipeline,
+} from "./evaluation-analysis-orchestrator.service.js";
+import {
+  getEvaluationResultForAssignment,
+  mapEvaluationResultForViewer,
+  publishEvaluationResult,
+} from "./evaluation-result.service.js";
+import {
+  assertCanPublishEvaluationResult,
+  assertCanReadEvaluationAnalysis,
+  assertCanReadEvaluationResult,
+} from "./evaluation-result.authorization.js";
+import {
+  assertCanReadAssignmentGoals,
+  assertCanReadSelfAssessment,
+  assertCanReadFinalForm,
+} from "./evaluation-participation.authorization.js";
+import {
+  assertCanReadAssignment,
+  assertEvaluationAssignmentsRead,
+  assertEvaluationAssignmentsWrite,
+  assertEvaluationCyclesRead,
+  assertEvaluationCyclesWrite,
+  assertEvaluationTemplatesRead,
+  assertEvaluationTemplatesWrite,
+  canViewAssignmentAdminFormSnapshot,
 } from "./evaluation.authorization.js";
-import {
-  cancelEvaluationAssignment,
-  createEvaluationAssignment,
-  getEvaluationAssignment,
-  patchEvaluationAssignment,
-} from "./evaluation-assignment.service.js";
-import {
-  cancelEvaluationCycle,
-  createEvaluationCycle,
-  getEvaluationCycle,
-  listEvaluationCycles,
-  patchEvaluationCycle,
-} from "./evaluation-cycle.service.js";
-import { captureAssignmentProfileSnapshot } from "./evaluation-profile-snapshot.service.js";
 
-export const listCycles = async (request, reply) => {
-  const { companyId } = request.params;
-  await assertEvaluationCycleRead(
-    request.server.prisma,
-    request.auth.userId,
-    companyId,
-  );
-  const result = await listEvaluationCycles(request.server.prisma, {
-    companyId,
-    query: request.query,
+export const getHealth = async (request, reply) => {
+  const payload = await getEvaluationModuleHealth();
+  return reply.send({
+    success: true,
+    data: {
+      companyId: request.params.companyId,
+      ...payload,
+      implementationPhase: 9,
+    },
   });
-  return success(reply, result);
-};
-
-export const showCycle = async (request, reply) => {
-  const { companyId, cycleId } = request.params;
-  await assertEvaluationCycleRead(
-    request.server.prisma,
-    request.auth.userId,
-    companyId,
-  );
-  const result = await getEvaluationCycle(request.server.prisma, {
-    companyId,
-    cycleId,
-  });
-  return success(reply, result);
-};
-
-export const patchCycle = async (request, reply) => {
-  const { companyId, cycleId } = request.params;
-  await assertEvaluationCycleWrite(
-    request.server.prisma,
-    request.auth.userId,
-    companyId,
-  );
-  const result = await patchEvaluationCycle(request.server.prisma, {
-    companyId,
-    cycleId,
-    userId: request.auth.userId,
-    patch: request.body,
-    ipAddress: request.ip,
-  });
-  return success(reply, result, "چرخه ارزیابی به‌روزرسانی شد");
-};
-
-export const cancelCycle = async (request, reply) => {
-  const { companyId, cycleId } = request.params;
-  await assertEvaluationCycleWrite(
-    request.server.prisma,
-    request.auth.userId,
-    companyId,
-  );
-  const result = await cancelEvaluationCycle(request.server.prisma, {
-    companyId,
-    cycleId,
-    userId: request.auth.userId,
-    reason: request.body?.reason ?? null,
-    ipAddress: request.ip,
-  });
-  return success(reply, result, "چرخه ارزیابی لغو شد");
 };
 
 export const createCycle = async (request, reply) => {
-  const { companyId } = request.params;
-  await assertEvaluationCycleWrite(
+  await assertEvaluationCyclesWrite(
     request.server.prisma,
     request.auth.userId,
-    companyId,
+    request.params.companyId,
   );
-
-  const result = await createEvaluationCycle(request.server.prisma, {
-    companyId,
-    actorUserId: request.auth.userId,
-    payload: request.body,
+  const data = await cycleService.createEvaluationCycle(request.server.prisma, {
+    companyId: request.params.companyId,
+    body: request.body,
+    userId: request.auth.userId,
   });
-
-  return created(reply, result, "چرخه ارزیابی ایجاد شد");
+  return reply.code(201).send({ success: true, data });
 };
 
-export const createAssignment = async (request, reply) => {
-  const { companyId, cycleId } = request.params;
-  await assertEvaluationAssignmentWrite(
+export const listCycles = async (request, reply) => {
+  await assertEvaluationCyclesRead(
     request.server.prisma,
     request.auth.userId,
-    companyId,
+    request.params.companyId,
   );
-
-  const result = await createEvaluationAssignment(request.server.prisma, {
-    companyId,
-    cycleId,
-    actorUserId: request.auth.userId,
-    payload: request.body,
+  const data = await cycleService.listEvaluationCycles(request.server.prisma, {
+    companyId: request.params.companyId,
+    status: request.query?.status,
   });
-
-  return created(reply, result, "تخصیص ارزیابی ثبت شد");
+  return reply.send({ success: true, data });
 };
 
-export const captureProfileSnapshot = async (request, reply) => {
+export const getCycle = async (request, reply) => {
+  await assertEvaluationCyclesRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await cycleService.getEvaluationCycle(request.server.prisma, {
+    companyId: request.params.companyId,
+    cycleId: request.params.cycleId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const patchCycle = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await cycleService.updateEvaluationCycle(request.server.prisma, {
+    companyId: request.params.companyId,
+    cycleId: request.params.cycleId,
+    body: request.body,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const deleteCycle = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await cycleService.deleteEvaluationCycle(request.server.prisma, {
+    companyId: request.params.companyId,
+    cycleId: request.params.cycleId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const getCycleActivationReadiness = async (request, reply) => {
+  await assertEvaluationCyclesRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await cycleService.getCycleActivationReadiness(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      cycleId: request.params.cycleId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const activateCycle = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await cycleService.activateEvaluationCycle(request.server.prisma, {
+    companyId: request.params.companyId,
+    cycleId: request.params.cycleId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const syncParticipants = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await assignmentService.syncCycleParticipants(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      cycleId: request.params.cycleId,
+      payload: request.body,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const previewParticipants = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await assignmentService.previewCycleParticipants(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      cycleId: request.params.cycleId,
+      payload: request.body,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const deleteAssignment = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await assignmentService.deleteAssignment(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const listAssignments = async (request, reply) => {
+  await assertEvaluationAssignmentsRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await assignmentService.listAssignmentsForCycle(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      cycleId: request.params.cycleId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const getAssignment = async (request, reply) => {
+  const prisma = request.server.prisma;
   const { companyId, assignmentId } = request.params;
-  await assertEvaluationSnapshotCapture(
-    request.server.prisma,
+  const raw = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!raw) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadAssignment(prisma, request.auth.userId, companyId, raw);
+  const includeFinalFormSnapshot = await canViewAssignmentAdminFormSnapshot(
+    prisma,
     request.auth.userId,
     companyId,
   );
-
-  const result = await captureAssignmentProfileSnapshot(request.server.prisma, {
+  const data = await assignmentService.getAssignmentById(prisma, {
     companyId,
     assignmentId,
-    actorUserId: request.auth.userId,
-    asOfDate: request.query.asOfDate ?? null,
-    force: request.query.force === true || request.query.force === "true",
-    bootstrapGoals: request.query.bootstrapGoals !== false,
-    allowNotApplicableSnapshot:
-      request.query.allowNotApplicableSnapshot === true ||
-      request.query.allowNotApplicableSnapshot === "true",
+    includeFinalFormSnapshot,
   });
-
-  return success(reply, result, "Snapshot پروفایل ثبت شد");
+  return reply.send({ success: true, data });
 };
 
 export const patchAssignment = async (request, reply) => {
-  const { companyId, assignmentId } = request.params;
-  await assertEvaluationAssignmentWrite(
+  await assertEvaluationAssignmentsWrite(
     request.server.prisma,
     request.auth.userId,
-    companyId,
+    request.params.companyId,
   );
-  const result = await patchEvaluationAssignment(request.server.prisma, {
-    companyId,
-    assignmentId,
-    userId: request.auth.userId,
+  const data = await assignmentService.updateAssignment(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
     patch: request.body,
-    ipAddress: request.ip,
+    userId: request.auth.userId,
   });
-  return success(reply, result, "تخصیص ارزیابی به‌روزرسانی شد");
+  return reply.send({ success: true, data });
 };
 
-export const cancelAssignment = async (request, reply) => {
-  const { companyId, assignmentId } = request.params;
-  await assertEvaluationAssignmentWrite(
+export const listFormTemplates = async (request, reply) => {
+  await assertEvaluationTemplatesRead(
     request.server.prisma,
     request.auth.userId,
-    companyId,
+    request.params.companyId,
   );
-  const result = await cancelEvaluationAssignment(request.server.prisma, {
-    companyId,
-    assignmentId,
-    userId: request.auth.userId,
-    reason: request.body?.reason ?? null,
-    ipAddress: request.ip,
+  const data = await formTemplateService.listFormTemplates(request.server.prisma, {
+    companyId: request.params.companyId,
+    relationship: request.query?.relationship,
+    status: request.query?.status,
   });
-  return success(reply, result, "تخصیص ارزیابی لغو شد");
+  return reply.send({ success: true, data });
 };
 
-export const showAssignment = async (request, reply) => {
+export const getPublishedFormTemplatesSummary = async (request, reply) => {
+  await assertEvaluationTemplatesRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.listPublishedTemplatesSummary(
+    request.server.prisma,
+    request.params.companyId,
+  );
+  return reply.send({ success: true, data });
+};
+
+export const createFormTemplate = async (request, reply) => {
+  await assertEvaluationTemplatesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.createFormTemplate(request.server.prisma, {
+    companyId: request.params.companyId,
+    body: request.body,
+    userId: request.auth.userId,
+  });
+  return reply.code(201).send({ success: true, data });
+};
+
+export const getFormTemplate = async (request, reply) => {
+  await assertEvaluationTemplatesRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.getFormTemplate(request.server.prisma, {
+    companyId: request.params.companyId,
+    templateId: request.params.templateId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const patchFormTemplate = async (request, reply) => {
+  await assertEvaluationTemplatesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.updateFormTemplateDraft(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      templateId: request.params.templateId,
+      body: request.body,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const putFormTemplateQuestions = async (request, reply) => {
+  await assertEvaluationTemplatesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.replaceFormTemplateQuestions(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      templateId: request.params.templateId,
+      questionsInput: request.body.questions,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const publishFormTemplate = async (request, reply) => {
+  await assertEvaluationTemplatesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.publishFormTemplate(request.server.prisma, {
+    companyId: request.params.companyId,
+    templateId: request.params.templateId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const archiveFormTemplate = async (request, reply) => {
+  await assertEvaluationTemplatesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.archiveFormTemplate(request.server.prisma, {
+    companyId: request.params.companyId,
+    templateId: request.params.templateId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const listAssignmentGoals = async (request, reply) => {
+  const prisma = request.server.prisma;
   const { companyId, assignmentId } = request.params;
-  const result = await getEvaluationAssignment(request.server.prisma, {
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadAssignmentGoals(prisma, request.auth.userId, companyId, assignment);
+  const data = await goalService.listAssignmentGoals(prisma, { companyId, assignmentId });
+  return reply.send({ success: true, data });
+};
+
+export const getAssignmentGoalsAgreementStatus = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadAssignmentGoals(prisma, request.auth.userId, companyId, assignment);
+  const data = await getAssignmentGoalAgreementStatus(prisma, {
     companyId,
     assignmentId,
-    actorUserId: request.auth.userId,
   });
+  return reply.send({ success: true, data });
+};
 
-  return success(reply, result, "تخصیص ارزیابی");
+export const suggestAssignmentGoalsAi = async (request, reply) => {
+  const data = await goalService.suggestGoalsForAssignment(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    userPrompt: request.body?.userPrompt,
+    goalCount: request.body?.goalCount,
+  });
+  return reply.code(201).send({ success: true, data });
+};
+
+export const replaceAssignmentGoals = async (request, reply) => {
+  const data = await goalService.replaceDraftGoalsForAssignment(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    goalsInput: request.body.goals,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const submitAssignmentGoalsAgreement = async (request, reply) => {
+  const data = await goalService.submitAssignmentGoalsForAgreement(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const approveAssignmentGoals = async (request, reply) => {
+  const data = await goalService.approveAssignmentGoals(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const listMyParticipationAssignments = async (request, reply) => {
+  const data = await listParticipationAssignments(request.server.prisma, {
+    companyId: request.params.companyId,
+    userId: request.auth.userId,
+    now: request.query?.asOf ? new Date(request.query.asOf) : new Date(),
+  });
+  return reply.send({ success: true, data });
+};
+
+export const processPhaseSchedule = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await processEvaluationPhaseSchedule(request.server.prisma, {
+    companyId: request.params.companyId,
+    userId: request.auth.userId,
+    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
+  });
+  return reply.send({ success: true, data });
+};
+
+export const processFinalExpirations = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await processFinalPhaseExpirations(request.server.prisma, {
+    companyId: request.params.companyId,
+    userId: request.auth.userId,
+    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
+  });
+  return reply.send({ success: true, data });
+};
+
+export const processInitialExpirations = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await processInitialPhaseExpirations(request.server.prisma, {
+    companyId: request.params.companyId,
+    userId: request.auth.userId,
+    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
+  });
+  return reply.send({ success: true, data });
+};
+
+export const getAssignmentSelfAssessment = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  const { role } = await assertCanReadSelfAssessment(
+    prisma,
+    request.auth.userId,
+    companyId,
+    assignment,
+  );
+  const data = await selfAssessmentService.getSelfAssessmentForAssignment(prisma, {
+    companyId,
+    assignmentId,
+  });
+  if (!data) {
+    return reply.send({ success: true, data: null });
+  }
+  if (role === "evaluator" && data.status !== "SUBMITTED") {
+    throw createError(
+      "خودارزیابی هنوز ارسال نشده است",
+      403,
+      "SELF_ASSESSMENT_NOT_SUBMITTED",
+    );
+  }
+  if (role === "evaluator") {
+    return reply.send({
+      success: true,
+      data: {
+        id: data.id,
+        assignmentId: data.assignmentId,
+        status: data.status,
+        responses: data.responses,
+        submittedAt: data.submittedAt,
+        formSchema: data.formSchema,
+      },
+    });
+  }
+  return reply.send({ success: true, data });
+};
+
+export const generateAssignmentSelfAssessment = async (request, reply) => {
+  const data = await selfAssessmentService.generateSelfAssessmentForm(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+      userPrompt: request.body?.userPrompt,
+    },
+  );
+  return reply.code(201).send({ success: true, data });
+};
+
+export const patchAssignmentSelfAssessmentResponses = async (request, reply) => {
+  const data = await selfAssessmentService.updateSelfAssessmentResponses(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+      responses: request.body.responses,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const submitAssignmentSelfAssessment = async (request, reply) => {
+  const data = await selfAssessmentService.submitSelfAssessment(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+      responses: request.body?.responses,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const getAssignmentFinalForm = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadFinalForm(prisma, request.auth.userId, companyId, assignment);
+  const data = await finalFormService.getFinalFormForAssignment(prisma, {
+    companyId,
+    assignmentId,
+  });
+  return reply.send({ success: true, data: data ?? null });
+};
+
+export const generateAssignmentFinalForm = async (request, reply) => {
+  const data = await finalFormService.generateTopDownFinalForm(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    userPrompt: request.body?.userPrompt,
+  });
+  return reply.code(201).send({ success: true, data });
+};
+
+export const patchAssignmentFinalFormResponses = async (request, reply) => {
+  const data = await finalFormService.updateFinalFormResponses(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    responses: request.body.responses,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const submitAssignmentFinalForm = async (request, reply) => {
+  const data = await finalFormService.submitFinalForm(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    responses: request.body?.responses,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const runAssignmentAnalysis = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await runAssignmentAnalysisPipeline(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    forceRetry: request.body?.forceRetry === true,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const getAssignmentAnalysis = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadEvaluationAnalysis(prisma, request.auth.userId, companyId, assignment);
+  const [status, reports] = await Promise.all([
+    getAssignmentAnalysisStatus(prisma, { companyId, assignmentId }),
+    listAssignmentAgentReports(prisma, { companyId, assignmentId }),
+  ]);
+  return reply.send({ success: true, data: { ...status, reports } });
+};
+
+export const getAssignmentEvaluationResult = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  const result = await getEvaluationResultForAssignment(prisma, {
+    companyId,
+    assignmentId,
+  });
+  const { view } = await assertCanReadEvaluationResult(
+    prisma,
+    request.auth.userId,
+    companyId,
+    assignment,
+    result,
+  );
+  if (!result) {
+    return reply.send({ success: true, data: null });
+  }
+  return reply.send({
+    success: true,
+    data: mapEvaluationResultForViewer(result, view),
+  });
+};
+
+export const publishAssignmentEvaluationResult = async (request, reply) => {
+  await assertCanPublishEvaluationResult(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await publishEvaluationResult(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const issueAssignmentExternalAccess = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await issueExternalAccessGrant(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    expiresAt: request.body?.expiresAt,
+    revokeExisting: request.body?.revokeExisting !== false,
+  });
+  return reply.code(201).send({ success: true, data });
+};
+
+export const revokeAssignmentExternalAccess = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await revokeExternalAccessGrants(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const bootstrapAssignmentFinalForm = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await bootstrapFinalFormForAssignment(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const listAssignmentInteractions = async (request, reply) => {
+  const data = await interactionService.listInteractionsForAssignment(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const createAssignmentInteraction = async (request, reply) => {
+  const data = await interactionService.createInteraction(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    rawContent: request.body.rawContent,
+  });
+  return reply.code(201).send({ success: true, data });
+};
+
+export const listAssignmentEvidence = async (request, reply) => {
+  const data = await evidenceService.listEvidenceForAssignment(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const createAssignmentEvidence = async (request, reply) => {
+  const data = await evidenceService.createEvidence(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    payload: request.body,
+  });
+  return reply.code(201).send({ success: true, data });
+};
+
+export const patchAssignmentEvidence = async (request, reply) => {
+  const data = await evidenceService.updateEvidence(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    evidenceId: request.params.evidenceId,
+    userId: request.auth.userId,
+    payload: request.body,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const processDuringExpirations = async (request, reply) => {
+  await assertEvaluationCyclesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await processDuringPhaseExpirations(request.server.prisma, {
+    companyId: request.params.companyId,
+    userId: request.auth.userId,
+    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
+  });
+  return reply.send({ success: true, data });
 };

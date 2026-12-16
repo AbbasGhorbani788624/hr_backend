@@ -1,0 +1,54 @@
+فاز ۹ — سخت‌گیری، زمان‌بندی و آماده‌سازی تولید
+==============================================
+
+هدف: jobهای انقضا، اعلان‌ها، audit، تست امنیت end-to-end، UX کارتابل‌ها.
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] Cron یکپارچه: POST /evaluation/process-phase-schedule (opens + initial + during + final expirations).
+[x] بستن assignment در FINAL بدون فرم ارسال‌شده → PHASE_TASKS_INCOMPLETE + notification.
+[x] Notification ادمین (initial expiry، final incomplete) — evaluation-admin-notify.service.
+[x] Audit: EVALUATION_PHASE_OPENED، CLOSED_FINAL_INCOMPLETE + کاتالوگ evaluation-audit.catalog.js.
+[x] Triggers enforce_actor_company_access برای جداول evaluation.
+    → backend/prisma/migrations/20261215250000_evaluation_360_phase9/migration.sql
+[x] مستند API: backend/docs/evaluation-360-phases/API.md
+[x] چک‌لیست امنیت: SECURITY-CHECKLIST.md
+[x] تست ماتریس relationship/submitter: evaluation-relationship-matrix.unit.test.js
+[x] seed دمو: backend/scripts/seed-evaluation-360-demo.js
+[x] GET /evaluation/participation-assignments برای کارتابل (phaseOverdue).
+
+────────────────────────────────────────
+Frontend — باید اتفاق بیفتد
+────────────────────────────────────────
+[ ] کارتابل Evaluator / Evaluatee / Admin کامل (فیلتر، وضعیت فاز، overdue).
+[ ] هدایت کاربر به وظیفهٔ جاری (initial / during / final).
+[ ] پیام‌های خطای فارسی از کدهای API.
+[ ] (اختیاری) redirect امن برای کارمند بدون دسترسی admin.
+
+────────────────────────────────────────
+تست قبل از release
+────────────────────────────────────────
+[x] SECURITY-CHECKLIST.md
+[x] regression: node --test tests/evaluation*.test.js
+[ ] IDOR دستی با Postman (tenant + external token)
+
+────────────────────────────────────────
+خروجی
+────────────────────────────────────────
+نسخهٔ قابل تحویل به HR برای pilot روی یک شرکت.
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma migrate dev
+node --test tests/evaluation*.test.js
+
+# Cron (هر شرکت):
+# POST /api/companies/:companyId/evaluation/process-phase-schedule
+
+# دمو:
+# set DEMO_COMPANY_ID=... & DEMO_ADMIN_USER_ID=...
+# node scripts/seed-evaluation-360-demo.js
+

@@ -1,0 +1,69 @@
+فاز ۶ — فرم نهایی و ارسال (Final)
+===================================
+
+هدف: تکمیل فرم نهایی طبق رابطه؛ قفل submit؛ enforce تکمیل‌کننده در Backend.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] EvaluationFormResponse (یکتا per assignment؛ FINAL_EVALUATION snapshot).
+[x] EvaluationFormSnapshot FINAL_EVALUATION برای TOP_DOWN (AI در FINAL).
+[x] CHECK submitter INTERNAL/EXTERNAL روی SUBMITTED.
+[x] قفل پس از SUBMITTED در سرویس (PATCH → 409).
+    → backend/prisma/migrations/20261215220000_evaluation_360_phase6/migration.sql
+[x] EvaluationAiRunKind: FINAL_FORM_GENERATION
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+قانون تکمیل (enforce در سرویس):
+
+  TOP_DOWN          → snapshot AI_GENERATED  → Evaluatee submit
+  BOTTOM_UP         → snapshot ADMIN_DEFINED → Evaluator submit
+  PEER              → همان
+  INTERNAL_CUSTOMER → همان
+  EXTERNAL_CUSTOMER → evaluator داخلی (خارجی فاز ۷)
+
+[x] پایان DURING: process-during-phase-expirations → FINAL باز + bootstrap (AI برای TOP_DOWN).
+[x] POST final-form/generate برای TOP_DOWN (evaluatee) اگر دستی لازم شد.
+[x] POST final-form/bootstrap برای ادمین (non–TOP_DOWN یا تکرار).
+[x] Validate answers بر اساس snapshot.
+[x] دسترسی GET/PATCH/submit: فقط طرف مجاز؛ evaluatee به فرم evaluator دسترسی ندارد.
+
+API (پیشوند /api/companies/:companyId):
+  GET    /evaluation-assignments/:assignmentId/final-form
+  POST   /evaluation-assignments/:assignmentId/final-form/generate   (TOP_DOWN)
+  POST   /evaluation-assignments/:assignmentId/final-form/bootstrap    (ادمین)
+  PATCH  /evaluation-assignments/:assignmentId/final-form/responses
+  POST   /evaluation-assignments/:assignmentId/final-form/submit
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] Evaluatee: فرم نهایی فقط برای TOP_DOWN.
+[ ] Evaluator: فرم نهایی برای چهار رابطه دیگر.
+[ ] حالت readonly پس از ارسال.
+
+────────────────────────────────────────
+تست قبل از فاز ۷/۸
+────────────────────────────────────────
+[x] قوانین submitter (TOP_DOWN evaluatee / PEER evaluator) — unit.
+[x] assertion snapshot FINAL + validation.
+[x] PATCH بعد از SUBMITTED → FINAL_FORM_SUBMITTED (سرویس).
+[x] mismatch snapshot assignment → SNAPSHOT_ASSIGNMENT_MISMATCH.
+[x] node --test
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«فرم نهایی ارسال‌شده و قفل برای هر نوع رابطه»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma validate
+npx prisma migrate dev
+npx prisma generate
+node --test tests/evaluation*.test.js tests/evaluation-final-form*.test.js
+

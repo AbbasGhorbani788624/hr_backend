@@ -1,0 +1,59 @@
+فاز ۸ — تحلیل AI، Agentها و انتشار نتیجه
+==========================================
+
+هدف: پس از submit فرم نهایی، سه بررسی + گزارش جمع‌بندی؛ Evaluatee فقط نتیجه منتشرشده.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] EvaluationAgentReport (تاریخچه هر اجرای agent).
+[x] EvaluationResult (یکتا per assignment؛ publishedSnapshot JSON).
+[x] EvaluationAiRun: FAIRNESS_REVIEW, COMPLETENESS_REVIEW, REALISM_REVIEW, SYNTHESIS_REPORT.
+[x] idempotency_key روی evaluation_ai_runs.
+    → backend/prisma/migrations/20261215240000_evaluation_360_phase8/migration.sql
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] ورودی تحلیل: اهداف LOCKED، self-assessment، during (published interactions)، evidence، فرم نهایی SUBMITTED.
+[x] Agentها فقط JSON گزارش؛ بدون تغییر پاسخ‌های submit‌شده.
+[x] Idempotency با کلید hash ورودی + kind؛ retry با forceRetry.
+[x] Publish → evaluatee GET /result فقط publishedSnapshot.
+[x] Admin/evaluator: GET /analysis + گزارش‌ها؛ evaluatee به final-form PEER → FORBIDDEN.
+
+API (پیشوند /api/companies/:companyId):
+  POST /evaluation-assignments/:assignmentId/analysis/run   { "forceRetry": true }
+  GET  /evaluation-assignments/:assignmentId/analysis
+  GET  /evaluation-assignments/:assignmentId/result
+  POST /evaluation-assignments/:assignmentId/result/publish
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] Evaluatee: «نتیجه ارزیابی» (گزارش نهایی).
+[ ] Admin: وضعیت AI، retry، مشاهده گزارش‌های agent.
+[ ] Evaluator: گزارش‌ها (طبق سیاست دسترسی محصول).
+
+────────────────────────────────────────
+تست قبل از فاز ۹
+────────────────────────────────────────
+[x] PEER evaluatee → final-form FORBIDDEN.
+[x] evaluatee result منتشرنشده → EVALUATION_RESULT_NOT_PUBLISHED.
+[x] idempotency key پایدار.
+[x] شکست AI → run FAILED (بدون تغییر assignment status).
+[x] node --test
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«چرخه کامل یک assignment تا گزارش منتشرشده»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma validate
+npx prisma migrate dev
+npx prisma generate
+node --test tests/evaluation*.test.js tests/evaluation-analysis-idempotency.unit.test.js tests/evaluation-result.authorization.unit.test.js
+

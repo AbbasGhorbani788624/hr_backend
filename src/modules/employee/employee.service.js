@@ -18,6 +18,11 @@ import {
 import { validateJobAssignmentDateRange } from "../employee-assignments/job-assignment.rules.js";
 import { validatePositionAssignmentDateRange } from "../employee-assignments/position-assignment.rules.js";
 import { buildOrgContextMapForEmployees } from "../org-structure/employee-org-context.service.js";
+import {
+  assertCanDeactivateUser,
+  mapLastSuperAdminConflict,
+  revokeUserSessions,
+} from "../shared/user-account-security.js";
 
 const employeeAccountSelect = {
   id: true,
@@ -76,6 +81,31 @@ const employeeDetailSelect = {
       },
     },
   },
+};
+
+const recordEmployeeAccountFailure = async (
+  fastify,
+  { companyId, actorId, userId, ipAddress, error },
+) => {
+  try {
+    await fastify.prisma.auditLog.create({
+      data: {
+        companyId,
+        userId: actorId,
+        action: "EMPLOYEE_ACCOUNT_DEACTIVATION_FAILED",
+        entityType: "USER",
+        entityId: userId ?? null,
+        outcome: "FAILURE",
+        errorCode: error.code ?? "OPERATION_FAILED",
+        ipAddress,
+      },
+    });
+  } catch (auditError) {
+    fastify.log.error(
+      { err: auditError, companyId, userId: userId ?? null },
+      "Failed to write employee account-deactivation failure audit log",
+    );
+  }
 };
 
 const mapEmployeeDetail = (row) => ({
@@ -217,7 +247,19 @@ export const getCompanyEmployees = async (
   const { page, limit, skip } = getPagination(query);
   const where = employeeSearchWhere(companyId, query.search);
 
-  if (query.workDepartmentId) {
+  if (query.employmentStatus) {
+    where.employmentStatus = query.employmentStatus;
+  }
+
+  const workDepartmentIds = [
+    ...new Set(
+      [query.workDepartmentId, ...(query.workDepartmentIds ?? [])].filter(
+        Boolean,
+      ),
+    ),
+  ];
+
+  if (workDepartmentIds.length > 0) {
     where.AND = [
       ...(where.AND ?? []),
       {
@@ -228,10 +270,10 @@ export const getCompanyEmployees = async (
             deletedAt: null,
             isPrimary: true,
             OR: [
-              { workDepartmentId: query.workDepartmentId },
+              { workDepartmentId: { in: workDepartmentIds } },
               {
                 workDepartmentId: null,
-                position: { departmentId: query.workDepartmentId },
+                position: { departmentId: { in: workDepartmentIds } },
               },
             ],
           },
@@ -495,6 +537,7 @@ export const updateCompanyEmployee = async (
     throw createError("هیچ فیلدی برای به‌روزرسانی ارسال نشده است", 400, "EMPTY_UPDATE");
   }
 
+  let targetUserId;
   try {
     return await fastify.prisma.$transaction(async (tx) => {
       await assertOrganizationPermission(
@@ -516,6 +559,7 @@ export const updateCompanyEmployee = async (
           "COMPANY_EMPLOYEE_NOT_FOUND",
         );
       }
+      targetUserId = current.person.user.id;
 
       const personData = {};
       if (hasOwn(personInput, "firstName")) {
@@ -644,15 +688,15 @@ export const updateCompanyEmployee = async (
       }
 
       if (Object.keys(userData).length > 0) {
+        if (userData.isActive === false) {
+          await assertCanDeactivateUser(tx, current.person.user.id);
+        }
         await tx.user.update({
           where: { id: current.person.user.id },
           data: userData,
         });
         if (userData.isActive === false) {
-          await tx.userSession.updateMany({
-            where: { userId: current.person.user.id, revokedAt: null },
-            data: { revokedAt: new Date() },
-          });
+          await revokeUserSessions(tx, current.person.user.id);
         }
       }
 
@@ -678,9 +722,22 @@ export const updateCompanyEmployee = async (
       });
 
       return mapEmployeeDetail(refreshed);
-    });
+    }, { isolationLevel: "Serializable" });
   } catch (error) {
-    mapCreateError(error);
+    const operationError =
+      userInput.isActive === false
+        ? await mapLastSuperAdminConflict(fastify.prisma, error)
+        : error;
+    if (userInput.isActive === false) {
+      await recordEmployeeAccountFailure(fastify, {
+        companyId,
+        actorId,
+        userId: targetUserId,
+        ipAddress,
+        error: operationError,
+      });
+    }
+    mapCreateError(operationError);
   }
 };
 
@@ -688,6 +745,7 @@ export const deactivateCompanyEmployee = async (
   fastify,
   { actorId, companyId, employeeId, ipAddress },
 ) => {
+  let targetUserId;
   try {
     return await fastify.prisma.$transaction(async (tx) => {
       await assertOrganizationPermission(
@@ -709,17 +767,16 @@ export const deactivateCompanyEmployee = async (
           "COMPANY_EMPLOYEE_NOT_FOUND",
         );
       }
+      targetUserId = current.person.user.id;
 
       const today = parseDate(new Date().toISOString().slice(0, 10));
 
+      await assertCanDeactivateUser(tx, current.person.user.id);
       await tx.user.update({
         where: { id: current.person.user.id },
         data: { isActive: false },
       });
-      await tx.userSession.updateMany({
-        where: { userId: current.person.user.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await revokeUserSessions(tx, current.person.user.id);
 
       await tx.employee.update({
         where: { id: employeeId, companyId },
@@ -747,9 +804,20 @@ export const deactivateCompanyEmployee = async (
       });
 
       return mapEmployeeDetail(refreshed);
-    });
+    }, { isolationLevel: "Serializable" });
   } catch (error) {
-    mapCreateError(error);
+    const operationError = await mapLastSuperAdminConflict(
+      fastify.prisma,
+      error,
+    );
+    await recordEmployeeAccountFailure(fastify, {
+      companyId,
+      actorId,
+      userId: targetUserId,
+      ipAddress,
+      error: operationError,
+    });
+    mapCreateError(operationError);
   }
 };
 

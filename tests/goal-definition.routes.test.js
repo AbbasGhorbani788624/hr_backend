@@ -75,3 +75,13 @@ test("company admin can list goal definitions by profile", async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().success, true);
 });
+
+test("operational performance-goal linking endpoint is absent", async () => {
+  const response = await app.inject({
+    method: "PATCH",
+    url: `/api/companies/${companyId}/performance-goals/${profileId}`,
+    payload: { goalDefinitionId: null },
+  });
+
+  assert.equal(response.statusCode, 404);
+});

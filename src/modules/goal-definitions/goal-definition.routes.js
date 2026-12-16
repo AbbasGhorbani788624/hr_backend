@@ -126,6 +126,35 @@ const patchDefinitionSchema = {
   },
 };
 
+const aiContextQuerySchema = {
+  params: companyIdParams,
+  querystring: {
+    type: "object",
+    required: ["scope", "ownerId"],
+    additionalProperties: false,
+    properties: {
+      scope: { type: "string", enum: ["POSITION", "JOB"] },
+      ownerId: { type: "string", format: "uuid" },
+      goalCount: { type: "integer", minimum: 2, maximum: 8 },
+    },
+  },
+};
+
+const generateAiPreviewSchema = {
+  params: companyIdParams,
+  body: {
+    type: "object",
+    required: ["scope", "ownerId"],
+    additionalProperties: false,
+    properties: {
+      scope: { type: "string", enum: ["POSITION", "JOB"] },
+      ownerId: { type: "string", format: "uuid" },
+      userPrompt: { type: "string", maxLength: 2000 },
+      goalCount: { type: "integer", minimum: 2, maximum: 8 },
+    },
+  },
+};
+
 const createAlignmentSchema = {
   params: companyIdParams,
   body: {
@@ -140,21 +169,29 @@ const createAlignmentSchema = {
   },
 };
 
-const linkOperationalGoalSchema = {
-  params: definitionIdParams,
-  body: {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      goalDefinitionId: {
-        anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
-      },
-    },
-  },
-};
-
 export default async function goalDefinitionRoutes(fastify) {
   const preHandler = [fastify.authenticate, requireGoalDefinitionTenantGate];
+
+  fastify.get(
+    "/goal-definitions/ai-context",
+    { schema: aiContextQuerySchema, preHandler },
+    goalDefinitionController.getAiContext,
+  );
+
+  fastify.post(
+    "/goal-definitions/ai-preview",
+    {
+      schema: generateAiPreviewSchema,
+      preHandler,
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    goalDefinitionController.generateAiPreview,
+  );
 
   fastify.get(
     "/entity-profiles/:profileId/goal-definitions",
@@ -208,11 +245,5 @@ export default async function goalDefinitionRoutes(fastify) {
     "/goal-alignments/:id",
     { schema: { params: alignmentIdParams }, preHandler },
     goalDefinitionController.removeAlignment,
-  );
-
-  fastify.patch(
-    "/performance-goals/:id",
-    { schema: linkOperationalGoalSchema, preHandler },
-    goalDefinitionController.linkOperationalGoal,
   );
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   createGoalAlignment,
   createGoalDefinition,
-  linkOperationalGoalToDefinition,
+  deleteGoalDefinition,
 } from "../src/modules/goal-definitions/goal-definition.service.js";
 
 const companyId = "11111111-1111-4111-8111-111111111111";
@@ -103,27 +103,15 @@ test("createGoalAlignment rejects cycle in service layer", async () => {
   );
 });
 
-test("linkOperationalGoalToDefinition stores snapshot", async () => {
-  const goalId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-  const definitionId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-
+test("deleteGoalDefinition no longer depends on operational performance goals", async () => {
   const definition = {
-    id: definitionId,
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
     companyId,
     profileId,
-    title: "هدف سازمانی",
-    description: null,
-    measurementMethod: null,
-    targetValue: null,
-    unit: null,
-    weight: null,
-    priority: null,
+    status: "DRAFT",
     source: "MANAGER",
-    status: "ACTIVE",
   };
-
-  let capturedSnapshot = null;
-
+  let deleted = false;
   const prisma = {
     ...authStubs(),
     entityProfile: {
@@ -131,39 +119,26 @@ test("linkOperationalGoalToDefinition stores snapshot", async () => {
         id: profileId,
         companyId,
         contentSource: "MANAGER",
-        status: "ACTIVE",
-        scope: "JOB",
+        status: "DRAFT",
+        scope: "COMPANY",
         sections: [{ sectionType: "PERFORMANCE" }],
       }),
     },
-    performanceGoal: {
-      findFirst: async () => ({
-        id: goalId,
-        companyId,
-        goalDefinitionId: null,
-      }),
-      update: async ({ data }) => {
-        capturedSnapshot = data.definitionSnapshot;
-        return {
-          id: goalId,
-          companyId,
-          goalDefinitionId: data.goalDefinitionId,
-          definitionSnapshot: data.definitionSnapshot,
-        };
-      },
-    },
     performanceGoalDefinition: {
       findFirst: async () => definition,
+      delete: async () => {
+        deleted = true;
+      },
     },
+    goalAlignment: { count: async () => 0 },
   };
 
-  const result = await linkOperationalGoalToDefinition(prisma, {
+  const result = await deleteGoalDefinition(prisma, {
     companyId,
-    performanceGoalId: goalId,
-    goalDefinitionId: definitionId,
+    id: definition.id,
     actorUserId: userId,
   });
 
-  assert.equal(result.goalDefinitionId, definitionId);
-  assert.equal(capturedSnapshot.title, "هدف سازمانی");
+  assert.deepEqual(result, { id: definition.id });
+  assert.equal(deleted, true);
 });

@@ -59,10 +59,6 @@ const mountApp = async ({
   let updateCount = 0;
   const counts = {
     profileSections: 0,
-    performanceGoals: 0,
-    performanceEvaluations: 0,
-    competencyAssessments: 0,
-    evaluationAssignments: 0,
     ...dependencies,
   };
 
@@ -119,18 +115,6 @@ const mountApp = async ({
     },
     profileSection: {
       count: async () => counts.profileSections,
-    },
-    performanceGoal: {
-      count: async () => counts.performanceGoals,
-    },
-    performanceEvaluation: {
-      count: async () => counts.performanceEvaluations,
-    },
-    competencyAssessment: {
-      count: async () => counts.competencyAssessments,
-    },
-    evaluationAssignment: {
-      count: async () => counts.evaluationAssignments,
     },
     auditLog: {
       create: async ({ data }) => {
@@ -232,13 +216,7 @@ test("corrects an assignment with no dependent records and audits actor and posi
   assert.equal(response.json().data.changedAt, "2026-12-01T10:00:00.000Z");
 });
 
-for (const dependency of [
-  "profileSections",
-  "performanceGoals",
-  "performanceEvaluations",
-  "competencyAssessments",
-  "evaluationAssignments",
-]) {
+for (const dependency of ["profileSections"]) {
   test(`rejects correction when ${dependency} are attached`, async () => {
     const state = await mountApp({
       dependencies: { [dependency]: 1 },
@@ -320,13 +298,7 @@ test("rejects cancellation after the assignment has started", async () => {
   assert.equal(state.audits.length, 0);
 });
 
-for (const dependency of [
-  "profileSections",
-  "performanceGoals",
-  "performanceEvaluations",
-  "competencyAssessments",
-  "evaluationAssignments",
-]) {
+for (const dependency of ["profileSections"]) {
   test(`rejects cancellation when ${dependency} are attached`, async () => {
     const state = await mountApp({
       startDate: futureDate(),
@@ -447,30 +419,21 @@ test("soft-deletes an assignment without operational history", async () => {
   assert.equal(state.audits[0].action, "POSITION_ASSIGNMENT_DELETED");
 });
 
-for (const [history, dependencies] of [
-  ["performance history", { profileSections: 1 }],
-  ["competency history", { competencyAssessments: 1 }],
-  [
-    "performance and competency history",
-    { profileSections: 1, competencyAssessments: 1 },
-  ],
-]) {
-  test(`rejects deletion when assignment has ${history}`, async () => {
-    const state = await mountApp({ dependencies });
-    const response = await removeAssignment({
-      reason: "نباید حذف شود",
-    });
-
-    assert.equal(response.statusCode, 409);
-    assert.equal(
-      response.json().code,
-      "POSITION_ASSIGNMENT_DELETE_BLOCKED_BY_HISTORY",
-    );
-    assert.equal(state.assignment.deletedAt, null);
-    assert.equal(state.getUpdateCount(), 0);
-    assert.equal(state.audits.length, 0);
+test("rejects deletion when assignment has profile history", async () => {
+  const state = await mountApp({ dependencies: { profileSections: 1 } });
+  const response = await removeAssignment({
+    reason: "نباید حذف شود",
   });
-}
+
+  assert.equal(response.statusCode, 409);
+  assert.equal(
+    response.json().code,
+    "POSITION_ASSIGNMENT_DELETE_BLOCKED_BY_HISTORY",
+  );
+  assert.equal(state.assignment.deletedAt, null);
+  assert.equal(state.getUpdateCount(), 0);
+  assert.equal(state.audits.length, 0);
+});
 
 for (const status of ["ENDED", "CANCELLED"]) {
   test(`soft-deletes a ${status.toLowerCase()} assignment`, async () => {

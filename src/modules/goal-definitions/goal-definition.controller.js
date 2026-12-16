@@ -6,13 +6,41 @@ import {
   deleteGoalAlignment,
   deleteGoalDefinition,
   getGoalDefinition,
-  linkOperationalGoalToDefinition,
   listAlignmentsForDefinition,
   listGoalDefinitions,
   updateGoalDefinition,
 } from "./goal-definition.service.js";
+import {
+  generateGoalDefinitionsPreview,
+  getGoalAiContext,
+} from "./goal-definition-ai.service.js";
 
 const actorUserId = (request) => request.auth.userId;
+
+export const getAiContext = async (request, reply) => {
+  const result = await getGoalAiContext(request.server.prisma, {
+    companyId: request.params.companyId,
+    scope: request.query.scope,
+    ownerId: request.query.ownerId,
+    actorUserId: actorUserId(request),
+    goalCount: request.query.goalCount,
+  });
+
+  return success(reply, result);
+};
+
+export const generateAiPreview = async (request, reply) => {
+  const result = await generateGoalDefinitionsPreview(request.server.prisma, {
+    companyId: request.params.companyId,
+    scope: request.body.scope,
+    ownerId: request.body.ownerId,
+    actorUserId: actorUserId(request),
+    userPrompt: request.body.userPrompt ?? "",
+    goalCount: request.body.goalCount,
+  });
+
+  return success(reply, result, "پیشنهاد اهداف آماده بررسی است");
+};
 
 export const listByProfile = async (request, reply) => {
   const result = await listGoalDefinitions(request.server.prisma, {
@@ -107,15 +135,4 @@ export const removeAlignment = async (request, reply) => {
   });
 
   return success(reply, result, "ارتباط هدف حذف شد");
-};
-
-export const linkOperationalGoal = async (request, reply) => {
-  const result = await linkOperationalGoalToDefinition(request.server.prisma, {
-    companyId: request.params.companyId,
-    performanceGoalId: request.params.id,
-    goalDefinitionId: request.body.goalDefinitionId ?? null,
-    actorUserId: actorUserId(request),
-  });
-
-  return success(reply, result, "هدف عملکردی به تعریف متصل شد");
 };

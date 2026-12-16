@@ -32,3 +32,10 @@ export const parseDate = (value) => {
   const dateOnly = toWesternDigits(value).trim().slice(0, 10);
   return new Date(`${dateOnly}T00:00:00.000Z`);
 };
+
+export const parseDateTime = (value) => {
+  if (value == null || value === "") return null;
+  if (value instanceof Date) return value;
+
+  return new Date(toWesternDigits(value));
+};

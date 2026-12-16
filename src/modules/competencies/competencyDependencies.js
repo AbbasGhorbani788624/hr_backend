@@ -37,8 +37,6 @@ const competencyReferenceCounts = {
   departmentCompetencies: true,
   personCompetencies: true,
   employeeCompetencies: true,
-  performanceEvaluationItems: true,
-  competencyAssessmentItems: true,
   developmentPlans: true,
   profileCompetencyEntries: true,
 };
@@ -130,8 +128,6 @@ export const collectCompetencyDependencies = async (
     employeeRows,
     developmentPlans,
     profileEntries,
-    evaluationItems,
-    assessmentItems,
   ] = await Promise.all([
     prisma.company.findFirst({
       where: { id: companyId },
@@ -247,47 +243,6 @@ export const collectCompetencyDependencies = async (
         id: true,
         employeeId: true,
         section: { select: { kind: true, subject: true } },
-      },
-    }),
-    prisma.performanceEvaluationItem.findMany({
-      where: { companyId, competencyId },
-      take: LIST_LIMIT,
-      select: {
-        id: true,
-        criterionName: true,
-        employeeId: true,
-        evaluation: {
-          select: {
-            status: true,
-            cycle: { select: { name: true } },
-            employee: {
-              select: {
-                employeeCode: true,
-                person: { select: { firstName: true, lastName: true } },
-              },
-            },
-          },
-        },
-      },
-    }),
-    prisma.competencyAssessmentItem.findMany({
-      where: { companyId, competencyId },
-      take: LIST_LIMIT,
-      select: {
-        id: true,
-        employeeId: true,
-        assessment: {
-          select: {
-            status: true,
-            cycle: { select: { name: true } },
-            employee: {
-              select: {
-                employeeCode: true,
-                person: { select: { firstName: true, lastName: true } },
-              },
-            },
-          },
-        },
       },
     }),
   ]);
@@ -437,48 +392,6 @@ export const collectCompetencyDependencies = async (
       managePath: `/employees/${encodeURIComponent(row.employeeId)}`,
       managePathLabel: "مشاهده پروفایل کارمند",
       protectedReason: null,
-    });
-  }
-
-  for (const row of evaluationItems) {
-    const label = formatEmployeeLabel(row.evaluation?.employee);
-    const cycleName = row.evaluation?.cycle?.name ?? "دوره ارزیابی";
-    dependencies.push({
-      id: row.id,
-      type: "PERFORMANCE_EVALUATION_ITEM",
-      category: DEPENDENCY_CATEGORY.PROTECTED_HISTORICAL,
-      title: `آیتم ارزیابی عملکرد — ${row.criterionName || competency.name}`,
-      ownerLabel: `${label} · ${cycleName}`,
-      ownerId: row.employeeId,
-      status: row.evaluation?.status ?? null,
-      statusLabel: row.evaluation?.status ?? null,
-      canResolve: false,
-      resolveAction: null,
-      managePath: `/employees/${encodeURIComponent(row.employeeId)}`,
-      managePathLabel: "مشاهده سوابق کارمند",
-      protectedReason:
-        "این رکورد بخشی از پرونده ارزیابی عملکرد است و برای حفظ یکپارچگی گزارش‌ها قابل حذف خودکار نیست.",
-    });
-  }
-
-  for (const row of assessmentItems) {
-    const label = formatEmployeeLabel(row.assessment?.employee);
-    const cycleName = row.assessment?.cycle?.name ?? "دوره ارزیابی شایستگی";
-    dependencies.push({
-      id: row.id,
-      type: "COMPETENCY_ASSESSMENT_ITEM",
-      category: DEPENDENCY_CATEGORY.PROTECTED_HISTORICAL,
-      title: "آیتم ارزیابی شایستگی",
-      ownerLabel: `${label} · ${cycleName}`,
-      ownerId: row.employeeId,
-      status: row.assessment?.status ?? null,
-      statusLabel: row.assessment?.status ?? null,
-      canResolve: false,
-      resolveAction: null,
-      managePath: `/employees/${encodeURIComponent(row.employeeId)}`,
-      managePathLabel: "مشاهده سوابق کارمند",
-      protectedReason:
-        "سوابق ارزیابی شایستگی باید برای ممیزی و گزارش‌دهی حفظ شود؛ حذف شایستگی از بانک بدون از بین بردن این داده‌ها ممکن نیست.",
     });
   }
 

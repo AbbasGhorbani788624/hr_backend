@@ -38,6 +38,7 @@ const jobProperties = {
     ],
   },
 
+  purpose: nullableText(5000),
   supplementaryDescription: nullableText(10000),
 
   employmentCategory: nullableText(100),

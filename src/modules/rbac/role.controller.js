@@ -3,11 +3,16 @@ import {
   createCompanyRole,
   listAssignablePermissions,
   listCompanyRoles,
+  listPermissionCatalog,
   replaceCompanyRolePermissions,
 } from "./role.service.js";
 
 export const listPermissions = async (request, reply) => {
   return success(reply, listAssignablePermissions());
+};
+
+export const listPermissionsCatalog = async (request, reply) => {
+  return success(reply, listPermissionCatalog());
 };
 
 export const listRoles = async (request, reply) => {

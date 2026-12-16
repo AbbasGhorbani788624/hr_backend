@@ -6,10 +6,8 @@ import { PERMISSIONS } from "../../src/modules/rbac/permissions.catalog.js";
  */
 export const createMatrixE2eWorld = ({
   companyId,
-  otherCompanyId,
   userId,
   employeeId,
-  evaluatorId,
   positionId,
   jobId,
 } = {}) => {
@@ -21,14 +19,12 @@ export const createMatrixE2eWorld = ({
     links: [],
     positionAssignments: [],
     jobAssignments: [],
-    cycles: [],
-    evalAssignments: [],
     audits: [],
   };
 
   const allowAllHrPermissions = () => {
     Object.values(PERMISSIONS)
-      .filter((code) => code.startsWith("evaluation.") || code.startsWith("position_") || code.startsWith("employees."))
+      .filter((code) => code.startsWith("position_") || code.startsWith("employees."))
       .forEach((code) => grants.add(code));
     grants.add(PERMISSIONS.POSITIONS_READ);
     grants.add(PERMISSIONS.POSITIONS_WRITE);
@@ -36,11 +32,6 @@ export const createMatrixE2eWorld = ({
     grants.add(PERMISSIONS.POSITION_ASSIGNMENTS_WRITE);
     grants.add(PERMISSIONS.EMPLOYEES_READ);
     grants.add(PERMISSIONS.EMPLOYEES_WRITE);
-    grants.add(PERMISSIONS.EVALUATION_CYCLES_READ);
-    grants.add(PERMISSIONS.EVALUATION_CYCLES_WRITE);
-    grants.add(PERMISSIONS.EVALUATION_ASSIGNMENTS_WRITE);
-    grants.add(PERMISSIONS.EVALUATION_ASSIGNMENTS_READ);
-    grants.add(PERMISSIONS.EVALUATION_SNAPSHOT_CAPTURE);
   };
 
   const prisma = {
@@ -66,7 +57,7 @@ export const createMatrixE2eWorld = ({
         if (where.companyId !== companyId) {
           return null;
         }
-        const ids = new Set([employeeId, evaluatorId].filter(Boolean));
+        const ids = new Set([employeeId].filter(Boolean));
         return ids.has(where.id) ? { id: where.id } : null;
       },
     },
@@ -138,6 +129,7 @@ export const createMatrixE2eWorld = ({
     },
     employeeJobAssignment: {
       updateMany: async () => ({ count: 0 }),
+      findFirst: async () => null,
       findMany: async ({ where }) =>
         world.jobAssignments.filter(
           (row) => row.companyId === where.companyId && row.employeeId === where.employeeId,
@@ -151,89 +143,6 @@ export const createMatrixE2eWorld = ({
         };
       },
     },
-    evaluationCycle: {
-      findMany: async ({ where }) =>
-        world.cycles
-          .filter((c) => c.companyId === where.companyId)
-          .map((c) => ({
-            ...c,
-            _count: {
-              assignments: world.evalAssignments.filter((a) => a.cycleId === c.id)
-                .length,
-            },
-          })),
-      findFirst: async ({ where }) => {
-        const c = world.cycles.find(
-          (row) => row.id === where.id && row.companyId === where.companyId,
-        );
-        if (!c) {
-          return null;
-        }
-        return {
-          ...c,
-          _count: {
-            assignments: world.evalAssignments.filter((a) => a.cycleId === c.id)
-              .length,
-          },
-        };
-      },
-      create: async ({ data, select }) => {
-        const row = {
-          id: crypto.randomUUID(),
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          peerSameDepartmentOnly: false,
-          peerSameLevelOnly: false,
-          isAnonymous: false,
-          ...data,
-        };
-        world.cycles.push(row);
-        return row;
-      },
-      update: async ({ where, data }) => {
-        const idx = world.cycles.findIndex((c) => c.id === where.id);
-        world.cycles[idx] = { ...world.cycles[idx], ...data };
-        return world.cycles[idx];
-      },
-    },
-    evaluationAssignment: {
-      count: async ({ where }) =>
-        world.evalAssignments.filter(
-          (a) =>
-            a.companyId === where.companyId &&
-            a.cycleId === where.cycleId &&
-            where.snapshot?.not === null &&
-            a.snapshot != null,
-        ).length,
-      create: async ({ data }) => {
-        const row = { id: crypto.randomUUID(), snapshot: null, assignedAt: new Date(), ...data };
-        world.evalAssignments.push(row);
-        return row;
-      },
-      findFirst: async ({ where }) => {
-        const row = world.evalAssignments.find(
-          (a) => a.id === where.id && a.companyId === where.companyId,
-        );
-        if (!row) {
-          return null;
-        }
-        const cycle = world.cycles.find((c) => c.id === row.cycleId);
-        return {
-          ...row,
-          cycle,
-          evaluatorEmployeeId: row.evaluatorEmployeeId,
-          evaluateeEmployeeId: row.evaluateeEmployeeId,
-        };
-      },
-      update: async ({ where, data }) => {
-        const idx = world.evalAssignments.findIndex((a) => a.id === where.id);
-        world.evalAssignments[idx] = { ...world.evalAssignments[idx], ...data };
-        return world.evalAssignments[idx];
-      },
-      updateMany: async () => ({ count: world.evalAssignments.length }),
-    },
-    performanceEvaluationItem: { count: async () => 0 },
-    competencyAssessmentItem: { count: async () => 0 },
     auditLog: {
       create: async ({ data }) => {
         world.audits.push(data);

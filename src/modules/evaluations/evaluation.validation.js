@@ -1,116 +1,430 @@
-import { createError } from "../../errors/error.js";
+const uuid = { type: "string", format: "uuid" };
 
-export const FORCE_ALLOWED_ASSIGNMENT_STATUSES = new Set(["PENDING", "IN_PROGRESS"]);
-export const FORCE_ALLOWED_CYCLE_STATUSES = new Set(["DRAFT", "SCHEDULED", "ACTIVE"]);
-
-export const POSITION_JOB_SNAPSHOT_STATUSES = new Set([
-  "VALID",
-  "INVALID",
-  "NOT_APPLICABLE",
-]);
-
-export const toDateOnly = (value) => {
-  if (value == null) {
-    return new Date().toISOString().slice(0, 10);
-  }
-  if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
-  }
-  return String(value).slice(0, 10);
+export const companyIdParamsSchema = {
+  type: "object",
+  required: ["companyId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+  },
 };
 
-export const isStoredProfileSnapshot = (snapshot) => {
-  if (snapshot == null || typeof snapshot !== "object") {
-    return false;
-  }
-  if (snapshot.schemaVersion === 1) {
-    return true;
-  }
-  if (snapshot.profileResolution != null) {
-    return true;
-  }
-  if (snapshot.capturedAt != null) {
-    return true;
-  }
-  return false;
+export const cycleIdParamsSchema = {
+  type: "object",
+  required: ["companyId", "cycleId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    cycleId: uuid,
+  },
 };
 
-export const parseSnapshotAsOfDate = (value, fieldName = "asOfDate") => {
-  if (value == null || value === "") {
-    return null;
-  }
-  const normalized = String(value).slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
-    throw createError(`${fieldName} نامعتبر است`, 400, "INVALID_AS_OF_DATE");
-  }
-  return normalized;
+export const assignmentIdParamsSchema = {
+  type: "object",
+  required: ["companyId", "assignmentId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    assignmentId: uuid,
+  },
 };
 
-export const validateSnapshotAsOfDate = (cycle, asOfDate) => {
-  const asOf = parseSnapshotAsOfDate(asOfDate, "تاریخ مبنای Resolve");
-  const start = toDateOnly(cycle.startDate);
-  const end = toDateOnly(cycle.endDate);
-  const today = new Date().toISOString().slice(0, 10);
-
-  if (asOf < start || asOf > end) {
-    throw createError(
-      "تاریخ مبنای Resolve باید در بازه دوره ارزیابی باشد",
-      400,
-      "AS_OF_DATE_OUT_OF_CYCLE",
-    );
-  }
-  if (asOf > today) {
-    throw createError(
-      "تاریخ مبنای Resolve نمی‌تواند بعد از امروز باشد",
-      400,
-      "AS_OF_DATE_FUTURE",
-    );
-  }
-  return asOf;
+export const assignmentIdOnlyParamsSchema = {
+  type: "object",
+  required: ["assignmentId"],
+  additionalProperties: false,
+  properties: {
+    assignmentId: uuid,
+  },
 };
 
-export const assertForceSnapshotAllowed = (assignment, cycle) => {
-  if (!FORCE_ALLOWED_ASSIGNMENT_STATUSES.has(assignment.status)) {
-    throw createError(
-      "بازنویسی Snapshot در وضعیت فعلی تخصیص مجاز نیست",
-      409,
-      "SNAPSHOT_FORCE_LIFECYCLE_BLOCKED",
-    );
-  }
-  if (!FORCE_ALLOWED_CYCLE_STATUSES.has(cycle.status)) {
-    throw createError(
-      "بازنویسی Snapshot در وضعیت فعلی چرخه مجاز نیست",
-      409,
-      "SNAPSHOT_FORCE_CYCLE_BLOCKED",
-    );
-  }
+const dateOnly = { type: "string", format: "date" };
+const dateTime = { type: "string", format: "date-time" };
+
+export const createCycleBodySchema = {
+  type: "object",
+  required: [
+    "name",
+    "startDate",
+    "endDate",
+    "initialEndsAt",
+    "duringEndsAt",
+    "finalEndsAt",
+  ],
+  additionalProperties: false,
+  properties: {
+    name: { type: "string", minLength: 1, maxLength: 300 },
+    description: { type: "string", maxLength: 5000 },
+    purpose: { type: "string", maxLength: 5000 },
+    startDate: dateOnly,
+    endDate: dateOnly,
+    initialEndsAt: dateTime,
+    duringEndsAt: dateTime,
+    finalEndsAt: dateTime,
+  },
 };
 
-export const assertPositionJobRequirementForSnapshot = (
-  status,
-  { allowNotApplicableSnapshot = false },
-) => {
-  if (!status || !POSITION_JOB_SNAPSHOT_STATUSES.has(status)) {
-    throw createError(
-      "وضعیت ارتباط پست و شغل برای Snapshot مشخص نیست",
-      409,
-      "PROFILE_SNAPSHOT_POLICY_UNRESOLVED",
-    );
-  }
-  if (status === "INVALID") {
-    throw createError(
-      "ثبت Snapshot به‌دلیل نبود ارتباط معتبر پست و شغل مجاز نیست",
-      409,
-      "PROFILE_SNAPSHOT_FORBIDDEN",
-    );
-  }
-  if (status === "NOT_APPLICABLE") {
-    if (!allowNotApplicableSnapshot) {
-      throw createError(
-        "ثبت Snapshot بدون پست یا شغل اصلی نیازمند تأیید صریح allowNotApplicableSnapshot است",
-        409,
-        "PROFILE_SNAPSHOT_NOT_APPLICABLE",
-      );
-    }
-  }
+export const updateCycleBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    name: { type: "string", minLength: 1, maxLength: 300 },
+    description: { type: ["string", "null"], maxLength: 5000 },
+    purpose: { type: ["string", "null"], maxLength: 5000 },
+    startDate: dateOnly,
+    endDate: dateOnly,
+    initialEndsAt: dateTime,
+    duringEndsAt: dateTime,
+    finalEndsAt: dateTime,
+  },
+};
+
+const relationships = [
+  "TOP_DOWN",
+  "BOTTOM_UP",
+  "PEER",
+  "INTERNAL_CUSTOMER",
+  "EXTERNAL_CUSTOMER",
+];
+
+const participantSelectionProperties = {
+  relationship: { type: "string", enum: relationships },
+  departmentIds: {
+    type: "array",
+    items: uuid,
+    maxItems: 200,
+  },
+  employeeIds: {
+    type: "array",
+    items: uuid,
+    maxItems: 5000,
+  },
+  includeDescendants: { type: "boolean" },
+};
+
+export const previewParticipantsBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    ...participantSelectionProperties,
+    allEligible: { type: "boolean" },
+  },
+};
+
+const assignmentPairInputSchema = {
+  type: "object",
+  required: ["evaluateeEmployeeId"],
+  additionalProperties: false,
+  properties: {
+    evaluateeEmployeeId: uuid,
+    evaluatorEmployeeId: uuid,
+    source: {
+      type: "string",
+      enum: [
+        "POSITION_MANAGER",
+        "POSITION_HIERARCHY",
+        "DEPARTMENT_MANAGER",
+        "MANUAL",
+      ],
+    },
+    externalContact: {
+      type: "object",
+      required: ["displayName", "email"],
+      additionalProperties: false,
+      properties: {
+        displayName: { type: "string", minLength: 1, maxLength: 200 },
+        email: { type: "string", format: "email", maxLength: 255 },
+        organization: { type: "string", maxLength: 300 },
+        phone: { type: "string", maxLength: 50 },
+      },
+    },
+  },
+};
+
+export const syncParticipantsBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    relationship: { type: "string", enum: relationships },
+    assignments: {
+      type: "array",
+      items: assignmentPairInputSchema,
+      maxItems: 10000,
+    },
+    allEligible: { type: "boolean" },
+  },
+};
+
+const adminFormRelationships = [
+  "BOTTOM_UP",
+  "PEER",
+  "INTERNAL_CUSTOMER",
+  "EXTERNAL_CUSTOMER",
+];
+
+const questionTypes = [
+  "TEXT",
+  "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
+  "YES_NO",
+  "RATING_SCALE",
+];
+
+export const templateIdParamsSchema = {
+  type: "object",
+  required: ["companyId", "templateId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    templateId: uuid,
+  },
+};
+
+export const createFormTemplateBodySchema = {
+  type: "object",
+  required: ["relationship"],
+  additionalProperties: false,
+  properties: {
+    relationship: { type: "string", enum: adminFormRelationships },
+    title: { type: "string", minLength: 1, maxLength: 300 },
+  },
+};
+
+export const updateFormTemplateBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    title: { type: "string", minLength: 1, maxLength: 300 },
+  },
+};
+
+const questionInputSchema = {
+  type: "object",
+  required: ["questionType", "prompt"],
+  additionalProperties: false,
+  properties: {
+    questionType: { type: "string", enum: questionTypes },
+    prompt: { type: "string", minLength: 1, maxLength: 5000 },
+    required: { type: "boolean" },
+    config: { type: "object" },
+  },
+};
+
+export const replaceFormTemplateQuestionsBodySchema = {
+  type: "object",
+  required: ["questions"],
+  additionalProperties: false,
+  properties: {
+    questions: {
+      type: "array",
+      maxItems: 200,
+      items: questionInputSchema,
+    },
+  },
+};
+
+const ratingLevelSchema = {
+  type: "object",
+  required: ["score", "label", "description"],
+  additionalProperties: false,
+  properties: {
+    score: { type: "integer", minimum: 1, maximum: 5 },
+    label: { type: "string", minLength: 1, maxLength: 120 },
+    description: { type: "string", minLength: 1, maxLength: 2000 },
+  },
+};
+
+const goalInputSchema = {
+  type: "object",
+  required: ["title", "successCriteria", "ratingScale"],
+  additionalProperties: false,
+  properties: {
+    id: { type: "string", format: "uuid" },
+    title: { type: "string", minLength: 1, maxLength: 300 },
+    successCriteria: { type: "string", minLength: 1, maxLength: 5000 },
+    ratingScale: {
+      type: "object",
+      required: ["levels"],
+      additionalProperties: false,
+      properties: {
+        levels: {
+          type: "array",
+          minItems: 5,
+          maxItems: 5,
+          items: ratingLevelSchema,
+        },
+      },
+    },
+  },
+};
+
+export const suggestGoalsBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    userPrompt: { type: "string", maxLength: 4000 },
+    goalCount: { type: "integer", minimum: 2, maximum: 6 },
+  },
+};
+
+export const evidenceIdParamsSchema = {
+  type: "object",
+  required: ["companyId", "assignmentId", "evidenceId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    assignmentId: uuid,
+    evidenceId: uuid,
+  },
+};
+
+export const createInteractionBodySchema = {
+  type: "object",
+  required: ["rawContent"],
+  additionalProperties: false,
+  properties: {
+    rawContent: { type: "string", minLength: 3, maxLength: 8000 },
+  },
+};
+
+export const createEvidenceBodySchema = {
+  type: "object",
+  required: ["title"],
+  additionalProperties: false,
+  properties: {
+    title: { type: "string", minLength: 1, maxLength: 300 },
+    description: { type: "string", maxLength: 8000 },
+    category: {
+      type: "string",
+      enum: ["ACTIVITY", "ACHIEVEMENT", "OBSERVATION", "OTHER"],
+    },
+    fileId: { type: "string", format: "uuid" },
+  },
+};
+
+export const updateEvidenceBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    title: { type: "string", minLength: 1, maxLength: 300 },
+    description: { type: ["string", "null"], maxLength: 8000 },
+    category: {
+      type: "string",
+      enum: ["ACTIVITY", "ACHIEVEMENT", "OBSERVATION", "OTHER"],
+    },
+    fileId: { type: ["string", "null"], format: "uuid" },
+  },
+};
+
+export const generateSelfAssessmentBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    userPrompt: { type: "string", maxLength: 4000 },
+  },
+};
+
+export const selfAssessmentResponsesBodySchema = {
+  type: "object",
+  required: ["responses"],
+  additionalProperties: false,
+  properties: {
+    responses: { type: "object" },
+  },
+};
+
+export const submitSelfAssessmentBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    responses: { type: "object" },
+  },
+};
+
+export const generateFinalFormBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    userPrompt: { type: "string", maxLength: 4000 },
+  },
+};
+
+export const finalFormResponsesBodySchema = {
+  type: "object",
+  required: ["responses"],
+  additionalProperties: false,
+  properties: {
+    responses: { type: "object" },
+  },
+};
+
+export const submitFinalFormBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    responses: { type: "object" },
+  },
+};
+
+export const externalFinalFormResponsesBodySchema = {
+  type: "object",
+  required: ["responses"],
+  additionalProperties: false,
+  properties: {
+    responses: { type: "object" },
+  },
+};
+
+export const submitExternalFinalFormBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    responses: { type: "object" },
+  },
+};
+
+export const runAnalysisBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    forceRetry: { type: "boolean" },
+  },
+};
+
+export const issueExternalAccessBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    expiresAt: { type: "string", format: "date-time" },
+    revokeExisting: { type: "boolean" },
+  },
+};
+
+export const replaceGoalsBodySchema = {
+  type: "object",
+  required: ["goals"],
+  additionalProperties: false,
+  properties: {
+    goals: {
+      type: "array",
+      minItems: 1,
+      maxItems: 12,
+      items: goalInputSchema,
+    },
+  },
+};
+
+export const updateAssignmentBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    relationship: { type: "string", enum: relationships },
+    evaluatorEmployeeId: { type: ["string", "null"], format: "uuid" },
+    evaluatorExternalContactId: { type: ["string", "null"], format: "uuid" },
+    clearEvaluator: { type: "boolean" },
+  },
 };

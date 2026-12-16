@@ -1,0 +1,37 @@
+فاز ۰ — آماده‌سازی
+==================
+
+هدف: زمینهٔ repo و دیتابیس برای فازهای بعد، بدون منطق کسب‌وکار ارزیابی.
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] تأیید نهایی اسکیمای Prisma ارزیابی — در فاز ۱ (migration اول توسط شما).
+[x] ثبت مجوزهای evaluation.* در permissions.catalog.js (یا seed):
+      evaluation.cycles.read / write
+      evaluation.assignments.read / write
+      evaluation.templates.read / write  (برای فاز ۲)
+      evaluation.participation.read / write (برای کارمند در فازهای بعد)
+[x] اتصال ماژول evaluations به app.js (GET .../evaluation/health).
+[x] الگوی tenant gate: middleware/evaluationTenantGate.js
+[x] پوشه src/modules/evaluations/ با ساختار: routes, controller, service, validation, authorization.
+
+────────────────────────────────────────
+Frontend — باید اتفاق بیفتد
+────────────────────────────────────────
+[ ] آیتم منو «ارزیابی» (فرانت — عمداً به تعویق).
+[ ] مسیر /evaluation (فرانت — عمداً به تعویق).
+
+────────────────────────────────────────
+تست قبل از فاز ۱
+────────────────────────────────────────
+[ ] prisma migrate dev بدون خطا.
+[ ] prisma validate.
+[ ] کاربر COMPANY_ADMIN مجوز evaluation.cycles.read دارد (seed).
+
+────────────────────────────────────────
+عمداً خارج از scope این فاز
+────────────────────────────────────────
+Assignment، AI، فرم، اهداف دوره.
+ خب فاز 0 رو انجام بده اگر   تغییر دادی توی دیتابیس  migration نزن بگو خودم میزنم اگر 
+ تست نوشتی اجرا نکن دستورش رو بده خودم میزنم بیلد هم توی  فرانت نگیر

@@ -1,10 +1,10 @@
 import { createError } from "../../errors/error.js";
 import { normalizeNullableText, normalizeText } from "../../utils/text.js";
 import {
-  ASSIGNABLE_PERMISSION_CODES,
   GLOBAL_SYSTEM_ROLE_CODES,
   PERMISSION_CATALOG,
   isAssignablePermission,
+  isAssignableToCustomRoles,
 } from "./permissions.catalog.js";
 import {
   assertCompanyAdmin,
@@ -42,13 +42,23 @@ const mapRole = (role) => ({
   })),
 });
 
+const mapCatalogItem = (item) => ({
+  code: item.code,
+  module: item.module,
+  action: item.action,
+  description: item.description,
+  assignableToCustomRoles: isAssignableToCustomRoles(item.code),
+  systemManaged: item.systemManaged === true,
+});
+
 export const listAssignablePermissions = () =>
-  PERMISSION_CATALOG.filter((item) => item.assignable).map((item) => ({
-    code: item.code,
-    module: item.module,
-    action: item.action,
-    description: item.description,
-  }));
+  PERMISSION_CATALOG.filter((item) => isAssignableToCustomRoles(item.code)).map(
+    mapCatalogItem,
+  );
+
+/** Full catalog for role management UI (includes system-managed, non-selectable entries). */
+export const listPermissionCatalog = () =>
+  PERMISSION_CATALOG.map(mapCatalogItem);
 
 export const listCompanyRoles = async (prisma, { companyId, actorUserId }) => {
   await assertCompanyAdmin(prisma, actorUserId, companyId);
@@ -148,7 +158,7 @@ export const replaceCompanyRolePermissions = async (
     }
 
     for (const code of uniqueCodes) {
-      if (!isAssignablePermission(code)) {
+      if (!isAssignableToCustomRoles(code) || !isAssignablePermission(code)) {
         throw createError(
           "مجوز حساس سیستمی به نقش سفارشی قابل انتساب نیست",
           400,

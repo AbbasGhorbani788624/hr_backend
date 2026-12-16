@@ -1,0 +1,86 @@
+فاز ۱ — دوره ارزیابی و تخصیص (Assignment)
+==========================================
+
+هدف: Company Admin دوره بسازد، افراد را مشمول کند، ارزیاب و نوع رابطه را تعیین کند.
+هنوز: AI، اهداف دوره، فرم Admin، تعامل، گزارش نهایی.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] Department.is_sales_unit (boolean, default false).
+[x] EvaluationCycle (وضعیت، تاریخ کل دوره، initialEndsAt, duringEndsAt, finalEndsAt).
+[x] EvaluationAssignment (relationship, evaluatee, evaluator employee XOR external contact).
+[x] EvaluationAssignmentPhase (سه ردیف INITIAL / DURING / FINAL با opensAt/closesAt).
+[x] EvaluationExternalContact (فقط اگر از الان schema کامل می‌زنید؛ UI می‌تواند بعداً باشد).
+[x] CHECK: evaluator employee XOR external؛ evaluator ≠ evaluatee.
+[x] UNIQUE(company_id, cycle_id, evaluatee_employee_id, evaluator_employee_id)
+    و کلید یکتای معادل برای ارزیاب خارجی؛ چند ارزیاب برای یک فرد پشتیبانی می‌شود.
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] POST/GET/PATCH evaluation-cycles (فقط DRAFT قابل ویرایش گسترده).
+[x] انتخاب مشمولین و پیش‌نمایش:
+      - یک یا چند دپارتمان
+      - افراد تکی
+      - ترکیب موارد بالا
+      - انتخاب مدیرانهٔ شمول زیرواحدها
+      - هیچ گزینهٔ «همه کارکنان» وجود ندارد.
+[x] POST /participants/preview فقط پیشنهادها، منبع و هشدارها را برمی‌گرداند و چیزی نمی‌نویسد.
+[x] POST /participants فقط جفت‌های صریح و بازبینی‌شده را ثبت می‌کند.
+[x] TOP_DOWN از رابطه مدیریتی پست و مدیر واحد/واحد بالادست استفاده می‌کند.
+    سلسله‌مراتب Job و نقش COMPANY_ADMIN منبع یا fallback خودکار نیستند.
+[x] ارزیاب نامشخص باید دستی تعیین شود؛ چند ارزیاب با چند Assignment ثبت می‌شوند.
+[x] orgSnapshot (JSON) هنگام ایجاد Assignment (دپارتمان/پست/شغل در زمان تخصیص).
+[x] GET لیست assignments دوره برای Admin.
+[x] GET assignment تکی با RBAC (Admin / evaluator / evaluatee همان assignment).
+[x] ACTIVE کردن دوره:
+      - POST .../evaluation-cycles/:cycleId/activate
+      - فقط اگر همه assignmentها relationship و evaluator معتبر دارند
+        (بدون الزام قالب فرم — آن در فاز ۲ است).
+[x] بعد از ACTIVE: ممنوعیت تغییر evaluator و relationship.
+[x] Audit log برای ایجاد/ویرایش دوره و assignment.
+
+API (پیشوند: /api/companies/:companyId):
+  POST   /evaluation-cycles
+  GET    /evaluation-cycles
+  GET    /evaluation-cycles/:cycleId
+  PATCH  /evaluation-cycles/:cycleId
+  POST   /evaluation-cycles/:cycleId/activate
+  POST   /evaluation-cycles/:cycleId/participants/preview (read-only)
+  POST   /evaluation-cycles/:cycleId/participants
+  GET    /evaluation-cycles/:cycleId/assignments
+  GET    /evaluation-assignments/:assignmentId
+  PATCH  /evaluation-assignments/:assignmentId
+  DELETE /evaluation-assignments/:assignmentId (فقط DRAFT)
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] Admin: فهرست دوره‌ها، ایجاد/ویرایش draft (نام، تاریخ، مهلت سه فاز).
+[ ] Admin: wizard یا تب «مشمولین» + جدول Assignment (نام، رابطه، ارزیاب، وضعیت).
+[ ] Admin: انتخاب دستی ارزیاب و relationship قبل از فعال‌سازی (فعلاً بدون ACTIVE اگر فاز ۲ نیست).
+
+────────────────────────────────────────
+تست قبل از فاز ۲
+────────────────────────────────────────
+[x] دو Assignment برای یک evaluatee در یک cycle → خطا (UNIQUE DB + sync فقط افزودن جدید).
+[x] evaluator = evaluatee → خطا (SELF_EVALUATION).
+[x] کاربر شرکت دیگر → 403 (tenant gate).
+[x] evaluatee فقط assignment خودش را می‌بیند؛ evaluator فقط آن‌هایی که ارزیاب است.
+[x] node --test برای routes/authorization همین فاز.
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«دوره draft با لیست کارکنان و ارزیاب‌های تعیین‌شده»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+npx prisma validate
+npx prisma migrate dev   # یا اعمال migration 20261215140000_evaluation_360_phase1
+npx prisma generate
+node seed.js             # اگر permissionهای evaluation از قبل seed نشده
+cd backend && node --test tests/evaluation.routes.test.js tests/evaluation-phase1.routes.test.js tests/evaluation-assignment.unit.test.js
+

@@ -27,6 +27,7 @@ const departmentSelect = {
   process: true,
   supplementaryDescription: true,
   managerPositionId: true,
+  isSalesUnit: true,
   status: true,
   createdAt: true,
   updatedAt: true,

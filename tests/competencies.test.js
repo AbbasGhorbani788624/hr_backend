@@ -38,8 +38,6 @@ const selectedCompetency = (competency) => ({
     departmentCompetencies: competency.departmentCompetencies ?? 0,
     personCompetencies: competency.personCompetencies ?? 0,
     employeeCompetencies: competency.employeeCompetencies ?? 0,
-    performanceEvaluationItems: competency.performanceEvaluationItems ?? 0,
-    competencyAssessmentItems: competency.competencyAssessmentItems ?? 0,
     developmentPlans: competency.developmentPlans ?? 0,
     profileCompetencyEntries: competency.profileCompetencyEntries ?? 0,
   },
@@ -82,10 +80,22 @@ const createPrismaMock = () => {
         ? { id: where.id, name: "شرکت آزمون" }
         : null,
   },
-  companyCompetency: { findMany: async () => [] },
-  departmentCompetency: { findMany: async () => [] },
-  positionCompetency: { findMany: async () => [] },
-  jobCompetency: { findMany: async () => [] },
+  companyCompetency: {
+    findMany: async () => [],
+    deleteMany: async () => ({ count: 0 }),
+  },
+  departmentCompetency: {
+    findMany: async () => [],
+    deleteMany: async () => ({ count: 0 }),
+  },
+  positionCompetency: {
+    findMany: async () => [],
+    deleteMany: async () => ({ count: 0 }),
+  },
+  jobCompetency: {
+    findMany: async () => [],
+    deleteMany: async () => ({ count: 0 }),
+  },
   jobCareerPathCompetency: { findMany: async () => [] },
   personCompetency: { findMany: async () => [] },
   employeeCompetency: {
@@ -112,8 +122,6 @@ const createPrismaMock = () => {
   },
   competencyDevelopmentPlan: { findMany: async () => [] },
   profileCompetencyEntry: { findMany: async () => [] },
-  performanceEvaluationItem: { findMany: async () => [] },
-  competencyAssessmentItem: { findMany: async () => [] },
   competency: {
     findFirst: async ({ where }) => {
       const competency = records.find(

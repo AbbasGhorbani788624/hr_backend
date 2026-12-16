@@ -129,50 +129,21 @@ const lockAssignmentForOperation = async (
 };
 
 const countOperationalDependencies = async (tx, assignmentId) => {
-  const [
-    profileSections,
-    performanceGoals,
-    performanceEvaluations,
-    competencyAssessments,
-    evaluationAssignments,
-  ] = await Promise.all([
-    tx.profileSection.count({
-      where: {
-        positionAssignmentId: assignmentId,
-        OR: [
-          { description: { not: null } },
-          { completionPercent: { gt: 0 } },
-          { aiStatus: { not: "PENDING" } },
-          { performanceEntries: { some: {} } },
-          { competencyEntries: { some: {} } },
-        ],
-      },
-    }),
-    tx.performanceGoal.count({
-      where: { positionAssignmentId: assignmentId },
-    }),
-    tx.performanceEvaluation.count({
-      where: { positionAssignmentId: assignmentId },
-    }),
-    tx.competencyAssessment.count({
-      where: { positionAssignmentId: assignmentId },
-    }),
-    tx.evaluationAssignment.count({
-      where: {
-        OR: [
-          { evaluatorPositionAssignmentId: assignmentId },
-          { evaluateePositionAssignmentId: assignmentId },
-        ],
-      },
-    }),
-  ]);
+  const profileSections = await tx.profileSection.count({
+    where: {
+      positionAssignmentId: assignmentId,
+      OR: [
+        { description: { not: null } },
+        { completionPercent: { gt: 0 } },
+        { aiStatus: { not: "PENDING" } },
+        { performanceEntries: { some: {} } },
+        { competencyEntries: { some: {} } },
+      ],
+    },
+  });
 
   return {
     profileSections,
-    performanceGoals,
-    performanceEvaluations,
-    competencyAssessments,
-    evaluationAssignments,
   };
 };
 
@@ -190,8 +161,8 @@ const assertNoOperationalDependencies = async (
     const isDelete = operation === "delete";
     throw createError(
       isDelete
-        ? "این انتساب دارای سوابق عملکرد یا شایستگی است؛ حذف از فهرست مجاز نیست. برای پایان فعالیت از گزینه «پایان فعالیت در این پست» استفاده کنید."
-        : "این انتساب دارای اطلاعات یا ارزیابی وابسته است؛ برای حفظ تاریخچه، انتساب جدید ایجاد کنید",
+        ? "این انتساب دارای سابقه پروفایل است؛ حذف از فهرست مجاز نیست. برای پایان فعالیت از گزینه «پایان فعالیت در این پست» استفاده کنید."
+        : "این انتساب دارای اطلاعات پروفایل وابسته است؛ برای حفظ تاریخچه، انتساب جدید ایجاد کنید",
       409,
       isDelete
         ? "POSITION_ASSIGNMENT_DELETE_BLOCKED_BY_HISTORY"

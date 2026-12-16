@@ -37,6 +37,10 @@ const positionProperties = {
 
   title: nonEmptyString,
 
+  purpose: {
+    anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }],
+  },
+
   description: {
     anyOf: [{ type: "string", maxLength: 2000 }, { type: "null" }],
   },

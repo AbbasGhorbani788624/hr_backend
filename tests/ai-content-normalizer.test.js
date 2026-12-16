@@ -424,6 +424,34 @@ describe("AI response content normalizer and validator", () => {
     assert.deepEqual(validateAIResponse(response), []);
   });
 
+  it("coerces a card that carries form fields into a form block", () => {
+    const response = normalize([
+      {
+        type: "card",
+        title: "آزمون نمونه",
+        description: "گزینه را انتخاب کنید.",
+        fields: [
+          {
+            fieldType: "select",
+            name: "q1",
+            label: "سؤال ۱",
+            options: [
+              { value: "1", label: "بله" },
+              { value: "2", label: "خیر" },
+            ],
+          },
+        ],
+        submitLabel: "ارسال",
+      },
+    ]);
+
+    assert.equal(response.blocks[0].status, "complete");
+    assert.equal(response.blocks[0].type, "form");
+    assert.equal(response.blocks[0].content.title, "آزمون نمونه");
+    assert.equal(response.blocks[0].content.fields[0].name, "q1");
+    assert.deepEqual(validateAIResponse(response), []);
+  });
+
   it("keeps a form with valid fields when an unsupported field must be omitted", () => {
     const response = normalize([
       {

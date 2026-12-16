@@ -17,7 +17,6 @@ export const GOAL_DEFINITION_ACTIONS = {
   APPROVE: "approve",
   DELETE: "delete",
   ALIGNMENT_WRITE: "alignment_write",
-  LINK_OPERATIONAL: "link_operational",
 };
 
 const PROTECTED_DEFINITION_STATUSES = new Set(["ACTIVE", "PENDING_APPROVAL"]);
@@ -47,8 +46,6 @@ const permissionForAction = (action) => {
       return PERMISSIONS.GOALS_DEFINITIONS_DELETE;
     case GOAL_DEFINITION_ACTIONS.ALIGNMENT_WRITE:
       return PERMISSIONS.GOALS_DEFINITIONS_ALIGNMENT;
-    case GOAL_DEFINITION_ACTIONS.LINK_OPERATIONAL:
-      return PERMISSIONS.GOALS_DEFINITIONS_LINK_OPERATIONAL;
     default:
       return null;
   }
@@ -369,18 +366,6 @@ export const assertGoalDefinitionActor = async (
     throw createError("پروفایل سازمانی پیدا نشد", 404, "ENTITY_PROFILE_NOT_FOUND");
   }
 
-  if (action === GOAL_DEFINITION_ACTIONS.LINK_OPERATIONAL) {
-    const linkPermission = permissionForAction(action);
-    const allowed =
-      (await isCompanyAdmin(tx, userId, companyId)) ||
-      (linkPermission &&
-        (await userHasPermission(tx, userId, companyId, linkPermission)));
-    if (!allowed) {
-      throw createError("دسترسی به این عملیات مجاز نیست", 403, "FORBIDDEN");
-    }
-    return;
-  }
-
   let allowed = false;
 
   if (action === GOAL_DEFINITION_ACTIONS.READ) {
@@ -427,8 +412,7 @@ export const assertGoalDefinitionActor = async (
 
   if (
     profile.contentSource === "AI" &&
-    action !== GOAL_DEFINITION_ACTIONS.READ &&
-    action !== GOAL_DEFINITION_ACTIONS.LINK_OPERATIONAL
+    action !== GOAL_DEFINITION_ACTIONS.READ
   ) {
     throw createError(
       "تغییر محتوای متعلق به هوش مصنوعی از مسیر مدیریتی مجاز نیست",

@@ -5,7 +5,7 @@ import {
   hashPassword,
   hashToken,
 } from "../../utils/auth.js";
-import { assertSuperAdmin } from "../../middleware/superAdmin.js";
+import { assertSuperAdmin } from "../super-admin/security/access.js";
 import { normalizeEmail, normalizeText } from "../../utils/text.js";
 
 const ACCESS_TOKEN_TTL = "15m";
@@ -578,6 +578,12 @@ export const changePassword = async (
     select: {
       passwordHash: true,
       isActive: true,
+      companyRoles: {
+        where: { companyId: null },
+        select: {
+          role: { select: { code: true, companyId: true } },
+        },
+      },
     },
   });
 
@@ -586,6 +592,20 @@ export const changePassword = async (
       "کاربر پیدا نشد یا حساب کاربری غیرفعال است",
       401,
       "USER_NOT_FOUND",
+    );
+  }
+
+  if (
+    user.companyRoles?.some(
+      (assignment) =>
+        assignment.role?.companyId === null &&
+        assignment.role?.code === "SUPER_ADMIN",
+    )
+  ) {
+    throw createError(
+      "برای تغییر گذرواژهٔ Super Admin از بخش امنیت حساب استفاده کنید",
+      403,
+      "SUPER_ADMIN_SECURITY_REQUIRED",
     );
   }
 

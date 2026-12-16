@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   approveGoalDefinition,
   createGoalDefinition,
-  linkOperationalGoalToDefinition,
   updateGoalDefinition,
 } from "../src/modules/goal-definitions/goal-definition.service.js";
 
@@ -29,8 +28,6 @@ const performanceProfile = (overrides = {}) => ({
 
 const authPrisma = (profile, options = {}) => {
   const definitions = [];
-  const goals = [];
-
   return {
     entityProfile: {
       findFirst: async () => profile,
@@ -72,19 +69,6 @@ const authPrisma = (profile, options = {}) => {
           };
         }
         return null;
-      },
-    },
-    performanceGoal: {
-      findFirst: async () =>
-        goals[0] ?? {
-          id: "goal-1",
-          companyId,
-          goalDefinitionId: null,
-          definitionSnapshot: { title: "قدیم", capturedAt: "2020-01-01" },
-        },
-      update: async ({ data }) => {
-        Object.assign(goals[0] ?? {}, data);
-        return goals[0] ?? data;
       },
     },
     goalAlignment: { count: async () => 0 },
@@ -182,46 +166,4 @@ test("create requires PERFORMANCE section", async () => {
       }),
     (error) => error.code === "ENTITY_PROFILE_PERFORMANCE_SECTION_REQUIRED",
   );
-});
-
-test("link operational goal rejects non-ACTIVE definition", async () => {
-  const prisma = authPrisma(performanceProfile({ status: "ACTIVE" }));
-  prisma.performanceGoalDefinition.findFirst = async () => ({
-    id: "def-1",
-    companyId,
-    profileId,
-    status: "DRAFT",
-    source: "MANAGER",
-    title: "x",
-  });
-
-  await assert.rejects(
-    () =>
-      linkOperationalGoalToDefinition(prisma, {
-        companyId,
-        performanceGoalId: "goal-1",
-        goalDefinitionId: "def-1",
-        actorUserId: adminId,
-      }),
-    (error) => error.code === "GOAL_DEFINITION_NOT_ACTIVE",
-  );
-});
-
-test("snapshot on operational goal is not auto-updated by definition service", async () => {
-  const originalSnapshot = { title: "قدیم", capturedAt: "2020-01-01" };
-  const prisma = authPrisma(performanceProfile({ status: "ACTIVE" }));
-  prisma.performanceGoal.findFirst = async () => ({
-    id: "goal-1",
-    companyId,
-    definitionSnapshot: originalSnapshot,
-  });
-
-  const result = await linkOperationalGoalToDefinition(prisma, {
-    companyId,
-    performanceGoalId: "goal-1",
-    goalDefinitionId: null,
-    actorUserId: adminId,
-  });
-
-  assert.equal(result.definitionSnapshot, null);
 });

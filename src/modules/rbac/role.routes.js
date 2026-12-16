@@ -51,6 +51,12 @@ export default async function roleRoutes(fastify) {
   );
 
   fastify.get(
+    "/permissions/catalog",
+    { schema: { params: companyIdParams }, preHandler: companyAdminAuth },
+    roleController.listPermissionsCatalog,
+  );
+
+  fastify.get(
     "/roles",
     { schema: { params: companyIdParams }, preHandler: companyAdminAuth },
     roleController.listRoles,

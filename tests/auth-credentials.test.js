@@ -234,6 +234,9 @@ test("updateSuperAdminProfile updates the account name and email with password c
         Object.assign(person, data);
       },
     },
+    employee: {
+      findFirst: async () => null,
+    },
     $transaction: async (callback) => callback(prisma),
   };
 

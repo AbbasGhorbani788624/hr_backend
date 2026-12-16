@@ -332,42 +332,6 @@ test("Phase 8.3.1 — full five-level matrix via HTTP + Prisma", async (t) => {
     "expected JOB competency lines",
   );
 
-  const cycleRes = await api(cookies, "POST", `${prefix}/evaluation-cycles`, {
-    name: `Cycle ${tag}`,
-    evaluationCategory: "PERFORMANCE",
-    periodType: "ANNUAL",
-    startDate: "2024-01-01",
-    endDate: "2024-12-31",
-    status: "ACTIVE",
-    allowSelf: true,
-  });
-  assert.equal(cycleRes.statusCode, 201, cycleRes.payload);
-  const cycleId = parseData(cycleRes).id;
-
-  const evalAssignRes = await api(
-    cookies,
-    "POST",
-    `${prefix}/evaluation-cycles/${cycleId}/assignments`,
-    {
-      evaluatorEmployeeId: adminEmployee.id,
-      evaluateeEmployeeId: adminEmployee.id,
-      evaluationDirection: "SELF",
-      evaluateePositionAssignmentId: positionAssignmentId,
-    },
-  );
-  assert.equal(evalAssignRes.statusCode, 201, evalAssignRes.payload);
-  const evaluationAssignmentId = parseData(evalAssignRes).id;
-
-  const snapRes = await api(
-    cookies,
-    "POST",
-    `${prefix}/evaluation-assignments/${evaluationAssignmentId}/profile-snapshot?asOfDate=${asOfDate}`,
-  );
-  assertOk(snapRes, "profile snapshot");
-  const snapshotPayload = parseData(snapRes);
-  const capturedGoals = snapshotPayload.snapshot?.profileResolution?.goals ?? [];
-  assert.ok(capturedGoals.length >= 1);
-
   await api(
     cookies,
     "PUT",
@@ -384,20 +348,6 @@ test("Phase 8.3.1 — full five-level matrix via HTTP + Prisma", async (t) => {
   ).catch(() => {
     /* profile ACTIVE — lines may reject; mutate goal title instead */
   });
-
-  await prisma.performanceGoalDefinition.update({
-    where: { id: companyDefId },
-    data: { title: `Mutated after snapshot ${tag}` },
-  });
-
-  const rowAfter = await prisma.evaluationAssignment.findUnique({
-    where: { id: evaluationAssignmentId },
-    select: { snapshot: true },
-  });
-  const frozenTitle = rowAfter.snapshot?.profileResolution?.goals?.find(
-    (g) => g.data?.id === companyDefId,
-  )?.data?.title;
-  assert.equal(frozenTitle, "Company OKR");
 
   const otherCompanyRes = await injectWithCookies(app, superLogin.cookies, {
     method: "POST",

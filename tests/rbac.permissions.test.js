@@ -86,3 +86,8 @@ test("tenant-facing permissions are assignable; rbac.roles.manage is not", () =>
   assert.equal(isAssignablePermission(PERMISSIONS.DEPARTMENTS_READ), true);
   assert.equal(isAssignablePermission(PERMISSIONS.RBAC_ROLES_MANAGE), false);
 });
+
+test("evaluation permissions are not assignable to custom roles", () => {
+  assert.equal(isAssignablePermission(PERMISSIONS.EVALUATION_CYCLES_WRITE), false);
+  assert.equal(isAssignablePermission(PERMISSIONS.EVALUATION_PARTICIPATION_READ), false);
+});

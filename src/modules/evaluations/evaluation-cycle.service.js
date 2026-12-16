@@ -1,290 +1,378 @@
 import { createError } from "../../errors/error.js";
-import { hasOwn } from "../../utils/object.js";
+import { parseDate, parseDateTime } from "../../utils/dates.js";
+import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import {
-  assertCycleCancelAllowed,
-  assertCyclePatchAllowed,
-  assertStatusTransition,
-  buildPatchedCycleDates,
-  assertPatchFieldsForCycleStatus,
-  parseCycleDateOnly,
-  validateCyclePeriod,
-} from "./evaluation-cycle.validation.js";
+  buildTemplateReadinessForRelationships,
+  createFinalAdminSnapshotsForActivation,
+} from "./evaluation-form-snapshot.service.js";
+import { assertCycleScheduleValid } from "./evaluation-phase-schedule.js";
+import { mapCycle } from "./evaluation.serialization.js";
 
-const parseDateOnly = (value, fieldName) => {
-  const parsed = parseCycleDateOnly(value, fieldName);
-  if (!parsed) {
-    throw createError(`${fieldName} الزامی است`, 400, "INVALID_DATE");
+const cycleInclude = {
+  _count: { select: { assignments: true } },
+};
+
+const normalizeCycleDateField = (key, value) => {
+  if (key === "startDate" || key === "endDate") {
+    return parseDate(value);
   }
-  return parsed;
+  if (key.endsWith("EndsAt")) {
+    return parseDateTime(value);
+  }
+  return value;
 };
 
-const cycleSelect = {
-  id: true,
-  companyId: true,
-  name: true,
-  description: true,
-  evaluationCategory: true,
-  periodType: true,
-  startDate: true,
-  endDate: true,
-  evaluationStart: true,
-  evaluationEnd: true,
-  allowTopDown: true,
-  allowBottomUp: true,
-  allowPeer: true,
-  allowSelf: true,
-  peerSelectionMode: true,
-  peerMaxCount: true,
-  peerSameDepartmentOnly: true,
-  peerSameLevelOnly: true,
-  isAnonymous: true,
-  status: true,
-  createdById: true,
-  createdAt: true,
-  updatedAt: true,
+export const createEvaluationCycle = async (prisma, { companyId, body, userId }) => {
+  assertCycleScheduleValid(body);
+
+  const cycle = await prisma.$transaction(async (tx) => {
+    const last = await tx.evaluationCycle.findFirst({
+      where: { companyId },
+      orderBy: { cycleNumber: "desc" },
+      select: { cycleNumber: true },
+    });
+    const cycleNumber = (last?.cycleNumber ?? 0) + 1;
+
+    const row = await tx.evaluationCycle.create({
+      data: {
+        companyId,
+        cycleNumber,
+        name: body.name,
+        description: body.description ?? null,
+        purpose: body.purpose ?? null,
+        status: "DRAFT",
+        startDate: normalizeCycleDateField("startDate", body.startDate),
+        endDate: normalizeCycleDateField("endDate", body.endDate),
+        initialEndsAt: normalizeCycleDateField("initialEndsAt", body.initialEndsAt),
+        duringEndsAt: normalizeCycleDateField("duringEndsAt", body.duringEndsAt),
+        finalEndsAt: normalizeCycleDateField("finalEndsAt", body.finalEndsAt),
+        createdById: userId,
+      },
+      include: cycleInclude,
+    });
+
+    await writeAuditLog(tx, {
+      companyId,
+      userId,
+      action: "EVALUATION_CYCLE_CREATED",
+      entityType: "EVALUATION_CYCLE",
+      entityId: row.id,
+      newValues: { cycleNumber, name: row.name, status: row.status },
+    });
+
+    return row;
+  });
+
+  return mapCycle(cycle);
 };
 
-const mapCycle = (row) => ({
-  ...row,
-  startDate:
-    row.startDate instanceof Date ? row.startDate.toISOString().slice(0, 10) : row.startDate,
-  endDate: row.endDate instanceof Date ? row.endDate.toISOString().slice(0, 10) : row.endDate,
-  evaluationStart:
-    row.evaluationStart instanceof Date
-      ? row.evaluationStart.toISOString()
-      : row.evaluationStart,
-  evaluationEnd:
-    row.evaluationEnd instanceof Date ? row.evaluationEnd.toISOString() : row.evaluationEnd,
-  createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-  updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
-});
-
-const countSnapshotAssignments = (tx, { companyId, cycleId }) =>
-  tx.evaluationAssignment.count({
+export const listEvaluationCycles = async (prisma, { companyId, status }) => {
+  const rows = await prisma.evaluationCycle.findMany({
     where: {
       companyId,
-      cycleId,
-      snapshot: { not: null },
+      ...(status ? { status } : {}),
     },
+    include: cycleInclude,
+    orderBy: [{ cycleNumber: "desc" }],
   });
-
-export const listEvaluationCycles = async (prisma, { companyId, query = {} }) => {
-  const where = { companyId };
-  if (query.status) {
-    where.status = query.status;
-  }
-
-  const rows = await prisma.evaluationCycle.findMany({
-    where,
-    orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
-    select: {
-      ...cycleSelect,
-      _count: { select: { assignments: true } },
-    },
-  });
-
-  return rows.map((row) => ({
-    ...mapCycle(row),
-    assignmentCount: row._count.assignments,
-    _count: undefined,
-  }));
+  return rows.map(mapCycle);
 };
 
 export const getEvaluationCycle = async (prisma, { companyId, cycleId }) => {
   const row = await prisma.evaluationCycle.findFirst({
     where: { id: cycleId, companyId },
-    select: {
-      ...cycleSelect,
-      _count: { select: { assignments: true } },
-    },
+    include: cycleInclude,
   });
   if (!row) {
-    throw createError("چرخه ارزیابی پیدا نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
-  return {
-    ...mapCycle(row),
-    assignmentCount: row._count.assignments,
-  };
+  return mapCycle(row);
 };
 
-export const createEvaluationCycle = async (
+const editableDraftFields = [
+  "name",
+  "description",
+  "purpose",
+  "startDate",
+  "endDate",
+  "initialEndsAt",
+  "duringEndsAt",
+  "finalEndsAt",
+];
+
+export const updateEvaluationCycle = async (
   prisma,
-  { companyId, actorUserId, payload },
+  { companyId, cycleId, body, userId },
 ) => {
-  const startDate = parseDateOnly(payload.startDate, "تاریخ شروع دوره");
-  const endDate = parseDateOnly(payload.endDate, "تاریخ پایان دوره");
-  if (endDate < startDate) {
-    throw createError("تاریخ پایان دوره باید بعد از تاریخ شروع باشد", 400, "INVALID_CYCLE_PERIOD");
+  const current = await prisma.evaluationCycle.findFirst({
+    where: { id: cycleId, companyId },
+  });
+  if (!current) {
+    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+  }
+  if (current.status !== "DRAFT") {
+    throw createError("فقط دوره پیش‌نویس قابل ویرایش است", 409, "CYCLE_NOT_DRAFT");
   }
 
-  const evaluationStart = payload.evaluationStart
-    ? new Date(payload.evaluationStart)
-    : startDate;
-  const evaluationEnd = payload.evaluationEnd
-    ? new Date(payload.evaluationEnd)
-    : endDate;
-  if (evaluationEnd < evaluationStart) {
-    throw createError(
-      "پایان بازه ارزیابی باید بعد از شروع آن باشد",
-      400,
-      "INVALID_EVALUATION_WINDOW",
-    );
+  const merged = { ...current, ...body };
+  assertCycleScheduleValid({
+    startDate: merged.startDate,
+    endDate: merged.endDate,
+    initialEndsAt: merged.initialEndsAt,
+    duringEndsAt: merged.duringEndsAt,
+    finalEndsAt: merged.finalEndsAt,
+  });
+
+  const data = {};
+  for (const key of editableDraftFields) {
+    if (body[key] !== undefined) {
+      data[key] = normalizeCycleDateField(key, body[key]);
+    }
   }
 
-  const created = await prisma.evaluationCycle.create({
-    data: {
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.evaluationCycle.update({
+      where: { id: cycleId },
+      data,
+      include: cycleInclude,
+    });
+
+    await writeAuditLog(tx, {
       companyId,
-      name: payload.name,
-      description: payload.description ?? null,
-      evaluationCategory: payload.evaluationCategory,
-      periodType: payload.periodType,
-      startDate,
-      endDate,
-      evaluationStart,
-      evaluationEnd,
-      allowTopDown: payload.allowTopDown ?? false,
-      allowBottomUp: payload.allowBottomUp ?? false,
-      allowPeer: payload.allowPeer ?? false,
-      allowSelf: payload.allowSelf ?? true,
-      peerSelectionMode: payload.peerSelectionMode ?? null,
-      peerMaxCount: payload.peerMaxCount ?? null,
-      peerSameDepartmentOnly: payload.peerSameDepartmentOnly ?? false,
-      peerSameLevelOnly: payload.peerSameLevelOnly ?? false,
-      isAnonymous: payload.isAnonymous ?? false,
-      status: payload.status ?? "DRAFT",
-      createdById: actorUserId,
-    },
-    select: cycleSelect,
+      userId,
+      action: "EVALUATION_CYCLE_UPDATED",
+      entityType: "EVALUATION_CYCLE",
+      entityId: cycleId,
+      oldValues: {
+        name: current.name,
+        startDate: current.startDate,
+        endDate: current.endDate,
+      },
+      newValues: data,
+    });
+
+    return row;
   });
 
-  return mapCycle(created);
+  return mapCycle(updated);
 };
 
-export const patchEvaluationCycle = async (
+export const deleteEvaluationCycle = async (
   prisma,
-  { companyId, cycleId, userId, patch, ipAddress = null },
-) => {
-  return prisma.$transaction(async (tx) => {
-    const current = await tx.evaluationCycle.findFirst({
+  { companyId, cycleId, userId },
+) =>
+  prisma.$transaction(async (tx) => {
+    const cycle = await tx.evaluationCycle.findFirst({
       where: { id: cycleId, companyId },
-      select: cycleSelect,
-    });
-    assertCyclePatchAllowed(current);
-
-    const hasSnapshotAssignment =
-      (await countSnapshotAssignments(tx, { companyId, cycleId })) > 0;
-    assertPatchFieldsForCycleStatus(current.status, patch, { hasSnapshotAssignment });
-
-    const nextStatus = patch.status ?? current.status;
-    assertStatusTransition(current.status, nextStatus);
-
-    const dates = buildPatchedCycleDates(current, patch);
-
-    const updated = await tx.evaluationCycle.update({
-      where: { id: cycleId },
-      data: {
-        ...(hasOwn(patch, "name") ? { name: patch.name } : {}),
-        ...(hasOwn(patch, "description") ? { description: patch.description } : {}),
-        ...(hasOwn(patch, "evaluationCategory")
-          ? { evaluationCategory: patch.evaluationCategory }
-          : {}),
-        ...(hasOwn(patch, "periodType") ? { periodType: patch.periodType } : {}),
-        ...dates,
-        ...(hasOwn(patch, "allowTopDown") ? { allowTopDown: patch.allowTopDown } : {}),
-        ...(hasOwn(patch, "allowBottomUp") ? { allowBottomUp: patch.allowBottomUp } : {}),
-        ...(hasOwn(patch, "allowPeer") ? { allowPeer: patch.allowPeer } : {}),
-        ...(hasOwn(patch, "allowSelf") ? { allowSelf: patch.allowSelf } : {}),
-        ...(hasOwn(patch, "peerSelectionMode")
-          ? { peerSelectionMode: patch.peerSelectionMode }
-          : {}),
-        ...(hasOwn(patch, "peerMaxCount") ? { peerMaxCount: patch.peerMaxCount } : {}),
-        ...(hasOwn(patch, "peerSameDepartmentOnly")
-          ? { peerSameDepartmentOnly: patch.peerSameDepartmentOnly }
-          : {}),
-        ...(hasOwn(patch, "peerSameLevelOnly")
-          ? { peerSameLevelOnly: patch.peerSameLevelOnly }
-          : {}),
-        ...(hasOwn(patch, "isAnonymous") ? { isAnonymous: patch.isAnonymous } : {}),
-        status: nextStatus,
-      },
-      select: cycleSelect,
-    });
-
-    await tx.auditLog.create({
-      data: {
-        companyId,
-        userId,
-        action: "EVALUATION_CYCLE_UPDATED",
-        entityType: "EVALUATION_CYCLE",
-        entityId: cycleId,
-        oldValues: {
-          status: current.status,
-          name: current.name,
-          startDate: current.startDate,
-          endDate: current.endDate,
-        },
-        newValues: {
-          status: updated.status,
-          name: updated.name,
-          startDate: updated.startDate,
-          endDate: updated.endDate,
-        },
-        ipAddress,
+      select: {
+        id: true,
+        cycleNumber: true,
+        name: true,
+        status: true,
       },
     });
+    if (!cycle) {
+      throw createError(
+        "دوره ارزیابی یافت نشد",
+        404,
+        "EVALUATION_CYCLE_NOT_FOUND",
+      );
+    }
+    if (cycle.status !== "DRAFT") {
+      throw createError(
+        "فقط دوره پیش‌نویس قابل حذف است",
+        409,
+        "CYCLE_NOT_DRAFT",
+      );
+    }
 
-    return mapCycle(updated);
-  });
-};
-
-export const cancelEvaluationCycle = async (
-  prisma,
-  { companyId, cycleId, userId, reason = null, ipAddress = null },
-) => {
-  return prisma.$transaction(async (tx) => {
-    const current = await tx.evaluationCycle.findFirst({
-      where: { id: cycleId, companyId },
-      select: cycleSelect,
+    const assignments = await tx.evaluationAssignment.deleteMany({
+      where: { companyId, cycleId },
     });
-    assertCycleCancelAllowed(current);
-
-    const updated = await tx.evaluationCycle.update({
-      where: { id: cycleId },
-      data: { status: "CANCELLED" },
-      select: cycleSelect,
+    const deleted = await tx.evaluationCycle.deleteMany({
+      where: { id: cycleId, companyId, status: "DRAFT" },
     });
+    if (deleted.count !== 1) {
+      throw createError(
+        "وضعیت دوره تغییر کرده است؛ فقط دوره پیش‌نویس قابل حذف است",
+        409,
+        "CYCLE_NOT_DRAFT",
+      );
+    }
 
-    const cancelledAssignments = await tx.evaluationAssignment.updateMany({
-      where: {
-        companyId,
-        cycleId,
-        status: { in: ["PENDING", "IN_PROGRESS"] },
-      },
-      data: { status: "CANCELLED" },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        companyId,
-        userId,
-        action: "EVALUATION_CYCLE_CANCELLED",
-        entityType: "EVALUATION_CYCLE",
-        entityId: cycleId,
-        oldValues: { status: current.status },
-        newValues: {
-          status: "CANCELLED",
-          reason,
-          cancelledAssignmentCount: cancelledAssignments.count,
-        },
-        ipAddress,
+    await writeAuditLog(tx, {
+      companyId,
+      userId,
+      action: "EVALUATION_CYCLE_DELETED",
+      entityType: "EVALUATION_CYCLE",
+      entityId: cycleId,
+      oldValues: {
+        cycleNumber: cycle.cycleNumber,
+        name: cycle.name,
+        status: cycle.status,
+        assignmentCount: assignments.count,
       },
     });
 
     return {
-      ...mapCycle(updated),
-      cancelledAssignmentCount: cancelledAssignments.count,
+      id: cycleId,
+      deletedAssignmentCount: assignments.count,
     };
   });
+
+const assertAssignmentsReadyForActivation = async (tx, { companyId, cycleId }) => {
+  const assignments = await tx.evaluationAssignment.findMany({
+    where: { companyId, cycleId },
+  });
+
+  if (assignments.length === 0) {
+    throw createError(
+      "برای فعال‌سازی حداقل یک تخصیص لازم است",
+      422,
+      "NO_ASSIGNMENTS",
+    );
+  }
+
+  for (const row of assignments) {
+    if (!row.relationship) {
+      throw createError(
+        "نوع رابطه برای همه تخصیص‌ها باید مشخص باشد",
+        422,
+        "ASSIGNMENT_RELATIONSHIP_REQUIRED",
+      );
+    }
+    if (!row.evaluatorEmployeeId && !row.evaluatorExternalContactId) {
+      throw createError(
+        "ارزیاب برای همه تخصیص‌ها باید تعیین شود",
+        422,
+        "ASSIGNMENT_EVALUATOR_REQUIRED",
+      );
+    }
+    if (row.relationship === "EXTERNAL_CUSTOMER") {
+      const salesDept = await tx.department.findFirst({
+        where: { companyId, isSalesUnit: true, status: "ACTIVE" },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        select: { id: true },
+      });
+      if (!salesDept) {
+        throw createError(
+          "واحد فروش برای فعال‌سازی ارزیابی مشتری برون‌سازمانی لازم است",
+          422,
+          "NO_SALES_DEPARTMENT",
+        );
+      }
+    }
+  }
 };
 
-export { validateCyclePeriod, parseCycleDateOnly };
+export const activateEvaluationCycle = async (prisma, { companyId, cycleId, userId }) => {
+  const current = await prisma.evaluationCycle.findFirst({
+    where: { id: cycleId, companyId },
+  });
+  if (!current) {
+    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+  }
+  if (current.status !== "DRAFT") {
+    throw createError("فقط دوره پیش‌نویس قابل فعال‌سازی است", 409, "CYCLE_NOT_DRAFT");
+  }
+
+  const now = new Date();
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await assertAssignmentsReadyForActivation(tx, { companyId, cycleId });
+
+    const assignmentRows = await tx.evaluationAssignment.findMany({
+      where: { companyId, cycleId },
+    });
+    await createFinalAdminSnapshotsForActivation(tx, {
+      companyId,
+      assignments: assignmentRows,
+    });
+
+    const cycle = await tx.evaluationCycle.update({
+      where: { id: cycleId },
+      data: {
+        status: "ACTIVE",
+        activatedAt: now,
+      },
+      include: cycleInclude,
+    });
+
+    for (const { id } of assignmentRows) {
+      await tx.evaluationAssignment.update({
+        where: { id },
+        data: {
+          status: "ACTIVE",
+          currentPhase: "INITIAL",
+        },
+      });
+
+      await tx.evaluationAssignmentPhase.updateMany({
+        where: { assignmentId: id, companyId, phase: "INITIAL" },
+        data: { status: "OPEN" },
+      });
+    }
+
+    await writeAuditLog(tx, {
+      companyId,
+      userId,
+      action: "EVALUATION_CYCLE_ACTIVATED",
+      entityType: "EVALUATION_CYCLE",
+      entityId: cycleId,
+      newValues: { status: "ACTIVE", activatedAt: now.toISOString() },
+    });
+
+    return cycle;
+  });
+
+  return mapCycle(updated);
+};
+
+export const getCycleActivationReadiness = async (prisma, { companyId, cycleId }) => {
+  const cycle = await prisma.evaluationCycle.findFirst({
+    where: { id: cycleId, companyId },
+    select: { id: true, status: true },
+  });
+  if (!cycle) {
+    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+  }
+
+  const assignments = await prisma.evaluationAssignment.findMany({
+    where: { companyId, cycleId },
+    select: { relationship: true },
+  });
+
+  const relationships = assignments.map((a) => a.relationship);
+  const templateReadiness = await buildTemplateReadinessForRelationships(
+    prisma,
+    companyId,
+    relationships,
+  );
+
+  const missingRelationshipCount = assignments.filter((a) => !a.relationship).length;
+  const missingEvaluatorCount = await prisma.evaluationAssignment.count({
+    where: {
+      companyId,
+      cycleId,
+      evaluatorEmployeeId: null,
+      evaluatorExternalContactId: null,
+    },
+  });
+
+  const canActivate =
+    cycle.status === "DRAFT" &&
+    assignments.length > 0 &&
+    missingRelationshipCount === 0 &&
+    missingEvaluatorCount === 0 &&
+    templateReadiness.canActivate;
+
+  return {
+    cycleStatus: cycle.status,
+    assignmentCount: assignments.length,
+    missingRelationshipCount,
+    missingEvaluatorCount,
+    requiredRelationships: templateReadiness.requiredRelationships,
+    templatesByRelationship: templateReadiness.templatesByRelationship,
+    canActivate,
+  };
+};

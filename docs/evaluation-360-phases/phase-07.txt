@@ -1,0 +1,57 @@
+فاز ۷ — ارزیاب خارجی (اختیاری)
+================================
+
+هدف: مشتری برون‌سازمانی واقعی (غیر Employee) بتواند فرم نهایی را با لینک امن پر کند.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] EvaluationExternalAccessGrant (tokenHash, expiry, revokedAt).
+    → backend/prisma/migrations/20261215230000_evaluation_360_phase7/migration.sql
+[x] FK submitted_by_external_contact → evaluation_external_contacts.
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] تخصیص با evaluatorExternalContactId (بدون employee) از فاز ۱.
+[x] ایجاد grant: bootstrap FINAL و POST .../external-access (توکن یک‌بار نمایش داده می‌شود).
+[x] API عمومی (بدون JWT):
+      /api/evaluation/external/assignments/:assignmentId/final-form
+      PATCH .../final-form/responses
+      POST  .../final-form/submit
+      Header: Authorization: Bearer <token> یا X-Evaluation-External-Token
+[x] submit با submittedByExternalContactId؛ کاربر داخلی → EXTERNAL_SUBMITTER_REQUIRED.
+[x] tenant: grant، contact و assignment همان companyId.
+
+API ادمین (پیشوند /api/companies/:companyId):
+  POST /evaluation-assignments/:assignmentId/external-access
+  POST /evaluation-assignments/:assignmentId/external-access/revoke
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] صفحه standalone /evaluation/external/... بدون shell ادمین.
+[ ] فقط فرم نهایی و submit.
+
+────────────────────────────────────────
+تست قبل از فاز ۸
+────────────────────────────────────────
+[x] منقضی / revoke → 401 (unit).
+[x] token برای assignment دیگر → EXTERNAL_ACCESS_ASSIGNMENT_MISMATCH.
+[x] داخلی با external-only assignment → EXTERNAL_SUBMITTER_REQUIRED.
+[x] node --test
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«مشتری خارجی فرم نهایی EXTERNAL_CUSTOMER را پر کرد»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma validate
+npx prisma migrate dev
+npx prisma generate
+node --test tests/evaluation*.test.js tests/evaluation-external-access.helpers.unit.test.js
+

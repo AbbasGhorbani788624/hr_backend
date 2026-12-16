@@ -47,8 +47,6 @@ const competencyWithDependenciesSelect = {
       departmentCompetencies: blockingExpectationCount,
       personCompetencies: true,
       employeeCompetencies: true,
-      performanceEvaluationItems: true,
-      competencyAssessmentItems: true,
       developmentPlans: true,
       profileCompetencyEntries: true,
     },

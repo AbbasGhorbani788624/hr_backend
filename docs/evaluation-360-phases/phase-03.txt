@@ -1,0 +1,70 @@
+فاز ۳ — اهداف عملکردی دوره و توافق‌نامه
+=========================================
+
+هدف: Evaluator با کمک AI اهداف را پیشنهاد/ویرایش و نهایی کند؛ هر دو طرف تأیید کنند؛ قفل اهداف.
+بدون: چت حین دوره، فرم نهایی، گزارش Agent.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] EvaluationGoal (فیلدهای عنوان، معیار، مقیاس پنج‌سطحی JSON، وضعیت).
+[x] EvaluationGoalRevision (فقط پیش از LOCK؛ منبع AI یا ویرایش evaluator).
+[x] EvaluationAiRun (kind = GOAL_SUGGESTION؛ SELF_ASSESSMENT_FORM برای فاز ۴).
+[x] فیلدهای توافق روی assignment: goalsSubmittedForAgreementAt، evaluatee/evaluatorGoalsApprovedAt.
+    → backend/prisma/migrations/20261215180000_evaluation_360_phase3/migration.sql
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] فقط Evaluator داخلی می‌تواند جریان هدف را شروع کند (نه Admin).
+[x] پیشنهاد AI اهداف: orgSnapshot + زمینه evaluatee؛ خروجی ساختاریافته (ANTHROPIC_* / ai-studio).
+[x] ممنوعیت ویرایش/ارسال بدون revision منبع AI (AI_SUGGESTION_REQUIRED).
+[x] Evaluator: PUT اهداف → submit-for-agreement → PENDING_AGREEMENT.
+[x] Evaluatee + Evaluator: POST approve مستقل؛ زمان هر تأیید روی assignment.
+[x] هر دو تأیید → LOCKED همه اهداف؛ انتقال currentPhase به DURING؛ PATCH بعدی ممنوع.
+[x] انقضای INITIAL بدون توافق: POST /evaluation/process-initial-phase-expirations
+      (asOf اختیاری) → CLOSED + INITIAL_GOAL_AGREEMENT_EXPIRED + notification فقط Company Admin.
+[x] انتقال به DURING فقط پس از توافق دوطرفه (خودارزیابی فاز ۴).
+
+API (پیشوند /api/companies/:companyId):
+  GET    /evaluation-assignments/:assignmentId/goals
+  GET    /evaluation-assignments/:assignmentId/goals/agreement-status
+  POST   /evaluation-assignments/:assignmentId/goals/suggest-ai
+  PUT    /evaluation-assignments/:assignmentId/goals
+  POST   /evaluation-assignments/:assignmentId/goals/submit-for-agreement
+  POST   /evaluation-assignments/:assignmentId/goals/approve
+  POST   /evaluation/process-initial-phase-expirations  { "asOf": "..." } اختیاری
+
+AI: backend/.env → ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL (رجوع AI-PROVIDER.txt).
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] کارتابل Evaluator: assignment → workspace AI اهداف + لیست اهداف + «ارسال برای توافق».
+[ ] کارتابل Evaluatee: «توافق‌نامه اهداف» تأیید/مشاهده.
+[ ] Admin: وضعیت تأییدها؛ assignmentهای بسته‌شده به‌دلیل انقضا.
+
+────────────────────────────────────────
+تست قبل از فاز ۴
+────────────────────────────────────────
+[x] goal بدون پیشنهاد AI → AI_SUGGESTION_REQUIRED.
+[x] یک طرف تأیید → goals هنوز LOCK نشوند (تست منطق در سرویس + assertGoalNotLockedForPatch).
+[x] بعد از LOCK → GOAL_LOCKED / GOALS_LOCKED.
+[x] process-initial-phase-expirations با asOf برای شبیه‌سازی انقضا.
+[x] node --test
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«اهداف توافق‌شده و قفل برای یک assignment در دوره active»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma validate
+npx prisma migrate dev
+npx prisma generate
+node seed.js
+node --test tests/evaluation*.test.js tests/evaluation-goal-scale.unit.test.js
+

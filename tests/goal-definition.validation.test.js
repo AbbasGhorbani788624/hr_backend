@@ -5,7 +5,6 @@ import {
   assertManagerOwnedGoalProfile,
   assertWritableEntityProfile,
   wouldCreateAlignmentCycle,
-  buildDefinitionSnapshot,
 } from "../src/modules/goal-definitions/goal-definition.validation.js";
 import { validateGoalDefinitionPayload } from "../src/modules/goal-definitions/goal-definition.payload.js";
 
@@ -45,24 +44,4 @@ test("wouldCreateAlignmentCycle detects new cycle", () => {
 
   assert.equal(wouldCreateAlignmentCycle(edges, "a", "b"), true);
   assert.equal(wouldCreateAlignmentCycle(edges, "a", "d"), false);
-});
-
-test("buildDefinitionSnapshot freezes definition fields", () => {
-  const snapshot = buildDefinitionSnapshot({
-    id: "d1",
-    profileId: "p1",
-    title: "هدف",
-    description: null,
-    measurementMethod: "KPI",
-    targetValue: { toString: () => "10" },
-    unit: "%",
-    weight: { toString: () => "5" },
-    priority: 1,
-    source: "MANAGER",
-    status: "ACTIVE",
-  });
-
-  assert.equal(snapshot.title, "هدف");
-  assert.equal(snapshot.targetValue, "10");
-  assert.equal(typeof snapshot.capturedAt, "string");
 });

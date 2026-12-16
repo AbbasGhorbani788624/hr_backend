@@ -419,62 +419,11 @@ BEGIN
   END IF;
 END $$;
 
--- evaluation, goal, plan, workflow, notification, and session dates
+-- plan, workflow, notification, and session dates
 DO $$
 DECLARE
   conflict_count bigint;
 BEGIN
-  SELECT count(*) INTO conflict_count
-  FROM evaluation_cycles
-  WHERE end_date < start_date
-     OR evaluation_end < evaluation_start
-     OR (peer_max_count IS NOT NULL AND peer_max_count < 0);
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight evaluation_cycles_dates_check failed: % row(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count
-  FROM evaluation_assignments
-  WHERE completed_at IS NOT NULL AND completed_at < assigned_at;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight evaluation_assignments_dates_check failed: % row(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count
-  FROM performance_goals
-  WHERE due_date IS NOT NULL
-    AND start_date IS NOT NULL
-    AND due_date < start_date;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight performance_goals_dates_check failed: % row(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count
-  FROM performance_goal_updates
-  WHERE progress_percentage IS NOT NULL
-    AND (progress_percentage < 0 OR progress_percentage > 100);
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight performance_goal_updates_progress_check failed: % row(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count
-  FROM performance_evaluations
-  WHERE completed_at IS NOT NULL
-    AND submitted_at IS NOT NULL
-    AND completed_at < submitted_at;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight performance_evaluations_dates_check failed: % row(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count
-  FROM performance_development_plans
-  WHERE due_date IS NOT NULL
-    AND start_date IS NOT NULL
-    AND due_date < start_date;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight performance_development_plans_dates_check failed: % row(s)', conflict_count;
-  END IF;
-
   SELECT count(*) INTO conflict_count
   FROM competency_development_plans
   WHERE due_date IS NOT NULL
@@ -624,10 +573,6 @@ BEGIN
   IF conflict_count > 0 THEN
     RAISE EXCEPTION 'preflight industries_not_self_check failed: % row(s)', conflict_count;
   END IF;
-  SELECT count(*) INTO conflict_count FROM performance_goals WHERE parent_goal_id = id;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight performance_goals_not_self_check failed: % row(s)', conflict_count;
-  END IF;
 END $$;
 
 DO $$
@@ -749,61 +694,6 @@ BEGIN
     ALTER TABLE jobs
       ADD CONSTRAINT jobs_minimum_experience_check
       CHECK (minimum_experience IS NULL OR minimum_experience >= 0);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'evaluation_cycles_period_check') THEN
-    ALTER TABLE evaluation_cycles
-      ADD CONSTRAINT evaluation_cycles_period_check
-      CHECK (end_date >= start_date);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'evaluation_cycles_window_check') THEN
-    ALTER TABLE evaluation_cycles
-      ADD CONSTRAINT evaluation_cycles_window_check
-      CHECK (evaluation_end >= evaluation_start);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'evaluation_cycles_peer_count_check') THEN
-    ALTER TABLE evaluation_cycles
-      ADD CONSTRAINT evaluation_cycles_peer_count_check
-      CHECK (peer_max_count IS NULL OR peer_max_count >= 0);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'evaluation_assignments_dates_check') THEN
-    ALTER TABLE evaluation_assignments
-      ADD CONSTRAINT evaluation_assignments_dates_check
-      CHECK (completed_at IS NULL OR completed_at >= assigned_at);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'performance_goals_dates_check') THEN
-    ALTER TABLE performance_goals
-      ADD CONSTRAINT performance_goals_dates_check
-      CHECK (due_date IS NULL OR start_date IS NULL OR due_date >= start_date);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'performance_goal_updates_progress_check') THEN
-    ALTER TABLE performance_goal_updates
-      ADD CONSTRAINT performance_goal_updates_progress_check
-      CHECK (
-        progress_percentage IS NULL
-        OR (progress_percentage >= 0 AND progress_percentage <= 100)
-      );
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'performance_evaluations_dates_check') THEN
-    ALTER TABLE performance_evaluations
-      ADD CONSTRAINT performance_evaluations_dates_check
-      CHECK (
-        completed_at IS NULL
-        OR submitted_at IS NULL
-        OR completed_at >= submitted_at
-      );
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'performance_development_plans_dates_check') THEN
-    ALTER TABLE performance_development_plans
-      ADD CONSTRAINT performance_development_plans_dates_check
-      CHECK (due_date IS NULL OR start_date IS NULL OR due_date >= start_date);
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'competency_development_plans_dates_check') THEN
@@ -1085,11 +975,6 @@ BEGIN
       CHECK (parent_id IS NULL OR parent_id <> id);
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'performance_goals_not_self_check') THEN
-    ALTER TABLE performance_goals
-      ADD CONSTRAINT performance_goals_not_self_check
-      CHECK (parent_goal_id IS NULL OR parent_goal_id <> id);
-  END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -1266,73 +1151,10 @@ END $$;
 -- Prisma unique constraints treat NULL as distinct. These indexes close that gap.
 -- ---------------------------------------------------------------------------
 
--- SELECT cycle_id, employee_id, count(*)
--- FROM performance_evaluations
--- WHERE position_assignment_id IS NULL
--- GROUP BY cycle_id, employee_id
--- HAVING count(*) > 1;
 DO $$
 DECLARE
   conflict_count bigint;
 BEGIN
-  SELECT count(*) INTO conflict_count FROM (
-    SELECT 1
-    FROM performance_evaluations
-    WHERE position_assignment_id IS NULL
-    GROUP BY cycle_id, employee_id
-    HAVING count(*) > 1
-  ) s;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight performance_evaluations_null_position_key failed: % group(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count FROM (
-    SELECT 1
-    FROM competency_assessments
-    WHERE position_assignment_id IS NULL
-    GROUP BY cycle_id, employee_id
-    HAVING count(*) > 1
-  ) s;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight competency_assessments_null_position_key failed: % group(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count FROM (
-    SELECT 1
-    FROM evaluation_assignments
-    WHERE evaluator_position_assignment_id IS NULL
-      AND evaluatee_position_assignment_id IS NULL
-    GROUP BY cycle_id, evaluator_employee_id, evaluatee_employee_id, evaluation_direction
-    HAVING count(*) > 1
-  ) s;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight evaluation_assignments_no_position_key failed: % group(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count FROM (
-    SELECT 1
-    FROM evaluation_assignments
-    WHERE evaluator_position_assignment_id IS NULL
-      AND evaluatee_position_assignment_id IS NOT NULL
-    GROUP BY cycle_id, evaluator_employee_id, evaluatee_employee_id, evaluation_direction, evaluatee_position_assignment_id
-    HAVING count(*) > 1
-  ) s;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight evaluation_assignments_evaluatee_position_only_key failed: % group(s)', conflict_count;
-  END IF;
-
-  SELECT count(*) INTO conflict_count FROM (
-    SELECT 1
-    FROM evaluation_assignments
-    WHERE evaluator_position_assignment_id IS NOT NULL
-      AND evaluatee_position_assignment_id IS NULL
-    GROUP BY cycle_id, evaluator_employee_id, evaluatee_employee_id, evaluation_direction, evaluator_position_assignment_id
-    HAVING count(*) > 1
-  ) s;
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight evaluation_assignments_evaluator_position_only_key failed: % group(s)', conflict_count;
-  END IF;
-
   SELECT count(*) INTO conflict_count FROM (
     SELECT 1
     FROM roles
@@ -1355,46 +1177,6 @@ BEGIN
     RAISE EXCEPTION 'preflight user_company_roles_global_assignment_key failed: % group(s)', conflict_count;
   END IF;
 END $$;
-
-CREATE UNIQUE INDEX IF NOT EXISTS performance_evaluations_null_position_key
-  ON performance_evaluations (cycle_id, employee_id)
-  WHERE position_assignment_id IS NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS competency_assessments_null_position_key
-  ON competency_assessments (cycle_id, employee_id)
-  WHERE position_assignment_id IS NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS evaluation_assignments_no_position_key
-  ON evaluation_assignments (cycle_id, evaluator_employee_id, evaluatee_employee_id, evaluation_direction)
-  WHERE evaluator_position_assignment_id IS NULL
-    AND evaluatee_position_assignment_id IS NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS evaluation_assignments_evaluatee_position_only_key
-  ON evaluation_assignments (
-    cycle_id,
-    evaluator_employee_id,
-    evaluatee_employee_id,
-    evaluation_direction,
-    evaluatee_position_assignment_id
-  )
-  WHERE evaluator_position_assignment_id IS NULL
-    AND evaluatee_position_assignment_id IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS evaluation_assignments_evaluator_position_only_key
-  ON evaluation_assignments (
-    cycle_id,
-    evaluator_employee_id,
-    evaluatee_employee_id,
-    evaluation_direction,
-    evaluator_position_assignment_id
-  )
-  WHERE evaluator_position_assignment_id IS NOT NULL
-    AND evaluatee_position_assignment_id IS NULL;
-
--- Phase 7.1: one operational goal per definition per employee per cycle (bootstrap idempotency).
-CREATE UNIQUE INDEX IF NOT EXISTS performance_goals_cycle_employee_definition_key
-  ON performance_goals (company_id, cycle_id, employee_id, goal_definition_id)
-  WHERE goal_definition_id IS NOT NULL;
 
 -- Phase 2: versioned entity profiles (tables from Prisma migration 20261203120000).
 DROP INDEX IF EXISTS entity_profiles_owner_version_key;
@@ -2036,10 +1818,6 @@ BEGIN
   IF conflict_count > 0 THEN
     RAISE EXCEPTION 'preflight industries hierarchy cycle failed: % row(s)', conflict_count;
   END IF;
-  conflict_count := preflight_tree_cycle_count('performance_goals', 'parent_goal_id');
-  IF conflict_count > 0 THEN
-    RAISE EXCEPTION 'preflight performance_goals hierarchy cycle failed: % row(s)', conflict_count;
-  END IF;
 END $$;
 
 -- Position-relation cycle preflight. Same overlap rule as the trigger.
@@ -2124,12 +1902,6 @@ CREATE TRIGGER industries_prevent_cycle
   BEFORE INSERT OR UPDATE OF parent_id ON industries
   FOR EACH ROW
   EXECUTE FUNCTION prevent_tree_cycle('parent_id', '');
-
-DROP TRIGGER IF EXISTS performance_goals_prevent_cycle ON performance_goals;
-CREATE TRIGGER performance_goals_prevent_cycle
-  BEFORE INSERT OR UPDATE OF parent_goal_id, company_id ON performance_goals
-  FOR EACH ROW
-  EXECUTE FUNCTION prevent_tree_cycle('parent_goal_id', 'company_id');
 
 DROP TRIGGER IF EXISTS position_relations_prevent_cycle ON position_relations;
 CREATE TRIGGER position_relations_prevent_cycle
@@ -2347,17 +2119,9 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
-  goal_company uuid;
   competency_company uuid;
 BEGIN
-  IF TG_TABLE_NAME = 'evaluation_cycles' THEN
-    PERFORM assert_user_company_access(NEW.created_by, NEW.company_id);
-  ELSIF TG_TABLE_NAME = 'performance_goals' THEN
-    PERFORM assert_user_company_access(NEW.created_by, NEW.company_id);
-  ELSIF TG_TABLE_NAME = 'performance_goal_updates' THEN
-    SELECT company_id INTO goal_company FROM performance_goals WHERE id = NEW.goal_id;
-    PERFORM assert_user_company_access(NEW.submitted_by, goal_company);
-  ELSIF TG_TABLE_NAME = 'files' THEN
+  IF TG_TABLE_NAME = 'files' THEN
     PERFORM assert_user_company_access(NEW.uploaded_by, NEW.company_id);
   ELSIF TG_TABLE_NAME = 'notifications' THEN
     PERFORM assert_user_company_access(NEW.user_id, NEW.company_id);
@@ -2372,46 +2136,6 @@ BEGIN
   ELSIF TG_TABLE_NAME = 'workflow_task_history' THEN
     PERFORM assert_user_company_access(NEW.changed_by_user_id, NEW.company_id);
     PERFORM assert_same_person(NEW.changed_by_user_id, NEW.changed_by_employee_id);
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
--- Evaluation and assessment items already share company, employee, and cycle
--- through composite foreign keys. This only checks the position snapshot when
--- both sides recorded one.
-CREATE OR REPLACE FUNCTION enforce_evaluation_item_position()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = pg_catalog, public
-AS $$
-DECLARE
-  parent_position uuid;
-  assignment_position uuid;
-BEGIN
-  IF NEW.assignment_id IS NULL THEN
-    RETURN NEW;
-  END IF;
-
-  IF TG_TABLE_NAME = 'performance_evaluation_items' THEN
-    SELECT position_assignment_id INTO parent_position
-    FROM performance_evaluations
-    WHERE id = NEW.evaluation_id;
-  ELSE
-    SELECT position_assignment_id INTO parent_position
-    FROM competency_assessments
-    WHERE id = NEW.assessment_id;
-  END IF;
-
-  SELECT evaluatee_position_assignment_id INTO assignment_position
-  FROM evaluation_assignments
-  WHERE id = NEW.assignment_id;
-
-  IF parent_position IS NOT NULL
-     AND assignment_position IS NOT NULL
-     AND parent_position IS DISTINCT FROM assignment_position THEN
-    RAISE EXCEPTION 'evaluation item % cites a position assignment that does not match its parent file', NEW.id
-      USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
 END;
@@ -2510,24 +2234,6 @@ CREATE TRIGGER roles_company_change
   FOR EACH ROW
   EXECUTE FUNCTION enforce_role_company_change();
 
-DROP TRIGGER IF EXISTS evaluation_cycles_actor_company ON evaluation_cycles;
-CREATE TRIGGER evaluation_cycles_actor_company
-  BEFORE INSERT OR UPDATE OF created_by, company_id ON evaluation_cycles
-  FOR EACH ROW
-  EXECUTE FUNCTION enforce_actor_company_access();
-
-DROP TRIGGER IF EXISTS performance_goals_actor_company ON performance_goals;
-CREATE TRIGGER performance_goals_actor_company
-  BEFORE INSERT OR UPDATE OF created_by, company_id ON performance_goals
-  FOR EACH ROW
-  EXECUTE FUNCTION enforce_actor_company_access();
-
-DROP TRIGGER IF EXISTS performance_goal_updates_actor_company ON performance_goal_updates;
-CREATE TRIGGER performance_goal_updates_actor_company
-  BEFORE INSERT OR UPDATE OF goal_id, submitted_by ON performance_goal_updates
-  FOR EACH ROW
-  EXECUTE FUNCTION enforce_actor_company_access();
-
 DROP TRIGGER IF EXISTS files_actor_company ON files;
 CREATE TRIGGER files_actor_company
   BEFORE INSERT OR UPDATE OF uploaded_by, company_id ON files
@@ -2563,18 +2269,6 @@ CREATE TRIGGER workflow_task_history_actor_company
   BEFORE INSERT OR UPDATE OF changed_by_user_id, changed_by_employee_id, company_id ON workflow_task_history
   FOR EACH ROW
   EXECUTE FUNCTION enforce_actor_company_access();
-
-DROP TRIGGER IF EXISTS performance_evaluation_items_position ON performance_evaluation_items;
-CREATE TRIGGER performance_evaluation_items_position
-  BEFORE INSERT OR UPDATE OF evaluation_id, assignment_id ON performance_evaluation_items
-  FOR EACH ROW
-  EXECUTE FUNCTION enforce_evaluation_item_position();
-
-DROP TRIGGER IF EXISTS competency_assessment_items_position ON competency_assessment_items;
-CREATE TRIGGER competency_assessment_items_position
-  BEFORE INSERT OR UPDATE OF assessment_id, assignment_id ON competency_assessment_items
-  FOR EACH ROW
-  EXECUTE FUNCTION enforce_evaluation_item_position();
 
 -- Polymorphic columns with no foreign key, left for the backend:
 --   workflow_instances.reference_type + reference_id
@@ -3223,10 +2917,6 @@ BEGIN
       ('C', 'employee_position_assignments_no_overlapping_same_position', 'EXCLUDE USING gist (employee_id WITH =, position_id WITH =, hr_assignment_range(start_date, end_date) WITH &&) WHERE ((status = ANY (ARRAY[''ACTIVE''::"AssignmentStatus", ''ENDED''::"AssignmentStatus"])) AND (deleted_at IS NULL))'),
       ('C', 'employees_contract_dates_check', 'CHECK (((contract_end_date IS NULL) OR (contract_start_date IS NULL) OR (contract_end_date >= contract_start_date)))'),
       ('C', 'employees_hire_termination_check', 'CHECK (((termination_date IS NULL) OR (hire_date IS NULL) OR (termination_date >= hire_date)))'),
-      ('C', 'evaluation_assignments_dates_check', 'CHECK (((completed_at IS NULL) OR (completed_at >= assigned_at)))'),
-      ('C', 'evaluation_cycles_peer_count_check', 'CHECK (((peer_max_count IS NULL) OR (peer_max_count >= 0)))'),
-      ('C', 'evaluation_cycles_period_check', 'CHECK ((end_date >= start_date))'),
-      ('C', 'evaluation_cycles_window_check', 'CHECK ((evaluation_end >= evaluation_start))'),
       ('C', 'industries_not_self_check', 'CHECK (((parent_id IS NULL) OR (parent_id <> id)))'),
       ('C', 'job_analysis_tasks_time_check', 'CHECK (((time_percentage IS NULL) OR ((time_percentage >= (0)::numeric) AND (time_percentage <= (100)::numeric))))'),
       ('C', 'job_families_not_self_check', 'CHECK (((parent_id IS NULL) OR (parent_id <> id)))'),
@@ -3235,11 +2925,6 @@ BEGIN
       ('C', 'notifications_read_at_check', 'CHECK (((read_at IS NULL) OR (read_at >= created_at)))'),
       ('C', 'notifications_read_flag_check', 'CHECK (((NOT is_read) OR (read_at IS NOT NULL)))'),
       ('C', 'notifications_reference_pair_check', 'CHECK ((((reference_type IS NULL) AND (reference_id IS NULL)) OR ((reference_type IS NOT NULL) AND (reference_id IS NOT NULL) AND (length(btrim(reference_type)) > 0))))'),
-      ('C', 'performance_development_plans_dates_check', 'CHECK (((due_date IS NULL) OR (start_date IS NULL) OR (due_date >= start_date)))'),
-      ('C', 'performance_evaluations_dates_check', 'CHECK (((completed_at IS NULL) OR (submitted_at IS NULL) OR (completed_at >= submitted_at)))'),
-      ('C', 'performance_goal_updates_progress_check', 'CHECK (((progress_percentage IS NULL) OR ((progress_percentage >= (0)::numeric) AND (progress_percentage <= (100)::numeric))))'),
-      ('C', 'performance_goals_dates_check', 'CHECK (((due_date IS NULL) OR (start_date IS NULL) OR (due_date >= start_date)))'),
-      ('C', 'performance_goals_not_self_check', 'CHECK (((parent_goal_id IS NULL) OR (parent_goal_id <> id)))'),
       ('C', 'position_job_requirements_allocation_check', 'CHECK (((allocation_percentage IS NULL) OR ((allocation_percentage >= (0)::numeric) AND (allocation_percentage <= (100)::numeric))))'),
       ('C', 'position_job_requirements_experience_check', 'CHECK (((required_experience IS NULL) OR (required_experience >= 0)))'),
       ('C', 'position_relations_dates_check', 'CHECK (((end_date IS NULL) OR (end_date >= start_date)))'),
@@ -3271,13 +2956,8 @@ BEGIN
       ('I', 'job_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX job_competencies_active_per_owner_source_key ON public.job_competencies USING btree (company_id, job_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
       ('I', 'person_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX person_competencies_active_per_owner_source_key ON public.person_competencies USING btree (company_id, employee_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
       ('I', 'position_competencies_active_per_owner_source_key', 'CREATE UNIQUE INDEX position_competencies_active_per_owner_source_key ON public.position_competencies USING btree (company_id, position_id, competency_id, source) WHERE ((status = ''ACTIVE''::"CompetencyLineStatus") AND (profile_id IS NOT NULL))'),
-      ('I', 'competency_assessments_null_position_key', 'CREATE UNIQUE INDEX competency_assessments_null_position_key ON public.competency_assessments USING btree (cycle_id, employee_id) WHERE (position_assignment_id IS NULL)'),
       ('I', 'employee_job_assignments_active_primary_idx', 'CREATE INDEX employee_job_assignments_active_primary_idx ON public.employee_job_assignments USING btree (employee_id, start_date, end_date) WHERE ((status = ''ACTIVE''::"ActiveStatus") AND is_primary)'),
       ('I', 'employee_position_assignments_active_primary_idx', 'CREATE INDEX employee_position_assignments_active_primary_idx ON public.employee_position_assignments USING btree (position_id, start_date, end_date) WHERE ((status = ''ACTIVE''::"AssignmentStatus") AND (deleted_at IS NULL) AND (assignment_type = ''PRIMARY''::"AssignmentType"))'),
-      ('I', 'evaluation_assignments_evaluatee_position_only_key', 'CREATE UNIQUE INDEX evaluation_assignments_evaluatee_position_only_key ON public.evaluation_assignments USING btree (cycle_id, evaluator_employee_id, evaluatee_employee_id, evaluation_direction, evaluatee_position_assignment_id) WHERE ((evaluator_position_assignment_id IS NULL) AND (evaluatee_position_assignment_id IS NOT NULL))'),
-      ('I', 'evaluation_assignments_evaluator_position_only_key', 'CREATE UNIQUE INDEX evaluation_assignments_evaluator_position_only_key ON public.evaluation_assignments USING btree (cycle_id, evaluator_employee_id, evaluatee_employee_id, evaluation_direction, evaluator_position_assignment_id) WHERE ((evaluator_position_assignment_id IS NOT NULL) AND (evaluatee_position_assignment_id IS NULL))'),
-      ('I', 'evaluation_assignments_no_position_key', 'CREATE UNIQUE INDEX evaluation_assignments_no_position_key ON public.evaluation_assignments USING btree (cycle_id, evaluator_employee_id, evaluatee_employee_id, evaluation_direction) WHERE ((evaluator_position_assignment_id IS NULL) AND (evaluatee_position_assignment_id IS NULL))'),
-      ('I', 'performance_evaluations_null_position_key', 'CREATE UNIQUE INDEX performance_evaluations_null_position_key ON public.performance_evaluations USING btree (cycle_id, employee_id) WHERE (position_assignment_id IS NULL)'),
       ('I', 'position_relations_active_primary_manager_idx', 'CREATE INDEX position_relations_active_primary_manager_idx ON public.position_relations USING btree (child_position_id, start_date, end_date) WHERE ((status = ''ACTIVE''::"ActiveStatus") AND is_primary AND (relation_type = ''MANAGERIAL''::"PositionRelationType"))'),
       ('I', 'roles_system_code_key', 'CREATE UNIQUE INDEX roles_system_code_key ON public.roles USING btree (code) WHERE (company_id IS NULL)'),
       ('I', 'user_company_roles_global_assignment_key', 'CREATE UNIQUE INDEX user_company_roles_global_assignment_key ON public.user_company_roles USING btree (user_id, role_id) WHERE (company_id IS NULL)'),

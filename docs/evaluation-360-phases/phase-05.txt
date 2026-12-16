@@ -1,0 +1,57 @@
+فاز ۵ — مرحله حین دوره (During): تعامل خصوصی و شواهد
+======================================================
+
+هدف: Evaluator و Evaluatee جدا با AI تعامل کنند؛ raw/processed/published؛ شواهد متنی و فایلی.
+
+────────────────────────────────────────
+Database — migration این فاز
+────────────────────────────────────────
+[x] EvaluationInteraction (raw, processed, published, participantRole).
+[x] EvaluationEvidence (title, description, category, source, fileId اختیاری).
+[x] EvaluationAiRun: TEXT_FORMALIZATION.
+    → backend/prisma/migrations/20261215210000_evaluation_360_phase5/migration.sql
+
+────────────────────────────────────────
+Backend — باید اتفاق بیفتد
+────────────────────────────────────────
+[x] POST interaction در فاز DURING و باز بودن phase.
+[x] نقش فرستنده از user + assignment (نه body).
+[x] AI رسمی‌سازی → processedContent + publishedContent (ANTHROPIC_* / ai-studio).
+[x] GET interactions: raw/processed فقط برای خود؛ طرف مقابل فقط published (counterpartMessage).
+[x] Evidence: حداقل description یا fileId؛ file موجود در company.
+[x] پایان duringEndsAt: POST /evaluation/process-during-phase-expirations؛ phase DURING بسته؛ POST جدید → DURING_PHASE_CLOSED.
+
+API (پیشوند /api/companies/:companyId):
+  GET/POST  /evaluation-assignments/:assignmentId/interactions
+  GET/POST  /evaluation-assignments/:assignmentId/evidence
+  PATCH     /evaluation-assignments/:assignmentId/evidence/:evidenceId
+  POST      /evaluation/process-during-phase-expirations  { "asOf": "..." } اختیاری
+
+────────────────────────────────────────
+Frontend — حداقل
+────────────────────────────────────────
+[ ] دو view (Evaluator / Evaluatee): ارسال یادداشت + timeline منتشرشدهٔ طرف مقابل.
+[ ] پیوست فایل به شواهد (اگر آپلود UI آماده است).
+
+────────────────────────────────────────
+تست قبل از فاز ۶
+────────────────────────────────────────
+[x] evaluatee نمی‌بیند raw طرف مقابل (mapInteractionForViewer).
+[x] interaction در INITIAL → ASSIGNMENT_NOT_IN_DURING.
+[x] after DURING closed → DURING_PHASE_CLOSED.
+[x] node --test
+
+────────────────────────────────────────
+خروجی قابل دمو
+────────────────────────────────────────
+«ثبت فعالیت و بازخورد رسمی‌شده در طول دوره»
+
+────────────────────────────────────────
+دستورات (خودتان اجرا کنید)
+────────────────────────────────────────
+cd backend
+npx prisma validate
+npx prisma migrate dev
+npx prisma generate
+node --test tests/evaluation*.test.js tests/evaluation-interaction.serialization.unit.test.js
+

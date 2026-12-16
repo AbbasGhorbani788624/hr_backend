@@ -100,8 +100,17 @@ const employeeListSchema = {
       page: { type: "integer", minimum: 1, default: 1 },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 10 },
       search: { type: "string", maxLength: 100, default: "" },
+      employmentStatus: {
+        type: "string",
+        enum: ["ACTIVE", "ON_LEAVE", "TERMINATED"],
+      },
       includeOrgContext: { type: "boolean" },
       workDepartmentId: { type: "string", format: "uuid" },
+      workDepartmentIds: {
+        type: "array",
+        items: { type: "string", format: "uuid" },
+        uniqueItems: true,
+      },
       positionId: { type: "string", format: "uuid" },
       jobId: { type: "string", format: "uuid" },
     },

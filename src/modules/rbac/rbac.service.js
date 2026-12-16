@@ -3,6 +3,7 @@ import {
   GLOBAL_SYSTEM_ROLE_CODES,
   SYSTEM_ROLE_CODES,
   isAssignablePermission,
+  isAssignableToCustomRoles,
   isCatalogPermission,
 } from "./permissions.catalog.js";
 
@@ -100,7 +101,7 @@ export const validateCustomRolePermissionCodes = (permissionCodes) => {
         "PERMISSION_NOT_ASSIGNABLE",
       );
     }
-    if (!isAssignablePermission(code)) {
+    if (!isAssignableToCustomRoles(code) || !isAssignablePermission(code)) {
       throw createError(
         "مجوز حساس سیستمی به نقش سفارشی قابل انتساب نیست",
         400,

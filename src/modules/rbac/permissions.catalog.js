@@ -13,16 +13,9 @@ export const PERMISSIONS = {
   GOALS_DEFINITIONS_APPROVE: "goals.definitions.approve",
   GOALS_DEFINITIONS_DELETE: "goals.definitions.delete",
   GOALS_DEFINITIONS_ALIGNMENT: "goals.definitions.alignment",
-  GOALS_DEFINITIONS_LINK_OPERATIONAL: "goals.definitions.link_operational",
   GOALS_DEFINITIONS_SCOPE_COMPANY: "goals.definitions.scope.company",
   GOALS_DEFINITIONS_SCOPE_JOB: "goals.definitions.scope.job",
   GOALS_DEFINITIONS_SCOPE_EMPLOYEE: "goals.definitions.scope.employee",
-
-  EVALUATION_CYCLES_READ: "evaluation.cycles.read",
-  EVALUATION_CYCLES_WRITE: "evaluation.cycles.write",
-  EVALUATION_ASSIGNMENTS_READ: "evaluation.assignments.read",
-  EVALUATION_ASSIGNMENTS_WRITE: "evaluation.assignments.write",
-  EVALUATION_SNAPSHOT_CAPTURE: "evaluation.snapshot.capture",
 
   COMPETENCIES_READ: "competencies.read",
   COMPETENCIES_WRITE: "competencies.write",
@@ -45,6 +38,15 @@ export const PERMISSIONS = {
   EMPLOYEE_COMPETENCIES_APPROVE: "employee_competencies.approve",
   PROFILE_AI_COMPARE_READ: "profile.ai_compare.read",
   ORGANIZATION_AUDIT_READ: "organization.audit.read",
+
+  EVALUATION_CYCLES_READ: "evaluation.cycles.read",
+  EVALUATION_CYCLES_WRITE: "evaluation.cycles.write",
+  EVALUATION_ASSIGNMENTS_READ: "evaluation.assignments.read",
+  EVALUATION_ASSIGNMENTS_WRITE: "evaluation.assignments.write",
+  EVALUATION_TEMPLATES_READ: "evaluation.templates.read",
+  EVALUATION_TEMPLATES_WRITE: "evaluation.templates.write",
+  EVALUATION_PARTICIPATION_READ: "evaluation.participation.read",
+  EVALUATION_PARTICIPATION_WRITE: "evaluation.participation.write",
 
   /** System-only: enforced via `assertCompanyAdmin`, not grantable to custom roles. */
   RBAC_ROLES_MANAGE: "rbac.roles.manage",
@@ -108,13 +110,6 @@ export const PERMISSION_CATALOG = [
     assignable: true,
   },
   {
-    code: PERMISSIONS.GOALS_DEFINITIONS_LINK_OPERATIONAL,
-    module: "goals",
-    action: "definitions.link_operational",
-    description: "اتصال هدف عملکردی به تعریف",
-    assignable: true,
-  },
-  {
     code: PERMISSIONS.GOALS_DEFINITIONS_SCOPE_COMPANY,
     module: "goals",
     action: "definitions.scope.company",
@@ -133,41 +128,6 @@ export const PERMISSION_CATALOG = [
     module: "goals",
     action: "definitions.scope.employee",
     description: "تعریف هدف در سطح کارمند",
-    assignable: true,
-  },
-  {
-    code: PERMISSIONS.EVALUATION_CYCLES_READ,
-    module: "evaluation",
-    action: "cycles.read",
-    description: "مشاهده چرخه‌های ارزیابی",
-    assignable: true,
-  },
-  {
-    code: PERMISSIONS.EVALUATION_CYCLES_WRITE,
-    module: "evaluation",
-    action: "cycles.write",
-    description: "ایجاد و مدیریت چرخه ارزیابی",
-    assignable: true,
-  },
-  {
-    code: PERMISSIONS.EVALUATION_ASSIGNMENTS_READ,
-    module: "evaluation",
-    action: "assignments.read",
-    description: "مشاهده تخصیص ارزیابی و Snapshot (محدوده HR)",
-    assignable: true,
-  },
-  {
-    code: PERMISSIONS.EVALUATION_ASSIGNMENTS_WRITE,
-    module: "evaluation",
-    action: "assignments.write",
-    description: "ایجاد و مدیریت تخصیص ارزیابی",
-    assignable: true,
-  },
-  {
-    code: PERMISSIONS.EVALUATION_SNAPSHOT_CAPTURE,
-    module: "evaluation",
-    action: "snapshot.capture",
-    description: "ثبت Snapshot پروفایل برای تخصیص ارزیابی",
     assignable: true,
   },
   {
@@ -318,11 +278,93 @@ export const PERMISSION_CATALOG = [
     assignable: true,
   },
   {
+    code: PERMISSIONS.EVALUATION_CYCLES_READ,
+    module: "evaluation",
+    action: "cycles.read",
+    description:
+      "مشاهده شرکت‌محور دوره‌های ارزیابی (فقط مدیر شرکت؛ غیرقابل انتساب به نقش سفارشی)",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.EVALUATION_CYCLES_WRITE,
+    module: "evaluation",
+    action: "cycles.write",
+    description:
+      "ایجاد و مدیریت دوره‌های ارزیابی و زمان‌بندی (فقط مدیر شرکت؛ غیرقابل انتساب به نقش سفارشی)",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.EVALUATION_ASSIGNMENTS_READ,
+    module: "evaluation",
+    action: "assignments.read",
+    description:
+      "مشاهده همه تخصیص‌های ارزیابی شرکت (فقط مدیر شرکت؛ غیرقابل انتساب به نقش سفارشی)",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.EVALUATION_ASSIGNMENTS_WRITE,
+    module: "evaluation",
+    action: "assignments.write",
+    description:
+      "مدیریت تخصیص ارزیاب و مشمولین (فقط مدیر شرکت؛ غیرقابل انتساب به نقش سفارشی)",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.EVALUATION_TEMPLATES_READ,
+    module: "evaluation",
+    action: "templates.read",
+    description:
+      "مشاهده قالب فرم‌های ارزیابی (فقط مدیر شرکت؛ غیرقابل انتساب به نقش سفارشی)",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.EVALUATION_TEMPLATES_WRITE,
+    module: "evaluation",
+    action: "templates.write",
+    description:
+      "طراحی و انتشار قالب فرم‌های ارزیابی (فقط مدیر شرکت؛ غیرقابل انتساب به نقش سفارشی)",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.EVALUATION_PARTICIPATION_READ,
+    module: "evaluation",
+    action: "participation.read",
+    description:
+      "دسترسی مشارکت در ارزیابی از طریق تخصیص فردی (ارزیاب/ارزیابی‌شونده) — بدون مجوز نقش سفارشی",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.EVALUATION_PARTICIPATION_WRITE,
+    module: "evaluation",
+    action: "participation.write",
+    description:
+      "اقدام در جریان ارزیابی بر اساس تخصیص فردی — بدون مجوز نقش سفارشی",
+    assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
+  },
+  {
     code: PERMISSIONS.RBAC_ROLES_MANAGE,
     module: "rbac",
     action: "roles.manage",
     description: "مدیریت نقش‌ها و مجوزهای شرکت (فقط مسیر مدیر شرکت)",
     assignable: false,
+    assignableToCustomRoles: false,
+    systemManaged: true,
   },
 ];
 
@@ -350,3 +392,22 @@ export const isCatalogPermission = (code) =>
 
 export const isAssignablePermission = (code) =>
   ASSIGNABLE_PERMISSION_CODES.includes(code);
+
+/** All evaluation.* codes are system-managed (company admin / participation), not custom-role grants. */
+export const EVALUATION_PERMISSION_CODES = PERMISSION_CATALOG.filter(
+  (item) => item.module === "evaluation",
+).map((item) => item.code);
+
+export const isEvaluationPermission = (code) =>
+  EVALUATION_PERMISSION_CODES.includes(code);
+
+export const isAssignableToCustomRoles = (code) => {
+  const entry = PERMISSION_CATALOG.find((item) => item.code === code);
+  if (!entry) {
+    return false;
+  }
+  if (entry.assignableToCustomRoles === false) {
+    return false;
+  }
+  return entry.assignable !== false;
+};

@@ -19,6 +19,7 @@ const positionSelect = {
   departmentId: true,
   positionCode: true,
   title: true,
+  purpose: true,
   description: true,
   positionType: true,
   managementLevel: true,
@@ -433,6 +434,7 @@ const buildPositionData = (input) => {
     "departmentId",
     "positionCode",
     "title",
+    "purpose",
     "description",
     "positionType",
     "managementLevel",
@@ -445,7 +447,7 @@ const buildPositionData = (input) => {
     data[field] =
       field === "title" || field === "positionCode"
         ? normalizeText(input[field])
-        : field === "description"
+        : field === "description" || field === "purpose"
           ? normalizeNullableText(input[field])
           : input[field];
   }
