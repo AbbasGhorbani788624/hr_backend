@@ -1,5 +1,13 @@
 import { createError } from "../../errors/error.js";
 import { mapAssignment } from "./evaluation.serialization.js";
+import { resolveSelfAssessmentDisplayStatus } from "./evaluation-self-assessment-display.js";
+import {
+  buildAssignmentPhaseTimeline,
+  isPhasePastDeadlineButOpen,
+  resolveAssignmentFailedPhase,
+  resolveCurrentPhaseRemainingMs,
+} from "./evaluation-participation-phase-display.js";
+import { applyEvaluationPhaseScheduleForCompany } from "./evaluation-phase-schedule-on-read.service.js";
 
 const getActorEmployeeId = async (prisma, userId, companyId) => {
   const user = await prisma.user.findUnique({
@@ -19,14 +27,6 @@ const getActorEmployeeId = async (prisma, userId, companyId) => {
   return employee.id;
 };
 
-const phaseOverdue = (assignment, now) => {
-  const current = assignment.phases?.find((p) => p.phase === assignment.currentPhase);
-  if (!current || current.status !== "OPEN") {
-    return false;
-  }
-  return new Date(current.closesAt) < now;
-};
-
 export const listParticipationAssignments = async (
   prisma,
   { companyId, userId, now = new Date() },
@@ -36,10 +36,12 @@ export const listParticipationAssignments = async (
     throw createError("کارمند این شرکت یافت نشد", 403, "FORBIDDEN");
   }
 
+  await applyEvaluationPhaseScheduleForCompany(prisma, { companyId, now });
+
   const rows = await prisma.evaluationAssignment.findMany({
     where: {
       companyId,
-      status: { in: ["ACTIVE", "PENDING"] },
+      status: { not: "CANCELLED" },
       OR: [
         { evaluateeEmployeeId: employeeId },
         { evaluatorEmployeeId: employeeId },
@@ -66,6 +68,22 @@ export const listParticipationAssignments = async (
     orderBy: { updatedAt: "desc" },
   });
 
+  const selfAssessmentRows = await prisma.evaluationSelfAssessment.findMany({
+    where: {
+      companyId,
+      assignmentId: { in: rows.map((item) => item.id) },
+    },
+    select: {
+      assignmentId: true,
+      status: true,
+      analysisOutput: true,
+      analysisError: true,
+    },
+  });
+  const selfAssessmentByAssignment = new Map(
+    selfAssessmentRows.map((item) => [item.assignmentId, item]),
+  );
+
   return rows.map((row) => {
     const mapped = mapAssignment(row);
     const role =
@@ -74,10 +92,17 @@ export const listParticipationAssignments = async (
         : row.evaluatorEmployeeId === employeeId
           ? "EVALUATOR"
           : null;
+    const selfAssessmentRow = selfAssessmentByAssignment.get(row.id) ?? null;
     return {
       ...mapped,
       participationRole: role,
-      phaseOverdue: phaseOverdue(row, now),
+      phaseOverdue: isPhasePastDeadlineButOpen(row, now),
+      currentPhaseRemainingMs: resolveCurrentPhaseRemainingMs(row, now),
+      phaseTimeline: buildAssignmentPhaseTimeline(row, now),
+      failedPhase: resolveAssignmentFailedPhase(row),
+      selfAssessmentDisplayStatus: resolveSelfAssessmentDisplayStatus(
+        selfAssessmentRow,
+      ),
     };
   });
 };

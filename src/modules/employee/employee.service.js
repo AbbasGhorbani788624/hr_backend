@@ -318,7 +318,7 @@ export const getCompanyEmployees = async (
   const [employees, total] = await Promise.all([
     fastify.prisma.employee.findMany({
       where,
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       skip,
       take: limit,
       select: employeeAccountSelect,

@@ -169,6 +169,7 @@ export const normalizeDepartmentInput = (input) => ({
   organizationalLevelId: input.organizationalLevelId ?? null,
   managerPositionId: input.managerPositionId ?? null,
   status: input.status ?? "ACTIVE",
+  isSalesUnit: input.isSalesUnit === true,
 });
 
 export const normalizeLevelInput = (input) => {

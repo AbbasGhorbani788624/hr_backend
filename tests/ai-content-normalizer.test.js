@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import {
   normalizeAIResponse,
   validateAIResponse,
-} from "../src/modules/ai-studio/content-normalizer.js";
+} from "../src/modules/ai-core/content-normalizer.js";
 
 const validBlocks = [
   { type: "text", content: "Hello" },

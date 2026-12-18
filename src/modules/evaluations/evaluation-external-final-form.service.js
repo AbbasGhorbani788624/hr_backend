@@ -6,6 +6,7 @@ import {
 } from "./evaluation-form-snapshot-response.validation.js";
 import { assertAssignmentFinalPhaseOpen } from "./evaluation-final-phase.js";
 import { mapFinalFormResponse } from "./evaluation.serialization.js";
+import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
 
 const loadFinalFormRow = async (prisma, { companyId, assignmentId }) =>
   prisma.evaluationFormResponse.findFirst({
@@ -125,6 +126,19 @@ export const submitFinalFormForExternalContext = async (
       },
     });
 
+    const assignmentCompletion = await tx.evaluationAssignment.updateMany({
+      where: {
+        id: assignment.id,
+        companyId: assignment.companyId,
+        status: "ACTIVE",
+        currentPhase: "FINAL",
+      },
+      data: { status: "COMPLETED" },
+    });
+    if (assignmentCompletion.count !== 1) {
+      throw createError("وضعیت تخصیص تغییر کرده است", 409, "ASSIGNMENT_NOT_ACTIVE");
+    }
+
     await writeAuditLog(tx, {
       companyId: assignment.companyId,
       userId: null,
@@ -136,10 +150,16 @@ export const submitFinalFormForExternalContext = async (
         externalContactId: externalContact.id,
         grantId: grant.id,
         submittedAt: now.toISOString(),
+        assignmentStatus: "COMPLETED",
       },
     });
 
     return form;
+  });
+
+  await completeEvaluationCycleIfResolved(prisma, {
+    companyId: assignment.companyId,
+    cycleId: assignment.cycleId,
   });
 
   return {

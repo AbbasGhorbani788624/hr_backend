@@ -1,17 +1,26 @@
 import { createHash } from "node:crypto";
 import { createError } from "../../errors/error.js";
+import { ProviderAdapterError, resolveProviderAdapter } from "../ai-core/provider-adapters/index.js";
+import { generateDomainStructuredOutput } from "../ai-core/domain-structured-generate.service.js";
+import { mapEvaluationProviderError } from "./evaluation-ai-provider-errors.js";
 import {
-  generateWithProvider,
-  ProviderAdapterError,
-  resolveProviderAdapter,
-} from "../ai-studio/provider-adapters/index.js";
-import { normalizeRatingScale } from "./evaluation-goal-scale.validation.js";
+  evaluationAiRunFailureMessage,
+  markEvaluationAiRunFailedWithCode,
+} from "./evaluation-ai-run.helpers.js";
+import {
+  normalizeAiSuggestedRatingScale,
+  STANDARD_EVALUATION_RATING_LABELS,
+} from "./evaluation-goal-scale.validation.js";
+import {
+  assertEvaluationGoalAiInputShape,
+  buildEvaluationGoalSuggestionContext,
+} from "./evaluation-goal-suggestion-context.service.js";
 
 const STRUCTURED_OUTPUT_NAME = "submit_evaluation_cycle_goals";
-const PROMPT_VERSION = "evaluation-goals-v1";
+const PROMPT_VERSION = "evaluation-goals-v3";
 const MAX_GOALS = 6;
 const REQUEST_TIMEOUT_MS = 90_000;
-const MAX_OUTPUT_TOKENS = 4096;
+const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
 
 const ratingLevelSchema = {
   type: "object",
@@ -24,15 +33,15 @@ const ratingLevelSchema = {
   },
 };
 
-const goalJsonSchema = {
+const buildGoalJsonSchema = (expectedGoalCount) => ({
   type: "object",
   additionalProperties: false,
   required: ["goals"],
   properties: {
     goals: {
       type: "array",
-      minItems: 2,
-      maxItems: MAX_GOALS,
+      minItems: expectedGoalCount,
+      maxItems: expectedGoalCount,
       items: {
         type: "object",
         additionalProperties: false,
@@ -57,101 +66,88 @@ const goalJsonSchema = {
       },
     },
   },
+});
+
+const DEBUG_ENV_KEYS = new Set(["1", "true", "yes", "on"]);
+
+export const isEvaluationGoalAiDebugEnabled = (env = process.env) =>
+  DEBUG_ENV_KEYS.has(String(env.EVAL_GOAL_AI_DEBUG ?? "").trim().toLowerCase());
+
+function logEvaluationGoalAi(phase, payload, env = process.env) {
+  if (!isEvaluationGoalAiDebugEnabled(env)) return;
+  const line = `[evaluation-goal-ai] ${phase}`;
+  try {
+    console.log(line, JSON.stringify(payload, null, 2));
+  } catch {
+    console.log(line, payload);
+  }
+}
+
+export const resolveGoalAiMaxOutputTokens = (env = process.env) => {
+  const parsed = Number(env.EVAL_GOAL_AI_MAX_OUTPUT_TOKENS);
+  if (Number.isFinite(parsed) && parsed >= 1024) {
+    return Math.min(Math.floor(parsed), 16_384);
+  }
+  return DEFAULT_MAX_OUTPUT_TOKENS;
 };
 
-const mapProviderError = (error) => {
-  if (!(error instanceof ProviderAdapterError)) {
-    return createError(
-      "تولید پیشنهاد اهداف با خطا مواجه شد",
-      502,
-      "EVAL_GOAL_AI_PROVIDER_ERROR",
-    );
+export const resolveGoalAiExtraRequestBody = (env = process.env) => {
+  const raw = String(env.EVAL_GOAL_AI_DISABLE_THINKING ?? "1")
+    .trim()
+    .toLowerCase();
+  if (["0", "false", "no", "off"].includes(raw)) {
+    return undefined;
   }
-  if (error.kind === "configuration") {
-    return createError(
-      "سرویس هوش مصنوعی پیکربندی نشده است (ANTHROPIC_API_KEY)",
-      503,
-      "AI_SERVICE_NOT_CONFIGURED",
-    );
-  }
-  if (error.kind === "rate_limit") {
-    return createError(
-      "محدودیت درخواست به سرویس AI؛ کمی بعد دوباره تلاش کنید",
-      429,
-      "AI_RATE_LIMIT",
-    );
-  }
-  if (error.kind === "timeout") {
-    return createError(
-      "زمان پاسخ سرویس AI به پایان رسید",
-      504,
-      "AI_TIMEOUT",
-    );
-  }
-  return createError(
-    "سرویس AI در دسترس نیست یا پاسخ نامعتبر بود",
-    502,
-    "EVAL_GOAL_AI_PROVIDER_ERROR",
-  );
+  return { enable_thinking: false };
 };
 
-const buildSystemPrompt = () =>
+export const buildSystemPrompt = () =>
   `You are an HR performance assistant for a 360 evaluation INITIAL phase (goal agreement).
-Suggest measurable performance goals for ONE evaluatee in one evaluation assignment.
+Suggest measurable performance goals using only the JSON context in the user message.
 
 Rules:
 - All user-facing text in Persian (Farsi).
 - Each goal needs a clear successCriteria (معیار موفقیت).
-- ratingScale must have exactly 5 levels (scores 1..5) with label and description per level.
-- Goals should fit the evaluatee org context (department, position, job).
+- ratingScale must have exactly 5 levels with scores 1, 2, 3, 4, and 5 (each exactly once).
+- Use these exact labels by score:
+  1 = ${STANDARD_EVALUATION_RATING_LABELS[1]}
+  2 = ${STANDARD_EVALUATION_RATING_LABELS[2]}
+  3 = ${STANDARD_EVALUATION_RATING_LABELS[3]}
+  4 = ${STANDARD_EVALUATION_RATING_LABELS[4]}
+  5 = ${STANDARD_EVALUATION_RATING_LABELS[5]}
+- For each level, description must be a complete Persian sentence describing performance at that level for this goal (no placeholders like «...» or «TBD»).
+- Use ONLY facts present in the provided JSON. Never invent employers, roles, education, or strategic goals.
+- Align with companyGoals, departmentGoals, positionGoals, and jobGoals when listed; avoid duplicates.
+- Use job.title and position.title when present; use education, workExperience, and trainingAndCourses only when listed.
+- Produce exactly goalCount goals when goalCount is provided in the JSON.
+- Do not write long internal reasoning; call ${STRUCTURED_OUTPUT_NAME} promptly with complete Persian goal content.
 - Return only via function ${STRUCTURED_OUTPUT_NAME}.`;
 
-const buildUserMessage = ({
-  assignment,
-  evaluateeName,
-  goalCount,
-  userPrompt,
-}) => {
-  const lines = [
-    `Relationship: ${assignment.relationship}`,
-    `Evaluatee: ${evaluateeName ?? assignment.evaluateeEmployeeId}`,
-    `Cycle: ${assignment.cycle?.name ?? ""}`,
-    `Goal count: about ${goalCount}`,
-    "Org context (snapshot at assignment):",
-    JSON.stringify(assignment.orgSnapshot ?? {}, null, 2),
-  ];
-  if (userPrompt?.trim()) {
-    lines.push(`Evaluator notes: ${userPrompt.trim()}`);
-  } else {
-    lines.push(
-      "Evaluator notes: اهداف عملکردی متنوع، قابل ارزیابی با مقیاس ۵ سطحی، متناسب با نقش.",
-    );
-  }
-  return lines.join("\n\n");
+export const serializeEvaluationGoalAiInputJson = (suggestionContext) => {
+  assertEvaluationGoalAiInputShape(suggestionContext);
+  const serialized = JSON.stringify(suggestionContext);
+  JSON.parse(serialized);
+  return serialized;
 };
 
-export const buildGoalAiInputSnapshot = async (prisma, assignment) => {
-  const evaluatee = await prisma.employee.findFirst({
-    where: { id: assignment.evaluateeEmployeeId, companyId: assignment.companyId },
-    select: {
-      id: true,
-      employeeCode: true,
-      person: { select: { firstName: true, lastName: true } },
-    },
-  });
-  const evaluateeName = evaluatee?.person
-    ? `${evaluatee.person.firstName ?? ""} ${evaluatee.person.lastName ?? ""}`.trim()
-    : null;
+export const buildUserMessage = (suggestionContext) =>
+  [
+    "Generate performance goals for the INITIAL evaluation phase using this JSON context.",
+    "Sections omitted from JSON are unknown — do not assume them.",
+    serializeEvaluationGoalAiInputJson(suggestionContext),
+  ].join("\n\n");
 
-  return {
-    assignmentId: assignment.id,
-    cycleId: assignment.cycleId,
-    relationship: assignment.relationship,
-    evaluateeEmployeeId: assignment.evaluateeEmployeeId,
-    evaluateeName,
-    orgSnapshot: assignment.orgSnapshot,
-    capturedAt: new Date().toISOString(),
-  };
+export const buildGoalAiInputSnapshot = async (
+  prisma,
+  assignment,
+  { userPrompt = "", goalCount = 4 } = {},
+) => {
+  return buildEvaluationGoalSuggestionContext(prisma, {
+    companyId: assignment.companyId,
+    assignment,
+    userPrompt,
+    goalCount,
+  });
 };
 
 export const suggestEvaluationGoalsWithAi = async (
@@ -167,7 +163,10 @@ export const suggestEvaluationGoalsWithAi = async (
   },
 ) => {
   const boundedCount = Math.min(Math.max(Number(goalCount) || 4, 2), MAX_GOALS);
-  const inputSnapshot = await buildGoalAiInputSnapshot(prisma, assignment);
+  const inputSnapshot = await buildGoalAiInputSnapshot(prisma, assignment, {
+    userPrompt,
+    goalCount: boundedCount,
+  });
   const inputHash = createHash("sha256")
     .update(JSON.stringify(inputSnapshot))
     .digest("hex");
@@ -178,55 +177,119 @@ export const suggestEvaluationGoalsWithAi = async (
       assignmentId: assignment.id,
       kind: "GOAL_SUGGESTION",
       status: "RUNNING",
-      inputSnapshot: { ...inputSnapshot, userPrompt: userPrompt?.trim() || null },
+      inputSnapshot,
       promptVersion: PROMPT_VERSION,
       requestedById: userId,
     },
   });
 
   const { adapter, config } = resolveProviderAdapter(env);
+  const maxOutputTokens = resolveGoalAiMaxOutputTokens(env);
+  const extraRequestBody = resolveGoalAiExtraRequestBody(env);
+
+  const providerInput = {
+    systemPrompt: buildSystemPrompt(),
+    messages: [
+      {
+        role: "user",
+        content: buildUserMessage(inputSnapshot),
+      },
+    ],
+    maxOutputTokens,
+    extraRequestBody,
+    structuredOutput: {
+      name: STRUCTURED_OUTPUT_NAME,
+      description: "Submit evaluation cycle performance goals with 5-level rubric.",
+      inputSchema: buildGoalJsonSchema(boundedCount),
+    },
+  };
+
+  const providerRequest = adapter.createRequest(config, providerInput, {
+    stream: false,
+  });
+
+  logEvaluationGoalAi(
+    "request",
+    {
+      aiRunId: aiRun.id,
+      promptVersion: PROMPT_VERSION,
+      model: config.model,
+      maxOutputTokens,
+      extraRequestBody: extraRequestBody ?? null,
+      aiInputJson: inputSnapshot,
+      httpRequestBody: providerRequest.body,
+    },
+    env,
+  );
 
   let providerResult;
   try {
-    providerResult = await generateWithProvider(
-      adapter,
-      config,
-      {
-        systemPrompt: buildSystemPrompt(),
-        messages: [
-          {
-            role: "user",
-            content: buildUserMessage({
-              assignment,
-              evaluateeName: inputSnapshot.evaluateeName,
-              goalCount: boundedCount,
-              userPrompt,
-            }),
-          },
-        ],
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        structuredOutput: {
-          name: STRUCTURED_OUTPUT_NAME,
-          description: "Submit evaluation cycle performance goals with 5-level rubric.",
-          inputSchema: goalJsonSchema,
-        },
-      },
-      { fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS },
-    );
+    providerResult = await generateDomainStructuredOutput({
+      env,
+      fetchImpl,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      systemPrompt: providerInput.systemPrompt,
+      messages: providerInput.messages,
+      maxOutputTokens: providerInput.maxOutputTokens,
+      extraRequestBody: providerInput.extraRequestBody,
+      structuredOutput: providerInput.structuredOutput,
+    });
   } catch (error) {
+    logEvaluationGoalAi(
+      "provider_error",
+      {
+        aiRunId: aiRun.id,
+        message: error instanceof Error ? error.message : String(error),
+        kind: error instanceof ProviderAdapterError ? error.kind : undefined,
+        status: error instanceof ProviderAdapterError ? error.status : undefined,
+      },
+      env,
+    );
     await prisma.evaluationAiRun.update({
       where: { id: aiRun.id },
       data: {
         status: "FAILED",
-        error: error instanceof Error ? error.message : "AI_ERROR",
+        error: evaluationAiRunFailureMessage(error),
       },
     });
-    throw mapProviderError(error);
+    throw mapEvaluationProviderError(error, "goal");
   }
+
+  logEvaluationGoalAi(
+    "response",
+    {
+      aiRunId: aiRun.id,
+      model: providerResult?.model ?? config.model,
+      structuredOutput: providerResult?.structuredOutput ?? null,
+      parts: providerResult?.parts ?? null,
+      usage: providerResult?.usage ?? null,
+      rawProviderResponse: providerResult?.rawProviderResponse ?? null,
+    },
+    env,
+  );
 
   const structured = providerResult?.structuredOutput;
   const goals = Array.isArray(structured?.goals) ? structured.goals : null;
   if (!goals?.length) {
+    const choice = providerResult?.rawProviderResponse?.choices?.[0];
+    logEvaluationGoalAi(
+      "empty_output",
+      {
+        aiRunId: aiRun.id,
+        structuredKeys:
+          structured && typeof structured === "object"
+            ? Object.keys(structured)
+            : null,
+        structuredType: structured === null ? "null" : typeof structured,
+        finishReason: choice?.finish_reason ?? null,
+        hasReasoningContent: Boolean(choice?.message?.reasoning_content),
+        reasoningLength:
+          typeof choice?.message?.reasoning_content === "string"
+            ? choice.message.reasoning_content.length
+            : 0,
+      },
+      env,
+    );
     await prisma.evaluationAiRun.update({
       where: { id: aiRun.id },
       data: { status: "FAILED", error: "EMPTY_AI_OUTPUT" },
@@ -238,20 +301,48 @@ export const suggestEvaluationGoalsWithAi = async (
     );
   }
 
-  const normalizedGoals = goals.map((g) => ({
-    title: String(g.title ?? "").trim(),
-    successCriteria: String(g.successCriteria ?? "").trim(),
-    ratingScale: normalizeRatingScale(g.ratingScale),
-  }));
+  if (goals.length !== boundedCount) {
+    await markEvaluationAiRunFailedWithCode(prisma, aiRun.id, "GOAL_COUNT_MISMATCH");
+    throw createError(
+      `تعداد اهداف باید دقیقاً ${boundedCount} باشد`,
+      502,
+      "EVAL_GOAL_AI_GOAL_COUNT",
+    );
+  }
 
-  for (const g of normalizedGoals) {
-    if (!g.title || !g.successCriteria) {
-      await prisma.evaluationAiRun.update({
-        where: { id: aiRun.id },
-        data: { status: "FAILED", error: "INVALID_GOAL_FIELDS" },
-      });
-      throw createError("پاسخ AI فیلدهای ناقص دارد", 502, "EVAL_GOAL_AI_INVALID");
+  let normalizedGoals;
+  try {
+    normalizedGoals = goals.map((g) => ({
+      title: String(g.title ?? "").trim(),
+      successCriteria: String(g.successCriteria ?? "").trim(),
+      ratingScale: normalizeAiSuggestedRatingScale(g.ratingScale),
+    }));
+
+    for (const g of normalizedGoals) {
+      if (!g.title || !g.successCriteria) {
+        throw createError(
+          "پاسخ AI فیلدهای ناقص دارد",
+          502,
+          "EVAL_GOAL_AI_INVALID",
+        );
+      }
     }
+  } catch (error) {
+    await markEvaluationAiRunFailedWithCode(
+      prisma,
+      aiRun.id,
+      error?.code === "INVALID_RATING_SCALE"
+        ? "INVALID_RATING_SCALE"
+        : "INVALID_GOAL_FIELDS",
+    );
+    if (error && typeof error === "object" && "statusCode" in error) {
+      throw error;
+    }
+    throw createError(
+      "پاسخ AI معتبر نیست",
+      502,
+      "EVAL_GOAL_AI_INVALID",
+    );
   }
 
   await prisma.evaluationAiRun.update({
@@ -259,13 +350,13 @@ export const suggestEvaluationGoalsWithAi = async (
     data: {
       status: "COMPLETED",
       output: { goals: normalizedGoals, inputHash },
-      model: config.model ?? null,
+      model: providerResult.providerModel ?? providerResult.model ?? config.model ?? null,
     },
   });
 
   return {
     aiRunId: aiRun.id,
     goals: normalizedGoals,
-    model: config.model ?? null,
+    model: providerResult.providerModel ?? providerResult.model ?? config.model ?? null,
   };
 };

@@ -53,6 +53,27 @@ test("company admin A can list cycles in company A", async () => {
   assert.equal(response.statusCode, 200);
 });
 
+test("legacy cycle statuses are rejected by filters and update payloads", async () => {
+  for (const status of ["SCHEDULED", "CANCELLED"]) {
+    const { response } = await injectEval(app, {
+      userId: "admin-a",
+      companyId: COMPANY_A,
+      method: "GET",
+      url: `/api/companies/${COMPANY_A}/evaluation-cycles?status=${status}`,
+    });
+    assert.equal(response.statusCode, 400);
+  }
+
+  const { response } = await injectEval(app, {
+    userId: "admin-a",
+    companyId: COMPANY_A,
+    method: "PATCH",
+    url: `/api/companies/${COMPANY_A}/evaluation-cycles/${CYCLE_A}`,
+    payload: { status: "SCHEDULED" },
+  });
+  assert.equal(response.statusCode, 422);
+});
+
 test("company admin A cannot manage company B evaluations", async () => {
   const { response } = await injectEval(app, {
     userId: "admin-a",
@@ -61,8 +82,11 @@ test("company admin A cannot manage company B evaluations", async () => {
     url: `/api/companies/${COMPANY_B}/evaluation-cycles`,
     payload: {
       name: "Cycle",
-      initialPhaseOpensAt: "2026-06-01T00:00:00.000Z",
-      initialPhaseClosesAt: "2026-06-30T23:59:59.000Z",
+      startDate: "2026-06-01",
+      endDate: "2026-06-30",
+      initialEndsAt: "2026-06-07T00:00:00.000Z",
+      duringEndsAt: "2026-06-15T00:00:00.000Z",
+      finalEndsAt: "2026-06-29T00:00:00.000Z",
     },
   });
   assert.equal(response.statusCode, 403);
@@ -76,8 +100,11 @@ test("HR delegate with evaluation permissions cannot create cycles", async () =>
     url: `/api/companies/${COMPANY_A}/evaluation-cycles`,
     payload: {
       name: "Cycle",
-      initialPhaseOpensAt: "2026-06-01T00:00:00.000Z",
-      initialPhaseClosesAt: "2026-06-30T23:59:59.000Z",
+      startDate: "2026-06-01",
+      endDate: "2026-06-30",
+      initialEndsAt: "2026-06-07T00:00:00.000Z",
+      duringEndsAt: "2026-06-15T00:00:00.000Z",
+      finalEndsAt: "2026-06-29T00:00:00.000Z",
     },
   });
   assert.equal(response.statusCode, 403);
@@ -92,8 +119,11 @@ test("ordinary employee cannot start evaluation (create cycle)", async () => {
     url: `/api/companies/${COMPANY_A}/evaluation-cycles`,
     payload: {
       name: "Cycle",
-      initialPhaseOpensAt: "2026-06-01T00:00:00.000Z",
-      initialPhaseClosesAt: "2026-06-30T23:59:59.000Z",
+      startDate: "2026-06-01",
+      endDate: "2026-06-30",
+      initialEndsAt: "2026-06-07T00:00:00.000Z",
+      duringEndsAt: "2026-06-15T00:00:00.000Z",
+      finalEndsAt: "2026-06-29T00:00:00.000Z",
     },
   });
   assert.equal(response.statusCode, 403);
@@ -283,6 +313,66 @@ test("evaluator cannot suggest goals on another evaluators assignment", async ()
   });
   assert.equal(response.statusCode, 403);
   assert.equal(response.json().code, "EVALUATOR_REQUIRED");
+});
+
+test("company admin can list assignment ai conversation messages", async () => {
+  const { response } = await injectEval(app, {
+    userId: "admin-a",
+    companyId: COMPANY_A,
+    method: "GET",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/ai-conversation/messages`,
+  });
+  assert.equal(response.statusCode, 200);
+});
+
+test("evaluatee can list own assignment ai conversation messages", async () => {
+  const { response } = await injectEval(app, {
+    userId: "evaluatee-a1",
+    companyId: COMPANY_A,
+    method: "GET",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/ai-conversation/messages`,
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().success, true);
+});
+
+test("evaluatee cannot list peer assignment ai conversation messages", async () => {
+  const { response } = await injectEval(app, {
+    userId: "evaluatee-a1",
+    companyId: COMPANY_A,
+    method: "GET",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A2}/ai-conversation/messages`,
+  });
+  assert.equal(response.statusCode, 403);
+});
+
+test("company admin cannot post in assignment ai chat", async () => {
+  const { response } = await injectEval(app, {
+    userId: "admin-a",
+    companyId: COMPANY_A,
+    method: "POST",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/ai-conversation/messages`,
+    payload: { content: "سلام" },
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.json().code, "FORBIDDEN");
+});
+
+test("post assignment ai message ignores forged senderRole in body", async () => {
+  const { response } = await injectEval(app, {
+    userId: "evaluatee-a1",
+    companyId: COMPANY_A,
+    method: "POST",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/ai-conversation/messages`,
+    payload: { content: "سلام", senderRole: "EVALUATOR" },
+  });
+  assert.equal(response.statusCode, 201);
+  const human = response.json().data?.humanMessage;
+  assert.equal(human?.senderRole, "EVALUATEE");
+  const storedHuman = (state.aiMessages ?? []).find(
+    (row) => row.senderRole !== "AI" && row.content === "سلام",
+  );
+  assert.equal(storedHuman?.senderRole, "EVALUATEE");
 });
 
 test("during phase interaction blocked when DURING phase is closed", () => {

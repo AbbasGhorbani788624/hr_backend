@@ -6,7 +6,7 @@ import {
   normalizeAIResponse,
   validateAIResponse,
   validateAIResponseError,
-} from "../src/modules/ai-studio/content-normalizer.js";
+} from "../src/modules/ai-core/content-normalizer.js";
 
 const contractCases = JSON.parse(
   readFileSync(

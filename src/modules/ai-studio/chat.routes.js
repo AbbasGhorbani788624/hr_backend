@@ -289,16 +289,13 @@ async function resolveConversation(prisma, userId, requestedId) {
   }
 
   if (UUID_PATTERN.test(requestedId)) {
-    const storedId = await prisma.aiStudioConversation.findFirst({
-      where: { id: requestedId },
+    const { assertEvaluationConversationAccess } = await import(
+      "../evaluations/evaluation-self-assessment-conversation.service.js"
+    );
+    return assertEvaluationConversationAccess(prisma, {
+      userId,
+      conversationId: requestedId,
     });
-    if (!storedId || storedId.userId !== userId) {
-      throw new ChatServiceError("Conversation was not found.", 404, {
-        code: "CONVERSATION_NOT_FOUND",
-        retryable: false,
-      });
-    }
-    return storedId;
   }
 
   return findOrCreateLegacyConversation(prisma, userId, requestedId);

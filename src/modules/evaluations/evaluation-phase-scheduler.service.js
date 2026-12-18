@@ -2,6 +2,7 @@ import { processInitialPhaseExpirations } from "./evaluation-initial-expiry.serv
 import { processDuringPhaseExpirations } from "./evaluation-during-expiry.service.js";
 import { processFinalPhaseExpirations } from "./evaluation-final-expiry.service.js";
 import { processEvaluationPhaseOpens } from "./evaluation-phase-opens.service.js";
+import { completeResolvedEvaluationCyclesForCompany } from "./evaluation-cycle-completion.service.js";
 
 /**
  * Single cron entry-point per company: open due phases, then apply expirations (no auto-extension).
@@ -41,6 +42,10 @@ export const processEvaluationPhaseSchedule = async (
     userId,
     now,
   });
+  const completedCyclesCount = await completeResolvedEvaluationCyclesForCompany(
+    prisma,
+    { companyId, completedAt: now },
+  );
 
   return {
     asOf: now.toISOString(),
@@ -48,5 +53,6 @@ export const processEvaluationPhaseSchedule = async (
     initialExpired,
     duringExpired,
     finalExpired,
+    completedCyclesCount,
   };
 };

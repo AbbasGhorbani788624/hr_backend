@@ -1,9 +1,6 @@
 import { createError } from "../../errors/error.js";
-import {
-  generateWithProvider,
-  ProviderAdapterError,
-  resolveProviderAdapter,
-} from "../ai-studio/provider-adapters/index.js";
+import { generateEvaluationDomainStructuredOutput } from "./evaluation-domain-ai-generate.service.js";
+import { markEvaluationAiRunFailed } from "./evaluation-ai-run.helpers.js";
 import {
   buildAnalysisIdempotencyKey,
   hashAnalysisInput,
@@ -11,7 +8,7 @@ import {
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_TOKENS = 6144;
-const PROMPT_VERSION = "evaluation-analysis-agents-v1";
+const PROMPT_VERSION = "evaluation-analysis-agents-v2";
 
 const findingSchema = {
   type: "object",
@@ -82,44 +79,30 @@ const AGENT_CONFIG = {
     structuredName: "fairness_review_report",
     description: "Fairness review of 360 evaluation evidence and final form.",
     systemPrompt:
-      "You are a fairness reviewer for 360 evaluations. Assess balance, bias, and procedural fairness using ONLY provided data. Persian user-facing text. Do NOT change or invent submitted scores/answers. Output JSON report only.",
+      "You are a fairness reviewer for 360 evaluations. Assess balance, bias, and procedural fairness using ONLY provided data. Interpret finalForm.questions by matching each question's text, type, config, options, and answer. These questions come from the immutable assignment snapshot; never infer or fetch a live template. Persian user-facing text. Do NOT change or invent submitted scores/answers. Output JSON report only.",
     schema: reviewReportSchema,
   },
   COMPLETENESS_REVIEW: {
     structuredName: "completeness_review_report",
     description: "Completeness review of goals, self-assessment, during phase, and final form.",
     systemPrompt:
-      "You are a completeness reviewer. Identify gaps in documentation and missing perspectives. Persian text. Do NOT modify submitted responses.",
+      "You are a completeness reviewer. Identify gaps in documentation and missing perspectives. Interpret finalForm.questions using each question's snapshot text, type, required flag, config, options, and answer. These are frozen for this assignment; never infer or fetch a live template. Persian text. Do NOT modify submitted responses.",
     schema: reviewReportSchema,
   },
   REALISM_REVIEW: {
     structuredName: "realism_review_report",
     description: "Realism review: are claims aligned with goals and evidence?",
     systemPrompt:
-      "You are a realism reviewer. Judge whether claims are credible vs goals and evidence. Persian text. Do NOT alter submitted ratings.",
+      "You are a realism reviewer. Judge whether claims are credible vs goals and evidence. Interpret finalForm.questions from the immutable assignment snapshot and match each answer to its question text and config. Never infer or fetch a live template. Persian text. Do NOT alter submitted ratings.",
     schema: reviewReportSchema,
   },
   SYNTHESIS_REPORT: {
     structuredName: "synthesis_evaluation_report",
     description: "Synthesis report for HR and evaluatee-facing narrative.",
     systemPrompt:
-      "You synthesize prior agent reviews and assignment data into a cohesive evaluation narrative suitable for HR. Persian text. Respect submitted final form answers; provide interpretation not replacement.",
+      "You synthesize prior agent reviews and assignment data into a cohesive evaluation narrative suitable for HR. Use finalForm.questions to interpret answers against the immutable assignment snapshot, never a live template. Persian text. Respect submitted final form answers; provide interpretation not replacement.",
     schema: synthesisReportSchema,
   },
-};
-
-const mapProviderError = (error) => {
-  if (!(error instanceof ProviderAdapterError)) {
-    return createError("تحلیل AI با خطا مواجه شد", 502, "EVALUATION_ANALYSIS_AI_ERROR");
-  }
-  if (error.kind === "configuration") {
-    return createError(
-      "سرویس هوش مصنوعی پیکربندی نشده است",
-      503,
-      "AI_SERVICE_NOT_CONFIGURED",
-    );
-  }
-  return createError("سرویس AI در دسترس نیست", 502, "EVALUATION_ANALYSIS_AI_ERROR");
 };
 
 const isIdempotencyConflict = (error) => error?.code === "P2002";
@@ -204,47 +187,33 @@ export const runEvaluationAnalysisAgent = async (
     }
   }
 
-  const { adapter, config: providerConfig } = resolveProviderAdapter(env);
-
-  let providerResult;
-  try {
-    providerResult = await generateWithProvider(
-      adapter,
-      providerConfig,
+  const providerResult = await generateEvaluationDomainStructuredOutput({
+    prisma,
+    aiRunId: aiRun.id,
+    errorProfile: "analysisAgents",
+    env,
+    fetchImpl,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    systemPrompt: config.systemPrompt,
+    messages: [
       {
-        systemPrompt: config.systemPrompt,
-        messages: [
-          {
-            role: "user",
-            content: JSON.stringify(agentInput, null, 2),
-          },
-        ],
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        structuredOutput: {
-          name: config.structuredName,
-          description: config.description,
-          inputSchema: config.schema,
-        },
+        role: "user",
+        content: JSON.stringify(agentInput, null, 2),
       },
-      { fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS },
-    );
-  } catch (error) {
-    await prisma.evaluationAiRun.update({
-      where: { id: aiRun.id },
-      data: {
-        status: "FAILED",
-        error: error instanceof Error ? error.message : "AI_ERROR",
-      },
-    });
-    throw mapProviderError(error);
-  }
+    ],
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    structuredOutput: {
+      name: config.structuredName,
+      description: config.description,
+      inputSchema: config.schema,
+    },
+  });
+
+  const providerConfig = { model: providerResult.providerModel ?? providerResult.model };
 
   const structured = providerResult?.structuredOutput;
   if (!structured?.summary && !structured?.executiveSummary) {
-    await prisma.evaluationAiRun.update({
-      where: { id: aiRun.id },
-      data: { status: "FAILED", error: "EMPTY_AI_OUTPUT" },
-    });
+    await markEvaluationAiRunFailed(prisma, aiRun.id, new Error("EMPTY_AI_OUTPUT"));
     throw createError("خروجی تحلیل خالی بود", 502, "EVALUATION_ANALYSIS_EMPTY");
   }
 

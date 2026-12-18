@@ -36,7 +36,7 @@ const listUsersSchema = {
       sortOrder: {
         type: "string",
         enum: ["asc", "desc"],
-        default: "desc",
+        default: "asc",
       },
     },
   },

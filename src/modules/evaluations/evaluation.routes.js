@@ -12,6 +12,8 @@ import {
   evidenceIdParamsSchema,
   replaceFormTemplateQuestionsBodySchema,
   generateSelfAssessmentBodySchema,
+  assignmentAiMessagesQuerySchema,
+  postAssignmentAiMessageBodySchema,
   generateFinalFormBodySchema,
   finalFormResponsesBodySchema,
   replaceGoalsBodySchema,
@@ -22,6 +24,7 @@ import {
   runAnalysisBodySchema,
   suggestGoalsBodySchema,
   previewParticipantsBodySchema,
+  eligibleEvaluatorsQuerySchema,
   syncParticipantsBodySchema,
   templateIdParamsSchema,
   updateAssignmentBodySchema,
@@ -82,6 +85,33 @@ const evaluationRoutes = async (fastify) => {
       preHandler: tenantAuth,
     },
     evaluationController.listMyParticipationAssignments,
+  );
+
+  fastify.get(
+    "/evaluation/participation-workbench",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            asOf: { type: "string", format: "date-time" },
+          },
+        },
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.getMyParticipationWorkbench,
+  );
+
+  fastify.get(
+    "/evaluation-cycles/:cycleId/assignment-overview",
+    {
+      schema: { params: cycleIdParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.getCycleAssignmentOverviewHandler,
   );
 
   fastify.post(
@@ -149,7 +179,7 @@ const evaluationRoutes = async (fastify) => {
           properties: {
             status: {
               type: "string",
-              enum: ["DRAFT", "SCHEDULED", "ACTIVE", "COMPLETED", "CANCELLED"],
+              enum: ["DRAFT", "ACTIVE", "COMPLETED"],
             },
           },
         },
@@ -202,6 +232,39 @@ const evaluationRoutes = async (fastify) => {
       preHandler: companyAdminAuth,
     },
     evaluationController.activateCycle,
+  );
+
+  fastify.get(
+    "/evaluation/company-admins",
+    {
+      schema: { params: companyIdParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.listEvaluationCompanyAdmins,
+  );
+
+  fastify.get(
+    "/evaluation/eligible-evaluators",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        querystring: eligibleEvaluatorsQuerySchema,
+      },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.listEligibleEvaluators,
+  );
+
+  fastify.post(
+    "/evaluation-participants/preview",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        body: previewParticipantsBodySchema,
+      },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.previewCompanyParticipants,
   );
 
   fastify.post(
@@ -372,6 +435,60 @@ const evaluationRoutes = async (fastify) => {
     evaluationController.submitAssignmentSelfAssessment,
   );
 
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/self-assessment/session",
+    {
+      schema: {
+        params: assignmentIdParamsSchema,
+        body: generateSelfAssessmentBodySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.startAssignmentSelfAssessmentSession,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/self-assessment/retry-analysis",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.retryAssignmentSelfAssessmentAnalysis,
+  );
+
+  fastify.get(
+    "/evaluation-assignments/:assignmentId/ai-conversation",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.getAssignmentAiConversation,
+  );
+
+  fastify.get(
+    "/evaluation-assignments/:assignmentId/ai-conversation/messages",
+    {
+      schema: {
+        params: assignmentIdParamsSchema,
+        querystring: assignmentAiMessagesQuerySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.listAssignmentAiConversationMessages,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/ai-conversation/messages",
+    {
+      schema: {
+        params: assignmentIdParamsSchema,
+        body: postAssignmentAiMessageBodySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.createAssignmentAiConversationMessage,
+  );
+
   fastify.get(
     "/evaluation-assignments/:assignmentId/final-form",
     {
@@ -537,7 +654,7 @@ const evaluationRoutes = async (fastify) => {
             },
             status: {
               type: "string",
-              enum: ["DRAFT", "PUBLISHED", "ARCHIVED"],
+              enum: ["DRAFT", "PUBLISHED"],
             },
           },
         },
@@ -565,6 +682,24 @@ const evaluationRoutes = async (fastify) => {
     evaluationController.createFormTemplate,
   );
 
+  fastify.post(
+    "/evaluation-form-templates/:templateId/versions",
+    {
+      schema: { params: templateIdParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.createFormTemplateVersion,
+  );
+
+  fastify.get(
+    "/evaluation-form-templates/:templateId/usage",
+    {
+      schema: { params: templateIdParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.getFormTemplateUsage,
+  );
+
   fastify.get(
     "/evaluation-form-templates/:templateId",
     {
@@ -581,6 +716,15 @@ const evaluationRoutes = async (fastify) => {
       preHandler: companyAdminAuth,
     },
     evaluationController.patchFormTemplate,
+  );
+
+  fastify.delete(
+    "/evaluation-form-templates/:templateId",
+    {
+      schema: { params: templateIdParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.deleteFormTemplate,
   );
 
   fastify.put(
@@ -604,14 +748,6 @@ const evaluationRoutes = async (fastify) => {
     evaluationController.publishFormTemplate,
   );
 
-  fastify.post(
-    "/evaluation-form-templates/:templateId/archive",
-    {
-      schema: { params: templateIdParamsSchema },
-      preHandler: companyAdminAuth,
-    },
-    evaluationController.archiveFormTemplate,
-  );
 };
 
 export default evaluationRoutes;

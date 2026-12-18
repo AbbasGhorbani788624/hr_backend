@@ -1,9 +1,6 @@
 import { createError } from "../../errors/error.js";
-import {
-  generateWithProvider,
-  ProviderAdapterError,
-  resolveProviderAdapter,
-} from "../ai-studio/provider-adapters/index.js";
+import { generateEvaluationDomainStructuredOutput } from "./evaluation-domain-ai-generate.service.js";
+import { markEvaluationAiRunCompleted, markEvaluationAiRunFailed } from "./evaluation-ai-run.helpers.js";
 
 const STRUCTURED_OUTPUT_NAME = "formalize_interaction_text";
 const PROMPT_VERSION = "evaluation-text-formalization-v1";
@@ -18,20 +15,6 @@ const outputSchema = {
     processedContent: { type: "string", minLength: 1, maxLength: 8000 },
     publishedContent: { type: "string", minLength: 1, maxLength: 8000 },
   },
-};
-
-const mapProviderError = (error) => {
-  if (!(error instanceof ProviderAdapterError)) {
-    return createError("رسمی‌سازی متن با خطا مواجه شد", 502, "FORMALIZATION_AI_ERROR");
-  }
-  if (error.kind === "configuration") {
-    return createError(
-      "سرویس هوش مصنوعی پیکربندی نشده است (ANTHROPIC_API_KEY)",
-      503,
-      "AI_SERVICE_NOT_CONFIGURED",
-    );
-  }
-  return createError("سرویس AI در دسترس نیست", 502, "FORMALIZATION_AI_ERROR");
 };
 
 export const formalizeInteractionTextWithAi = async (
@@ -58,65 +41,45 @@ export const formalizeInteractionTextWithAi = async (
     },
   });
 
-  const { adapter, config } = resolveProviderAdapter(env);
-
   const systemPrompt = `You formalize informal workplace notes into professional Persian (Farsi) text for a 360 evaluation during-phase interaction.
 - processedContent: formal version for the author to review (can reference first person if author is evaluatee/evaluator).
 - publishedContent: professional version shown to the counterpart (no private venting; constructive, respectful).
 Return only via ${STRUCTURED_OUTPUT_NAME}.`;
 
-  let providerResult;
-  try {
-    providerResult = await generateWithProvider(
-      adapter,
-      config,
+  const providerResult = await generateEvaluationDomainStructuredOutput({
+    prisma,
+    aiRunId: aiRun.id,
+    errorProfile: "formalization",
+    env,
+    fetchImpl,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    systemPrompt,
+    messages: [
       {
-        systemPrompt,
-        messages: [
-          {
-            role: "user",
-            content: `Role: ${participantRole}\nRaw note:\n${rawContent}`,
-          },
-        ],
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        structuredOutput: {
-          name: STRUCTURED_OUTPUT_NAME,
-          description: "Formalized private and published interaction text.",
-          inputSchema: outputSchema,
-        },
+        role: "user",
+        content: `Role: ${participantRole}\nRaw note:\n${rawContent}`,
       },
-      { fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS },
-    );
-  } catch (error) {
-    await prisma.evaluationAiRun.update({
-      where: { id: aiRun.id },
-      data: {
-        status: "FAILED",
-        error: error instanceof Error ? error.message : "AI_ERROR",
-      },
-    });
-    throw mapProviderError(error);
-  }
+    ],
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    structuredOutput: {
+      name: STRUCTURED_OUTPUT_NAME,
+      description: "Formalized private and published interaction text.",
+      inputSchema: outputSchema,
+    },
+  });
 
   const structured = providerResult?.structuredOutput;
   const processedContent = structured?.processedContent?.trim?.() ?? "";
   const publishedContent = structured?.publishedContent?.trim?.() ?? "";
 
   if (!processedContent || !publishedContent) {
-    await prisma.evaluationAiRun.update({
-      where: { id: aiRun.id },
-      data: { status: "FAILED", error: "EMPTY_AI_OUTPUT" },
-    });
+    await markEvaluationAiRunFailed(prisma, aiRun.id, new Error("EMPTY_AI_OUTPUT"));
     throw createError("خروجی رسمی‌سازی نامعتبر است", 502, "FORMALIZATION_AI_EMPTY");
   }
 
-  await prisma.evaluationAiRun.update({
-    where: { id: aiRun.id },
-    data: {
-      status: "COMPLETED",
-      output: { processedContent, publishedContent },
-      model: config.model ?? null,
-    },
+  await markEvaluationAiRunCompleted(prisma, aiRun.id, {
+    output: { processedContent, publishedContent },
+    model: providerResult.providerModel ?? providerResult.model,
   });
 
   return {

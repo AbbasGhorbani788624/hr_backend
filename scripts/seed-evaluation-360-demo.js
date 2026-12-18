@@ -104,21 +104,18 @@ const main = async () => {
       phases: {
         create: [
           {
-            companyId,
             phase: "INITIAL",
             status: "UPCOMING",
             opensAt: start,
             closesAt: initialEnd,
           },
           {
-            companyId,
             phase: "DURING",
             status: "UPCOMING",
             opensAt: initialEnd,
             closesAt: duringEnd,
           },
           {
-            companyId,
             phase: "FINAL",
             status: "UPCOMING",
             opensAt: duringEnd,

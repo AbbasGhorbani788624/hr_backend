@@ -1,5 +1,7 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
+import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
+import { advanceAssignmentToDuringPhase } from "./evaluation-phase-transition.service.js";
 
 const isGoalsFullyLocked = async (tx, { companyId, assignmentId }) => {
   const unlocked = await tx.evaluationGoal.count({
@@ -21,16 +23,17 @@ const isGoalsFullyLocked = async (tx, { companyId, assignmentId }) => {
 const hasBilateralApproval = (assignment) =>
   Boolean(assignment.evaluateeGoalsApprovedAt && assignment.evaluatorGoalsApprovedAt);
 
-const isInitialPhaseComplete = async (tx, { companyId, assignmentId, assignment }) => {
-  const locked = await isGoalsFullyLocked(tx, { companyId, assignmentId });
-  if (!hasBilateralApproval(assignment) || !locked) {
+/**
+ * INITIAL phase goals gate only — self-assessment and AI chat are not required.
+ */
+export const isInitialGoalsAgreementMet = async (
+  tx,
+  { companyId, assignmentId, assignment },
+) => {
+  if (!hasBilateralApproval(assignment)) {
     return false;
   }
-  const self = await tx.evaluationSelfAssessment.findFirst({
-    where: { companyId, assignmentId, status: "SUBMITTED" },
-    select: { id: true },
-  });
-  return Boolean(self);
+  return isGoalsFullyLocked(tx, { companyId, assignmentId });
 };
 
 export const processInitialPhaseExpirations = async (
@@ -48,14 +51,41 @@ export const processInitialPhaseExpirations = async (
   });
 
   const closed = [];
+  const advanced = [];
 
   for (const assignment of assignments) {
-    const complete = await isInitialPhaseComplete(prisma, {
+    const goalsMet = await isInitialGoalsAgreementMet(prisma, {
       companyId,
       assignmentId: assignment.id,
       assignment,
     });
-    if (complete) {
+
+    if (goalsMet) {
+      let didAdvance = false;
+      await prisma.$transaction(async (tx) => {
+        const still = await tx.evaluationAssignment.findFirst({
+          where: {
+            id: assignment.id,
+            companyId,
+            status: "ACTIVE",
+            currentPhase: "INITIAL",
+          },
+        });
+        if (!still) {
+          return;
+        }
+
+        await advanceAssignmentToDuringPhase(tx, {
+          companyId,
+          assignmentId: assignment.id,
+          userId,
+          auditAction: "EVALUATION_INITIAL_PHASE_EXPIRED_ADVANCED_TO_DURING",
+        });
+        didAdvance = true;
+      });
+      if (didAdvance) {
+        advanced.push(assignment.id);
+      }
       continue;
     }
 
@@ -74,7 +104,7 @@ export const processInitialPhaseExpirations = async (
           status: "CLOSED",
           closeReason: "INITIAL_GOAL_AGREEMENT_EXPIRED",
           closeReasonDetail:
-            "مهلت مرحله اولیه (توافق اهداف و/یا ارسال خودارزیابی) تکمیل نشد",
+            "به‌دلیل پایان مهلت مرحله آغاز دوره، توافق و قفل اهداف عملکردی تکمیل نشد",
           closedAt: nowAt,
         },
       });
@@ -98,15 +128,24 @@ export const processInitialPhaseExpirations = async (
       await notifyCompanyAdmins(tx, {
         companyId,
         title: "بستن تخصیص به‌دلیل انقضای مرحله اولیه",
-        body: `تخصیص ارزیابی در دوره «${assignment.cycle?.name ?? ""}» مراحل اولیه (اهداف/خودارزیابی) تکمیل نشد.`,
+        body: `تخصیص ارزیابی در دوره «${assignment.cycle?.name ?? ""}» به‌دلیل پایان مهلت مرحله آغاز دوره بدون توافق و قفل اهداف عملکردی بسته شد.`,
         notificationType: "EVALUATION_INITIAL_EXPIRED",
         referenceType: "EVALUATION_ASSIGNMENT",
         referenceId: assignment.id,
       });
     });
 
+    await completeEvaluationCycleIfResolved(prisma, {
+      companyId,
+      cycleId: assignment.cycleId,
+    });
     closed.push(assignment.id);
   }
 
-  return { processedCount: closed.length, assignmentIds: closed };
+  return {
+    processedCount: closed.length,
+    assignmentIds: closed,
+    advancedCount: advanced.length,
+    advancedAssignmentIds: advanced,
+  };
 };

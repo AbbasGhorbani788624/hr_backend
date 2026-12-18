@@ -1,7 +1,12 @@
 import { createError } from "../../errors/error.js";
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
-import { advanceAssignmentToDuringPhase } from "./evaluation-phase-transition.service.js";
 import { generateSelfAssessmentFormWithAi } from "./evaluation-self-assessment-ai.service.js";
+import { runSelfAssessmentAnalysis } from "./evaluation-self-assessment-analysis.service.js";
+import { getOrCreateSharedAssignmentAiConversation } from "./evaluation-assignment-ai-conversation.service.js";
+import {
+  mapSelfAssessmentForApi,
+  resolveSelfAssessmentDisplayStatus,
+} from "./evaluation-self-assessment-display.js";
 import {
   assertSnapshotIsSelfAssessment,
   validateSelfAssessmentResponses,
@@ -11,7 +16,11 @@ import {
   assertAssignmentActiveInitialPhase,
   loadAssignmentForParticipation,
 } from "./evaluation-participation.authorization.js";
-import { mapSelfAssessment } from "./evaluation.serialization.js";
+
+const includeSelfAssessment = {
+  formSnapshot: true,
+  aiRun: { select: { id: true, status: true, kind: true } },
+};
 
 const assertAllGoalsLocked = async (prisma, { companyId, assignmentId }) => {
   const unlocked = await prisma.evaluationGoal.count({
@@ -33,45 +42,32 @@ const assertAllGoalsLocked = async (prisma, { companyId, assignmentId }) => {
   });
 };
 
-const loadSelfAssessmentRow = async (prisma, { companyId, assignmentId }) =>
+export const loadSelfAssessmentRow = async (prisma, { companyId, assignmentId }) =>
   prisma.evaluationSelfAssessment.findFirst({
     where: { companyId, assignmentId },
-    include: {
-      formSnapshot: true,
-      aiRun: { select: { id: true, status: true, kind: true } },
-    },
+    include: includeSelfAssessment,
   });
 
-export const getSelfAssessmentForAssignment = async (
-  prisma,
-  { companyId, assignmentId },
-) => {
-  const row = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
-  if (!row) {
-    return null;
+const assertSelfAssessmentEditable = (row) => {
+  if (row.status === "SUBMITTED" || row.status === "ANALYZED") {
+    throw createError("پس از ارسال قابل ویرایش نیست", 409, "SELF_ASSESSMENT_SUBMITTED");
   }
-  return mapSelfAssessment(row);
 };
 
-export const generateSelfAssessmentForm = async (
+const createSelfAssessmentDraft = async (
   prisma,
-  { companyId, assignmentId, userId, userPrompt, env, fetchImpl },
-) => {
-  const assignment = await loadAssignmentForParticipation(prisma, {
+  {
     companyId,
     assignmentId,
-  });
-  assertAssignmentActiveInitialPhase(assignment);
-  await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
+    assignment,
+    userId,
+    userPrompt,
+    messageSenderRole = "EVALUATEE",
+    env,
+    fetchImpl,
+  },
+) => {
   const lockedGoals = await assertAllGoalsLocked(prisma, { companyId, assignmentId });
-
-  const existing = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
-  if (existing?.status === "SUBMITTED") {
-    throw createError("خودارزیابی ارسال شده است", 409, "SELF_ASSESSMENT_SUBMITTED");
-  }
-  if (existing?.status === "DRAFT") {
-    return mapSelfAssessment(existing);
-  }
 
   const existingSnapshot = await prisma.evaluationFormSnapshot.findFirst({
     where: { companyId, assignmentId, kind: "SELF_ASSESSMENT" },
@@ -90,11 +86,12 @@ export const generateSelfAssessmentForm = async (
     lockedGoals,
     userId,
     userPrompt,
+    messageSenderRole,
     env,
     fetchImpl,
   });
 
-  const created = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const snapshot = await tx.evaluationFormSnapshot.create({
       data: {
         companyId,
@@ -116,7 +113,7 @@ export const generateSelfAssessmentForm = async (
         status: "DRAFT",
         responses: {},
       },
-      include: { formSnapshot: true, aiRun: { select: { id: true, status: true, kind: true } } },
+      include: includeSelfAssessment,
     });
 
     await writeAuditLog(tx, {
@@ -128,10 +125,127 @@ export const generateSelfAssessmentForm = async (
       newValues: { formSnapshotId: snapshot.id, aiRunId: aiResult.aiRunId },
     });
 
-    return assessment;
+    const conversation = await getOrCreateSharedAssignmentAiConversation(tx, {
+      companyId,
+      assignmentId,
+      createdByUserId: userId,
+    });
+
+    return tx.evaluationSelfAssessment.update({
+      where: { id: assessment.id },
+      data: { conversationId: conversation.id },
+      include: includeSelfAssessment,
+    });
+  });
+};
+
+export const scheduleSelfAssessmentAnalysis = (
+  prisma,
+  { companyId, assignmentId, selfAssessmentId, userId, env, fetchImpl },
+) => {
+  setImmediate(() => {
+    runSelfAssessmentAnalysis(prisma, {
+      companyId,
+      assignmentId,
+      selfAssessmentId,
+      userId,
+      env,
+      fetchImpl,
+    }).catch(() => {
+      // Errors persisted on row.analysisError; submit must not fail.
+    });
+  });
+};
+
+export const getSelfAssessmentForAssignment = async (
+  prisma,
+  { companyId, assignmentId },
+) => loadSelfAssessmentRow(prisma, { companyId, assignmentId });
+
+export const startSelfAssessmentSession = async (
+  prisma,
+  { companyId, assignmentId, userId, userPrompt, env, fetchImpl },
+) => {
+  const assignment = await loadAssignmentForParticipation(prisma, {
+    companyId,
+    assignmentId,
+  });
+  assertAssignmentActiveInitialPhase(assignment);
+  await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
+
+  let row = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
+  if (!row) {
+    row = await createSelfAssessmentDraft(prisma, {
+      companyId,
+      assignmentId,
+      assignment,
+      userId,
+      userPrompt,
+      env,
+      fetchImpl,
+    });
+  } else if (row.status === "DRAFT" && !row.formSnapshot) {
+    throw createError("خودارزیابی ناقص است", 500, "SELF_ASSESSMENT_INVALID");
+  }
+
+  const conversation = await getOrCreateSharedAssignmentAiConversation(prisma, {
+    companyId,
+    assignmentId,
+    createdByUserId: userId,
   });
 
-  return mapSelfAssessment(created);
+  if (row.conversationId !== conversation.id) {
+    row = await prisma.evaluationSelfAssessment.update({
+      where: { id: row.id },
+      data: { conversationId: conversation.id },
+      include: includeSelfAssessment,
+    });
+  }
+
+  return {
+    conversationId: conversation.id,
+    displayStatus: resolveSelfAssessmentDisplayStatus(row),
+    assessment: mapSelfAssessmentForApi(row, { role: "evaluatee" }),
+  };
+};
+
+export const generateSelfAssessmentForm = async (
+  prisma,
+  {
+    companyId,
+    assignmentId,
+    userId,
+    userPrompt,
+    messageSenderRole = "EVALUATEE",
+    env,
+    fetchImpl,
+  },
+) => {
+  const assignment = await loadAssignmentForParticipation(prisma, {
+    companyId,
+    assignmentId,
+  });
+  assertAssignmentActiveInitialPhase(assignment);
+  await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
+
+  const existing = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
+  if (existing) {
+    assertSelfAssessmentEditable(existing);
+    return mapSelfAssessmentForApi(existing, { role: "evaluatee" });
+  }
+
+  const created = await createSelfAssessmentDraft(prisma, {
+    companyId,
+    assignmentId,
+    assignment,
+    userId,
+    userPrompt,
+    messageSenderRole,
+    env,
+    fetchImpl,
+  });
+
+  return mapSelfAssessmentForApi(created, { role: "evaluatee" });
 };
 
 export const updateSelfAssessmentResponses = async (
@@ -149,9 +263,7 @@ export const updateSelfAssessmentResponses = async (
   if (!row) {
     throw createError("خودارزیابی یافت نشد", 404, "SELF_ASSESSMENT_NOT_FOUND");
   }
-  if (row.status === "SUBMITTED") {
-    throw createError("پس از ارسال قابل ویرایش نیست", 409, "SELF_ASSESSMENT_SUBMITTED");
-  }
+  assertSelfAssessmentEditable(row);
 
   assertSnapshotIsSelfAssessment(row.formSnapshot);
   const normalized = validateSelfAssessmentResponses(
@@ -162,15 +274,22 @@ export const updateSelfAssessmentResponses = async (
   const updated = await prisma.evaluationSelfAssessment.update({
     where: { id: row.id },
     data: { responses: normalized },
-    include: { formSnapshot: true, aiRun: { select: { id: true, status: true, kind: true } } },
+    include: includeSelfAssessment,
   });
 
-  return mapSelfAssessment(updated);
+  return mapSelfAssessmentForApi(updated, { role: "evaluatee" });
 };
 
 export const submitSelfAssessment = async (
   prisma,
-  { companyId, assignmentId, userId, responses },
+  {
+    companyId,
+    assignmentId,
+    userId,
+    responses,
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+  },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
@@ -183,7 +302,7 @@ export const submitSelfAssessment = async (
   if (!row) {
     throw createError("خودارزیابی یافت نشد", 404, "SELF_ASSESSMENT_NOT_FOUND");
   }
-  if (row.status === "SUBMITTED") {
+  if (row.status === "SUBMITTED" || row.status === "ANALYZED") {
     throw createError("قبلاً ارسال شده است", 409, "SELF_ASSESSMENT_SUBMITTED");
   }
 
@@ -204,20 +323,13 @@ export const submitSelfAssessment = async (
       where: { id: row.id },
       data: {
         responses: mergedResponses,
+        submittedResponsesSnapshot: mergedResponses,
         status: "SUBMITTED",
         submittedAt: now,
+        analysisError: null,
+        analysisOutput: null,
       },
-      include: {
-        formSnapshot: true,
-        aiRun: { select: { id: true, status: true, kind: true } },
-      },
-    });
-
-    await advanceAssignmentToDuringPhase(tx, {
-      companyId,
-      assignmentId,
-      userId,
-      auditAction: "EVALUATION_SELF_ASSESSMENT_SUBMITTED",
+      include: includeSelfAssessment,
     });
 
     await writeAuditLog(tx, {
@@ -232,5 +344,51 @@ export const submitSelfAssessment = async (
     return assessment;
   });
 
-  return mapSelfAssessment(updated);
+  scheduleSelfAssessmentAnalysis(prisma, {
+    companyId,
+    assignmentId,
+    selfAssessmentId: updated.id,
+    userId,
+    env,
+    fetchImpl,
+  });
+
+  return mapSelfAssessmentForApi(updated, { role: "evaluatee" });
+};
+
+export const retrySelfAssessmentAnalysis = async (
+  prisma,
+  { companyId, assignmentId, userId, env, fetchImpl },
+) => {
+  const assignment = await loadAssignmentForParticipation(prisma, {
+    companyId,
+    assignmentId,
+  });
+  await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
+
+  const row = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
+  if (!row) {
+    throw createError("خودارزیابی یافت نشد", 404, "SELF_ASSESSMENT_NOT_FOUND");
+  }
+  if (row.status !== "SUBMITTED" && row.status !== "ANALYZED") {
+    throw createError(
+      "تحلیل فقط پس از ارسال مجاز است",
+      409,
+      "SELF_ASSESSMENT_NOT_SUBMITTED",
+    );
+  }
+  if (row.status === "ANALYZED" && row.analysisOutput) {
+    return mapSelfAssessmentForApi(row, { role: "evaluatee" });
+  }
+
+  const analyzed = await runSelfAssessmentAnalysis(prisma, {
+    companyId,
+    assignmentId,
+    selfAssessmentId: row.id,
+    userId,
+    env,
+    fetchImpl,
+  });
+
+  return mapSelfAssessmentForApi(analyzed, { role: "evaluatee" });
 };

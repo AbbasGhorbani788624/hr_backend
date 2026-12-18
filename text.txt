@@ -5,4 +5,23 @@ abbas7@
 ratoor.specialist
 abbas7@
 
+ratoor.hrmgr
+ratoor.hrlead
 /////////////
+
+
+
+   - `find-skills`
+   - `frontend-design`
+   - `impeccable`
+   - `ui-ux-pro-max`
+   - `design-system`
+   - `ui-styling`
+   - `web-design-guidelines`
+   - `vercel-react-best-practices`
+
+
+۴ هدف عملکردی برای فاز اولیه دوره بنویس؛ تمرکز روی بهبود فرآیندهای منابع انسانی (استخدام، آموزش، انطباق)، قابل اندازه‌گیری و متناسب با نقش من در شرکت.
+
+7szYSM1AHHxpapHS3LwgCbYtyXFrnhwaclZyYa5SupLQgPOp
+https://api.avalai.ir/v1

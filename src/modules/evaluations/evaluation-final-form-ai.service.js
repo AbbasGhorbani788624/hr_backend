@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createError } from "../../errors/error.js";
-import {
-  generateWithProvider,
-  ProviderAdapterError,
-  resolveProviderAdapter,
-} from "../ai-studio/provider-adapters/index.js";
+import { generateEvaluationDomainStructuredOutput } from "./evaluation-domain-ai-generate.service.js";
+import { markEvaluationAiRunCompleted, markEvaluationAiRunFailed } from "./evaluation-ai-run.helpers.js";
 import { validateQuestionConfig } from "./evaluation-form-question.validation.js";
 
 const STRUCTURED_OUTPUT_NAME = "submit_final_evaluation_form";
@@ -45,28 +42,6 @@ const formJsonSchema = {
       items: questionSchema,
     },
   },
-};
-
-const mapProviderError = (error) => {
-  if (!(error instanceof ProviderAdapterError)) {
-    return createError(
-      "تولید فرم نهایی با خطا مواجه شد",
-      502,
-      "FINAL_FORM_AI_ERROR",
-    );
-  }
-  if (error.kind === "configuration") {
-    return createError(
-      "سرویس هوش مصنوعی پیکربندی نشده است (ANTHROPIC_API_KEY)",
-      503,
-      "AI_SERVICE_NOT_CONFIGURED",
-    );
-  }
-  return createError(
-    "سرویس AI در دسترس نیست یا پاسخ نامعتبر بود",
-    502,
-    "FINAL_FORM_AI_ERROR",
-  );
 };
 
 const normalizeAiQuestions = (rawQuestions) =>
@@ -132,8 +107,6 @@ export const generateTopDownFinalFormWithAi = async (
     },
   });
 
-  const { adapter, config } = resolveProviderAdapter(env);
-
   const systemPrompt = `You design a final self-evaluation form (ارزیابی نهایی) for TOP_DOWN 360.
 The evaluatee completes this form about their cycle performance versus locked goals.
 All user-facing text in Persian. Return only via ${STRUCTURED_OUTPUT_NAME}.`;
@@ -150,40 +123,26 @@ All user-facing text in Persian. Return only via ${STRUCTURED_OUTPUT_NAME}.`;
       : "Generate 4-10 questions suitable for final reflection and evidence of goal achievement.",
   ].join("\n\n");
 
-  let providerResult;
-  try {
-    providerResult = await generateWithProvider(
-      adapter,
-      config,
-      {
-        systemPrompt,
-        messages: [{ role: "user", content: userMessage }],
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
-        structuredOutput: {
-          name: STRUCTURED_OUTPUT_NAME,
-          description: "Final evaluation form for TOP_DOWN evaluatee.",
-          inputSchema: formJsonSchema,
-        },
-      },
-      { fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS },
-    );
-  } catch (error) {
-    await prisma.evaluationAiRun.update({
-      where: { id: aiRun.id },
-      data: {
-        status: "FAILED",
-        error: error instanceof Error ? error.message : "AI_ERROR",
-      },
-    });
-    throw mapProviderError(error);
-  }
+  const providerResult = await generateEvaluationDomainStructuredOutput({
+    prisma,
+    aiRunId: aiRun.id,
+    errorProfile: "finalForm",
+    env,
+    fetchImpl,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    systemPrompt,
+    messages: [{ role: "user", content: userMessage }],
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    structuredOutput: {
+      name: STRUCTURED_OUTPUT_NAME,
+      description: "Final evaluation form for TOP_DOWN evaluatee.",
+      inputSchema: formJsonSchema,
+    },
+  });
 
   const structured = providerResult?.structuredOutput;
   if (!structured?.questions?.length) {
-    await prisma.evaluationAiRun.update({
-      where: { id: aiRun.id },
-      data: { status: "FAILED", error: "EMPTY_AI_OUTPUT" },
-    });
+    await markEvaluationAiRunFailed(prisma, aiRun.id, new Error("EMPTY_AI_OUTPUT"));
     throw createError("مدل فرم نهایی برنگرداند", 502, "FINAL_FORM_AI_EMPTY");
   }
 
@@ -197,14 +156,14 @@ All user-facing text in Persian. Return only via ${STRUCTURED_OUTPUT_NAME}.`;
     questions,
   };
 
-  await prisma.evaluationAiRun.update({
-    where: { id: aiRun.id },
-    data: {
-      status: "COMPLETED",
-      output: frozenSchema,
-      model: config.model ?? null,
-    },
+  await markEvaluationAiRunCompleted(prisma, aiRun.id, {
+    output: frozenSchema,
+    model: providerResult.providerModel ?? providerResult.model,
   });
 
-  return { aiRunId: aiRun.id, schema: frozenSchema, model: config.model ?? null };
+  return {
+    aiRunId: aiRun.id,
+    schema: frozenSchema,
+    model: providerResult.providerModel ?? providerResult.model ?? null,
+  };
 };

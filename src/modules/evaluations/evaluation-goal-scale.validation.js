@@ -2,7 +2,17 @@ import { createError } from "../../errors/error.js";
 
 const REQUIRED_LEVELS = 5;
 
-export const normalizeRatingScale = (raw) => {
+/** برچسب‌های ثابت مقیاس عملکرد (سطح ۱ تا ۵). */
+export const STANDARD_EVALUATION_RATING_LABELS = Object.freeze({
+  1: "بسیار کمتر از حد انتظار",
+  2: "کمتر از حد انتظار",
+  3: "در حد انتظار",
+  4: "فراتر از حد انتظار",
+  5: "بسیار فراتر از حد انتظار",
+});
+
+export const normalizeRatingScale = (raw, options = {}) => {
+  const { applyStandardLabels = false } = options;
   const levels = Array.isArray(raw?.levels) ? raw.levels : null;
   if (!levels || levels.length !== REQUIRED_LEVELS) {
     throw createError(
@@ -12,8 +22,8 @@ export const normalizeRatingScale = (raw) => {
     );
   }
 
-  const normalized = levels.map((level, index) => {
-    const score = Number(level?.score ?? index + 1);
+  const normalized = levels.map((level) => {
+    const score = Number(level?.score);
     if (!Number.isInteger(score) || score < 1 || score > REQUIRED_LEVELS) {
       throw createError(
         "امتیاز هر سطح باید عدد صحیح ۱ تا ۵ باشد",
@@ -41,17 +51,32 @@ export const normalizeRatingScale = (raw) => {
     return { score, label, description };
   });
 
-  const scores = new Set(normalized.map((l) => l.score));
-  if (scores.size !== REQUIRED_LEVELS) {
-    throw createError(
-      "امتیاز سطح‌ها باید یکتا و از ۱ تا ۵ باشد",
-      422,
-      "INVALID_RATING_SCALE",
-    );
+  const sorted = normalized.sort((a, b) => a.score - b.score);
+  for (let expected = 1; expected <= REQUIRED_LEVELS; expected += 1) {
+    if (sorted[expected - 1]?.score !== expected) {
+      throw createError(
+        "امتیاز سطح‌ها باید دقیقاً شامل ۱، ۲، ۳، ۴ و ۵ بدون تکرار باشد",
+        422,
+        "INVALID_RATING_SCALE",
+      );
+    }
   }
 
-  return { levels: normalized.sort((a, b) => a.score - b.score) };
+  if (!applyStandardLabels) {
+    return { levels: sorted };
+  }
+
+  return {
+    levels: sorted.map((level) => ({
+      score: level.score,
+      label: STANDARD_EVALUATION_RATING_LABELS[level.score],
+      description: level.description,
+    })),
+  };
 };
+
+export const normalizeAiSuggestedRatingScale = (raw) =>
+  normalizeRatingScale(raw, { applyStandardLabels: true });
 
 export const goalContentSnapshot = ({ title, successCriteria, ratingScale }) => ({
   title: title.trim(),

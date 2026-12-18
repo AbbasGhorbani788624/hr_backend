@@ -81,6 +81,32 @@ export const buildEvaluationAnalysisInputSnapshot = async (
       })),
   };
 
+  const formSchema = finalForm.formSnapshot?.schema;
+  const finalFormQuestions = Array.isArray(formSchema?.questions)
+    ? formSchema.questions
+        .slice()
+        .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0))
+        .map((question) => ({
+          questionId: question.id,
+          text: question.prompt,
+          type: question.questionType,
+          required: question.required,
+          order: question.sortOrder,
+          config: question.config ?? {},
+          options: question.config?.options ?? [],
+          ratingScale:
+            question.questionType === "RATING_SCALE"
+              ? {
+                  min: question.config?.min ?? 1,
+                  max: question.config?.max ?? 5,
+                  minLabel: question.config?.minLabel ?? null,
+                  maxLabel: question.config?.maxLabel ?? null,
+                }
+              : null,
+          answer: finalForm.responses?.[question.id] ?? null,
+        }))
+    : [];
+
   return {
     assignmentId,
     companyId,
@@ -101,7 +127,8 @@ export const buildEvaluationAnalysisInputSnapshot = async (
       submittedAt: finalForm.submittedAt,
       responses: finalForm.responses,
       formSource: finalForm.formSnapshot?.formSource,
-      schemaQuestionCount: finalForm.formSnapshot?.schema?.questions?.length ?? 0,
+      schemaQuestionCount: finalFormQuestions.length,
+      questions: finalFormQuestions,
     },
     duringInteractions: duringNotes,
     evidence,

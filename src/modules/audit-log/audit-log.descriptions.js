@@ -27,6 +27,8 @@ const templates = {
   EVALUATION_FORM_TEMPLATE_QUESTIONS_UPDATED: () => "سؤالات قالب فرم ارزیابی به‌روزرسانی شد",
   EVALUATION_FORM_TEMPLATE_PUBLISHED: () => "قالب فرم ارزیابی منتشر شد",
   EVALUATION_FORM_TEMPLATE_ARCHIVED: () => "قالب فرم ارزیابی آرشیو شد",
+  EVALUATION_FORM_TEMPLATE_DELETED: () => "پیش‌نویس استفاده‌نشدهٔ قالب ارزیابی حذف شد",
+  EVALUATION_FORM_TEMPLATE_VERSION_CREATED: () => "نسخهٔ جدید قالب ارزیابی ساخته شد",
   EVALUATION_GOALS_AI_SUGGESTED: () => "پیشنهاد AI اهداف دوره ارزیابی ثبت شد",
   EVALUATION_GOALS_UPDATED: () => "اهداف دوره ارزیابی به‌روزرسانی شد",
   EVALUATION_GOALS_SUBMITTED_FOR_AGREEMENT: () => "اهداف برای توافق ارسال شد",
@@ -36,6 +38,8 @@ const templates = {
   EVALUATION_ASSIGNMENT_CLOSED_INITIAL_EXPIRED: () =>
     "تخصیص به‌دلیل انقضای مرحله اولیه بسته شد",
   EVALUATION_INITIAL_PHASE_COMPLETED: () => "مرحله اولیه تکمیل و انتقال به حین دوره",
+  EVALUATION_INITIAL_PHASE_EXPIRED_ADVANCED_TO_DURING: () =>
+    "پایان مهلت مرحله آغاز دوره؛ انتقال به حین دوره پس از توافق اهداف",
   EVALUATION_SELF_ASSESSMENT_FORM_GENERATED: () => "فرم خودارزیابی اولیه تولید شد",
   EVALUATION_SELF_ASSESSMENT_SUBMITTED: () => "خودارزیابی اولیه ارسال شد",
   EVALUATION_INTERACTION_CREATED: () => "یادداشت تعامل حین دوره ثبت شد",

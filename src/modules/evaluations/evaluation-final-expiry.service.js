@@ -1,5 +1,6 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
+import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
 
 const isFinalPhaseWorkComplete = async (tx, { companyId, assignmentId }) => {
   const finalForm = await tx.evaluationFormResponse.findFirst({
@@ -84,6 +85,10 @@ export const processFinalPhaseExpirations = async (
       });
     });
 
+    await completeEvaluationCycleIfResolved(prisma, {
+      companyId,
+      cycleId: assignment.cycleId,
+    });
     closed.push(assignment.id);
   }
 

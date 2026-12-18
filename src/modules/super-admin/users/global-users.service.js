@@ -263,7 +263,7 @@ const findUserOrThrow = async (tx, userId) => {
 export const listGlobalUsers = async (fastify, query = {}) => {
   const { page, limit, skip } = getPagination(query);
   const where = userWhere(query);
-  const sortOrder = query.sortOrder === "asc" ? "asc" : "desc";
+  const sortOrder = query.sortOrder === "desc" ? "desc" : "asc";
   const sortField =
     query.sortBy === "username"
       ? "username"

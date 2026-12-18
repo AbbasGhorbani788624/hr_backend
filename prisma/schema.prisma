@@ -400,10 +400,8 @@ enum CompetencyLineStatus {
 
 enum EvaluationCycleStatus {
   DRAFT
-  SCHEDULED
   ACTIVE
   COMPLETED
-  CANCELLED
 }
 
 enum EvaluationAssignmentStatus {
@@ -444,7 +442,6 @@ enum EvaluationCloseReason {
 enum EvaluationFormTemplateStatus {
   DRAFT
   PUBLISHED
-  ARCHIVED
 }
 
 enum EvaluationFormQuestionType {
@@ -479,6 +476,7 @@ enum EvaluationGoalRevisionSource {
 enum EvaluationAiRunKind {
   GOAL_SUGGESTION
   SELF_ASSESSMENT_FORM
+  SELF_ASSESSMENT_ANALYSIS
   TEXT_FORMALIZATION
   FINAL_FORM_GENERATION
   FAIRNESS_REVIEW
@@ -519,6 +517,18 @@ enum EvaluationAiRunStatus {
 enum EvaluationSelfAssessmentStatus {
   DRAFT
   SUBMITTED
+  ANALYZED
+}
+
+enum AiStudioConversationPurpose {
+  EVALUATION_SELF_ASSESSMENT_EVALUATEE
+  EVALUATION_ASSIGNMENT_SHARED_AI
+}
+
+enum EvaluationAssignmentAiMessageRole {
+  EVALUATEE
+  EVALUATOR
+  AI
 }
 
 enum EvaluationFormResponseStatus {
@@ -594,6 +604,7 @@ model Company {
   evaluationFormResponses                EvaluationFormResponse[]
   evaluationInteractions                 EvaluationInteraction[]
   evaluationEvidence                   EvaluationEvidence[]
+  evaluationAssignmentAiMessages       EvaluationAssignmentAiMessage[]
 
   @@map("companies")
 }
@@ -1644,6 +1655,7 @@ model User {
   evaluationCyclesCreated      EvaluationCycle[]
   evaluationFormTemplatesCreated EvaluationFormTemplate[]
   evaluationAiRunsRequested      EvaluationAiRun[]          @relation("EvaluationAiRunRequestedBy")
+  evaluationAssignmentAiMessages EvaluationAssignmentAiMessage[] @relation("EvaluationAssignmentAiMessageSender")
   evaluationExternalAccessGrantsCreated EvaluationExternalAccessGrant[] @relation("EvaluationExternalAccessGrantCreatedBy")
   evaluationResultsPublished       EvaluationResult[]         @relation("EvaluationResultPublishedBy")
   evaluationGoalRevisionsCreated EvaluationGoalRevision[]
@@ -1781,18 +1793,51 @@ model UserSession {
 }
 
 model AiStudioConversation {
-  id                    String   @id @default(uuid()) @db.Uuid
-  userId                String   @map("user_id") @db.Uuid
-  legacyOwnerId         String?  @unique @map("legacy_owner_id") @db.Uuid
-  legacyConversationKey String?  @map("legacy_conversation_key") @db.VarChar(128)
-  createdAt             DateTime @default(now()) @map("created_at")
+  id                     String                       @id @default(uuid()) @db.Uuid
+  userId                 String                       @map("user_id") @db.Uuid
+  companyId              String?                      @map("company_id") @db.Uuid
+  evaluationAssignmentId String?                      @map("evaluation_assignment_id") @db.Uuid
+  purpose                AiStudioConversationPurpose?
+  legacyOwnerId          String?                      @unique @map("legacy_owner_id") @db.Uuid
+  legacyConversationKey  String?                      @map("legacy_conversation_key") @db.VarChar(128)
+  createdAt              DateTime                     @default(now()) @map("created_at")
 
   user        User  @relation("AiStudioConversationOwner", fields: [userId], references: [id], onDelete: Cascade)
   legacyOwner User? @relation("AiStudioLegacyConversationOwner", fields: [legacyOwnerId], references: [id], onDelete: Cascade)
 
+  selfAssessments EvaluationSelfAssessment[]
+  assignmentAiMessages EvaluationAssignmentAiMessage[]
+
   @@unique([userId, legacyConversationKey])
+  @@unique([companyId, evaluationAssignmentId, purpose])
   @@index([userId, createdAt])
+  @@index([companyId, evaluationAssignmentId])
   @@map("ai_studio_conversations")
+}
+
+model EvaluationAssignmentAiMessage {
+  id             String                            @id @default(uuid()) @db.Uuid
+  companyId      String                            @map("company_id") @db.Uuid
+  assignmentId   String                            @map("assignment_id") @db.Uuid
+  conversationId String                            @map("conversation_id") @db.Uuid
+  senderUserId   String?                           @map("sender_user_id") @db.Uuid
+  senderRole     EvaluationAssignmentAiMessageRole @map("sender_role")
+  content        String                            @db.Text
+  responseBlocks Json?                             @map("response_blocks")
+  humanMessageId String?                           @map("human_message_id") @db.Uuid
+  evaluationAiRunId String?                        @map("evaluation_ai_run_id") @db.Uuid
+  createdAt      DateTime                          @default(now()) @map("created_at")
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment   EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  conversation AiStudioConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUser   User?                @relation("EvaluationAssignmentAiMessageSender", fields: [senderUserId], references: [id], onDelete: SetNull)
+  humanMessage EvaluationAssignmentAiMessage? @relation("EvaluationAssignmentAiReply", fields: [humanMessageId], references: [id], onDelete: SetNull)
+  aiReplies    EvaluationAssignmentAiMessage[] @relation("EvaluationAssignmentAiReply")
+
+  @@index([conversationId, createdAt])
+  @@index([assignmentId, companyId, createdAt])
+  @@map("evaluation_assignment_ai_messages")
 }
 
 // ============================================================
@@ -2449,6 +2494,7 @@ model EvaluationAssignment {
   evaluationResult  EvaluationResult?
   interactions      EvaluationInteraction[]
   evidence          EvaluationEvidence[]
+  assignmentAiMessages EvaluationAssignmentAiMessage[]
 
   @@unique([id, companyId])
   @@unique([companyId, cycleId, evaluateeEmployeeId, evaluatorEmployeeId], map: "evaluation_assignments_cycle_evaluatee_evaluator_key")
@@ -2489,19 +2535,23 @@ model EvaluationFormTemplate {
   title        String                       @default("قالب ارزیابی")
   status       EvaluationFormTemplateStatus @default(DRAFT)
   version      Int?
+  sourceTemplateId String?                  @map("source_template_id") @db.Uuid
   publishedAt  DateTime?                    @map("published_at")
-  archivedAt   DateTime?                    @map("archived_at")
   createdById  String                       @map("created_by") @db.Uuid
   createdAt    DateTime                     @default(now()) @map("created_at")
   updatedAt    DateTime                     @updatedAt @map("updated_at")
 
   company   Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   createdBy User                     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  sourceTemplate EvaluationFormTemplate? @relation("EvaluationTemplateVersions", fields: [sourceTemplateId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  derivedVersions EvaluationFormTemplate[] @relation("EvaluationTemplateVersions")
   questions EvaluationFormQuestion[]
   snapshots EvaluationFormSnapshot[]
 
   @@unique([id, companyId])
+  @@unique([companyId, relationship, version])
   @@index([companyId, relationship, status])
+  @@index([sourceTemplateId])
   @@map("evaluation_form_templates")
 }
 
@@ -2574,6 +2624,7 @@ model EvaluationAiRun {
   requestedBy  User                 @relation("EvaluationAiRunRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
   goalRevisions    EvaluationGoalRevision[]
   selfAssessments  EvaluationSelfAssessment[]
+  selfAssessmentAnalyses EvaluationSelfAssessment[] @relation("SelfAssessmentAnalysisRun")
   formResponses    EvaluationFormResponse[]
   interactions     EvaluationInteraction[]
   agentReport      EvaluationAgentReport?
@@ -2633,25 +2684,33 @@ model EvaluationGoalRevision {
 // ============================================================
 
 model EvaluationSelfAssessment {
-  id             String                       @id @default(uuid()) @db.Uuid
-  companyId      String                       @map("company_id") @db.Uuid
-  assignmentId   String                       @map("assignment_id") @db.Uuid
-  formSnapshotId String                       @map("form_snapshot_id") @db.Uuid
-  aiRunId        String?                      @map("ai_run_id") @db.Uuid
-  status         EvaluationSelfAssessmentStatus @default(DRAFT)
-  responses      Json                         @default("{}")
-  submittedAt    DateTime?                    @map("submitted_at")
-  createdAt      DateTime                     @default(now()) @map("created_at")
-  updatedAt      DateTime                     @updatedAt @map("updated_at")
+  id                         String                         @id @default(uuid()) @db.Uuid
+  companyId                  String                         @map("company_id") @db.Uuid
+  assignmentId               String                         @map("assignment_id") @db.Uuid
+  formSnapshotId             String                         @map("form_snapshot_id") @db.Uuid
+  aiRunId                    String?                        @map("ai_run_id") @db.Uuid
+  conversationId             String?                        @map("conversation_id") @db.Uuid
+  analysisAiRunId            String?                        @map("analysis_ai_run_id") @db.Uuid
+  status                     EvaluationSelfAssessmentStatus @default(DRAFT)
+  responses                  Json                           @default("{}")
+  submittedResponsesSnapshot Json?                          @map("submitted_responses_snapshot")
+  analysisOutput             Json?                          @map("analysis_output")
+  analysisError              String?                        @map("analysis_error") @db.Text
+  submittedAt                DateTime?                      @map("submitted_at")
+  createdAt                  DateTime                       @default(now()) @map("created_at")
+  updatedAt                  DateTime                       @updatedAt @map("updated_at")
 
   company      Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
   assignment   EvaluationAssignment   @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
   formSnapshot EvaluationFormSnapshot @relation(fields: [formSnapshotId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   aiRun        EvaluationAiRun?       @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  conversation AiStudioConversation?  @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  analysisAiRun EvaluationAiRun?      @relation("SelfAssessmentAnalysisRun", fields: [analysisAiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([id, companyId])
   @@unique([assignmentId, companyId])
   @@unique([formSnapshotId, companyId])
+  @@unique([analysisAiRunId])
   @@map("evaluation_self_assessments")
 }
 

@@ -101,6 +101,8 @@ const participantSelectionProperties = {
     maxItems: 5000,
   },
   includeDescendants: { type: "boolean" },
+  bottomUpAllEvaluateUnitManager: { type: "boolean" },
+  topDownAllEvaluatedByUnitManager: { type: "boolean" },
 };
 
 export const previewParticipantsBodySchema = {
@@ -109,6 +111,7 @@ export const previewParticipantsBodySchema = {
   properties: {
     ...participantSelectionProperties,
     allEligible: { type: "boolean" },
+    startDate: { type: "string", format: "date" },
   },
 };
 
@@ -153,6 +156,39 @@ export const syncParticipantsBodySchema = {
       maxItems: 10000,
     },
     allEligible: { type: "boolean" },
+    departmentIds: participantSelectionProperties.departmentIds,
+    bottomUpAllEvaluateUnitManager: { type: "boolean" },
+    topDownAllEvaluatedByUnitManager: { type: "boolean" },
+  },
+};
+
+export const eligibleEvaluatorsQuerySchema = {
+  type: "object",
+  required: ["evaluateeEmployeeId", "relationship", "startDate"],
+  additionalProperties: false,
+  properties: {
+    evaluateeEmployeeId: uuid,
+    relationship: {
+      type: "string",
+      enum: [
+        "TOP_DOWN",
+        "BOTTOM_UP",
+        "PEER",
+        "INTERNAL_CUSTOMER",
+        "EXTERNAL_CUSTOMER",
+      ],
+    },
+    search: { type: "string", maxLength: 200 },
+    page: { type: "integer", minimum: 1, maximum: 1000 },
+    limit: { type: "integer", minimum: 1, maximum: 100 },
+    startDate: dateOnly,
+    departmentIds: {
+      type: "array",
+      items: uuid,
+      maxItems: 200,
+    },
+    currentEvaluatorId: uuid,
+    topDownAllEvaluatedByUnitManager: { type: "boolean" },
   },
 };
 
@@ -324,6 +360,27 @@ export const generateSelfAssessmentBodySchema = {
   additionalProperties: false,
   properties: {
     userPrompt: { type: "string", maxLength: 4000 },
+  },
+};
+
+export const assignmentAiMessagesQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    limit: { type: "integer", minimum: 1, maximum: 100 },
+    /** @deprecated Use `before` for older pages (newest-first listing). */
+    cursor: { type: "string", maxLength: 64 },
+    before: { type: "string", maxLength: 64 },
+  },
+};
+
+export const postAssignmentAiMessageBodySchema = {
+  type: "object",
+  required: ["content"],
+  additionalProperties: false,
+  properties: {
+    content: { type: "string", minLength: 1, maxLength: 8000 },
+    retryHumanMessageId: { type: "string", minLength: 8, maxLength: 64 },
   },
 };
 

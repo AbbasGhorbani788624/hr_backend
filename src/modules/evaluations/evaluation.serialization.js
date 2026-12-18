@@ -92,8 +92,15 @@ export const mapFormTemplate = (row) => ({
   title: row.title,
   status: row.status,
   version: row.version,
+  sourceTemplateId: row.sourceTemplateId ?? null,
+  sourceTemplate: row.sourceTemplate
+    ? {
+        id: row.sourceTemplate.id,
+        title: row.sourceTemplate.title,
+        version: row.sourceTemplate.version,
+      }
+    : null,
   publishedAt: row.publishedAt,
-  archivedAt: row.archivedAt,
   createdById: row.createdById,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,

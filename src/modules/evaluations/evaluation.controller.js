@@ -2,6 +2,8 @@ import { createError } from "../../errors/error.js";
 import { getEvaluationModuleHealth } from "./evaluation.service.js";
 import * as cycleService from "./evaluation-cycle.service.js";
 import * as assignmentService from "./evaluation-assignment.service.js";
+import { listCompanyAdminEmployees } from "./evaluation-company-admins.service.js";
+import { listEligibleEvaluators as fetchEligibleEvaluators } from "./evaluation-eligible-evaluators.service.js";
 import * as formTemplateService from "./evaluation-form-template.service.js";
 import * as goalService from "./evaluation-goal.service.js";
 import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.service.js";
@@ -10,9 +12,20 @@ import { processDuringPhaseExpirations } from "./evaluation-during-expiry.servic
 import { processFinalPhaseExpirations } from "./evaluation-final-expiry.service.js";
 import { processEvaluationPhaseSchedule } from "./evaluation-phase-scheduler.service.js";
 import { listParticipationAssignments } from "./evaluation-participation-list.service.js";
+import { getParticipationWorkbench } from "./evaluation-participation-workbench.service.js";
+import { getCycleAssignmentOverview } from "./evaluation-cycle-assignment-overview.service.js";
 import * as interactionService from "./evaluation-interaction.service.js";
 import * as evidenceService from "./evaluation-evidence.service.js";
 import * as selfAssessmentService from "./evaluation-self-assessment.service.js";
+import {
+  getAssignmentAiConversationBundle,
+  listAssignmentAiMessages,
+  postAssignmentAiMessage,
+} from "./evaluation-assignment-ai-message.service.js";
+import {
+  canEvaluatorViewSubmittedSelfAssessment,
+  mapSelfAssessmentForApi,
+} from "./evaluation-self-assessment-display.js";
 import * as finalFormService from "./evaluation-final-form.service.js";
 import { bootstrapFinalFormForAssignment } from "./evaluation-final-bootstrap.service.js";
 import {
@@ -196,6 +209,67 @@ export const previewParticipants = async (request, reply) => {
   return reply.send({ success: true, data });
 };
 
+export const listEvaluationCompanyAdmins = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await listCompanyAdminEmployees(
+    request.server.prisma,
+    request.params.companyId,
+  );
+  return reply.send({ success: true, data });
+};
+
+export const listEligibleEvaluators = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const query = request.query ?? {};
+  const page = query.page ?? 1;
+  const limit = query.limit ?? 50;
+  const asOfDate = new Date(query.startDate);
+  const result = await fetchEligibleEvaluators(request.server.prisma, {
+    companyId: request.params.companyId,
+    evaluateeEmployeeId: query.evaluateeEmployeeId,
+    relationship: query.relationship,
+    search: query.search ?? "",
+    page,
+    limit,
+    asOfDate,
+    departmentIds: query.departmentIds ?? [],
+    currentEvaluatorId: query.currentEvaluatorId ?? null,
+    topDownAllEvaluatedByUnitManager:
+      query.topDownAllEvaluatedByUnitManager === true ||
+      query.topDownAllEvaluatedByUnitManager === "true",
+  });
+  return reply.send({
+    success: true,
+    data: result.data,
+    pagination: result.pagination,
+  });
+};
+
+export const previewCompanyParticipants = async (request, reply) => {
+  await assertEvaluationAssignmentsWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await assignmentService.previewCycleParticipants(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      cycleId: null,
+      payload: request.body,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
 export const deleteAssignment = async (request, reply) => {
   await assertEvaluationAssignmentsWrite(
     request.server.prisma,
@@ -305,6 +379,39 @@ export const createFormTemplate = async (request, reply) => {
   return reply.code(201).send({ success: true, data });
 };
 
+export const createFormTemplateVersion = async (request, reply) => {
+  await assertEvaluationTemplatesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.createFormTemplateVersion(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      templateId: request.params.templateId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.code(201).send({ success: true, data });
+};
+
+export const getFormTemplateUsage = async (request, reply) => {
+  await assertEvaluationTemplatesRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.getFormTemplateUsage(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      templateId: request.params.templateId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
 export const getFormTemplate = async (request, reply) => {
   await assertEvaluationTemplatesRead(
     request.server.prisma,
@@ -336,6 +443,23 @@ export const patchFormTemplate = async (request, reply) => {
   return reply.send({ success: true, data });
 };
 
+export const deleteFormTemplate = async (request, reply) => {
+  await assertEvaluationTemplatesWrite(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.deleteDraftFormTemplate(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      templateId: request.params.templateId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
 export const putFormTemplateQuestions = async (request, reply) => {
   await assertEvaluationTemplatesWrite(
     request.server.prisma,
@@ -361,20 +485,6 @@ export const publishFormTemplate = async (request, reply) => {
     request.params.companyId,
   );
   const data = await formTemplateService.publishFormTemplate(request.server.prisma, {
-    companyId: request.params.companyId,
-    templateId: request.params.templateId,
-    userId: request.auth.userId,
-  });
-  return reply.send({ success: true, data });
-};
-
-export const archiveFormTemplate = async (request, reply) => {
-  await assertEvaluationTemplatesWrite(
-    request.server.prisma,
-    request.auth.userId,
-    request.params.companyId,
-  );
-  const data = await formTemplateService.archiveFormTemplate(request.server.prisma, {
     companyId: request.params.companyId,
     templateId: request.params.templateId,
     userId: request.auth.userId,
@@ -464,6 +574,23 @@ export const listMyParticipationAssignments = async (request, reply) => {
   return reply.send({ success: true, data });
 };
 
+export const getMyParticipationWorkbench = async (request, reply) => {
+  const data = await getParticipationWorkbench(request.server.prisma, {
+    companyId: request.params.companyId,
+    userId: request.auth.userId,
+    now: request.query?.asOf ? new Date(request.query.asOf) : new Date(),
+  });
+  return reply.send({ success: true, data });
+};
+
+export const getCycleAssignmentOverviewHandler = async (request, reply) => {
+  const data = await getCycleAssignmentOverview(request.server.prisma, {
+    companyId: request.params.companyId,
+    cycleId: request.params.cycleId,
+  });
+  return reply.send({ success: true, data });
+};
+
 export const processPhaseSchedule = async (request, reply) => {
   await assertEvaluationCyclesWrite(
     request.server.prisma,
@@ -521,33 +648,68 @@ export const getAssignmentSelfAssessment = async (request, reply) => {
     companyId,
     assignment,
   );
-  const data = await selfAssessmentService.getSelfAssessmentForAssignment(prisma, {
+  const row = await selfAssessmentService.getSelfAssessmentForAssignment(prisma, {
     companyId,
     assignmentId,
   });
-  if (!data) {
-    return reply.send({ success: true, data: null });
+  if (!row) {
+    return reply.send({
+      success: true,
+      data: { displayStatus: "NOT_STARTED" },
+    });
   }
-  if (role === "evaluator" && data.status !== "SUBMITTED") {
+
+  if (
+    role === "evaluator" &&
+    row.status === "DRAFT" &&
+    !row.formSnapshot
+  ) {
+    throw createError(
+      "خودارزیابی هنوز در حال تکمیل است",
+      403,
+      "SELF_ASSESSMENT_IN_PROGRESS",
+    );
+  }
+  if (
+    role === "evaluator" &&
+    row.status !== "DRAFT" &&
+    !canEvaluatorViewSubmittedSelfAssessment(row)
+  ) {
     throw createError(
       "خودارزیابی هنوز ارسال نشده است",
       403,
       "SELF_ASSESSMENT_NOT_SUBMITTED",
     );
   }
-  if (role === "evaluator") {
-    return reply.send({
-      success: true,
-      data: {
-        id: data.id,
-        assignmentId: data.assignmentId,
-        status: data.status,
-        responses: data.responses,
-        submittedAt: data.submittedAt,
-        formSchema: data.formSchema,
-      },
-    });
-  }
+
+  const apiRole =
+    role === "admin" ? "admin" : role === "evaluator" ? "evaluator" : "evaluatee";
+  const data = mapSelfAssessmentForApi(row, { role: apiRole });
+  return reply.send({ success: true, data });
+};
+
+export const startAssignmentSelfAssessmentSession = async (request, reply) => {
+  const data = await selfAssessmentService.startSelfAssessmentSession(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+      userPrompt: request.body?.userPrompt,
+    },
+  );
+  return reply.code(201).send({ success: true, data });
+};
+
+export const retryAssignmentSelfAssessmentAnalysis = async (request, reply) => {
+  const data = await selfAssessmentService.retrySelfAssessmentAnalysis(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+    },
+  );
   return reply.send({ success: true, data });
 };
 
@@ -561,6 +723,76 @@ export const generateAssignmentSelfAssessment = async (request, reply) => {
       userPrompt: request.body?.userPrompt,
     },
   );
+  return reply.code(201).send({ success: true, data });
+};
+
+export const getAssignmentAiConversation = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadSelfAssessment(
+    prisma,
+    request.auth.userId,
+    companyId,
+    assignment,
+  );
+  const data = await getAssignmentAiConversationBundle(prisma, {
+    companyId,
+    assignmentId,
+    userId: request.auth.userId,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const listAssignmentAiConversationMessages = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadSelfAssessment(
+    prisma,
+    request.auth.userId,
+    companyId,
+    assignment,
+  );
+  const data = await listAssignmentAiMessages(prisma, {
+    companyId,
+    assignmentId,
+    userId: request.auth.userId,
+    limit: request.query?.limit,
+    cursor: request.query?.cursor,
+    before: request.query?.before,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const createAssignmentAiConversationMessage = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  const data = await postAssignmentAiMessage(prisma, {
+    companyId,
+    assignmentId,
+    userId: request.auth.userId,
+    content: request.body.content,
+    retryHumanMessageId: request.body.retryHumanMessageId,
+    env: request.server.config ?? process.env,
+    fetchImpl: globalThis.fetch,
+  });
   return reply.code(201).send({ success: true, data });
 };
 

@@ -106,6 +106,26 @@ export const createEvaluationSecurityPrisma = (state) => {
     user: {
       findUnique: async ({ where }) => usersById.get(where.id) ?? null,
     },
+    employee: {
+      findFirst: async ({ where }) => {
+        const id = where?.id;
+        if (!id) {
+          return null;
+        }
+        if (where.companyId && where.companyId !== COMPANY_A) {
+          return null;
+        }
+        const names =
+          id === EVALUATEE_A1
+            ? { firstName: "Evaluatee", lastName: "A1" }
+            : id === EVALUATOR_A1
+              ? { firstName: "Evaluator", lastName: "A1" }
+              : id === EVALUATOR_A2
+                ? { firstName: "Evaluator", lastName: "A2" }
+                : { firstName: "Employee", lastName: "X" };
+        return { id, person: names };
+      },
+    },
     evaluationAssignment: {
       findFirst: async ({ where, include }) => {
         const row = assignments.get(where.id);
@@ -196,6 +216,7 @@ export const createEvaluationSecurityPrisma = (state) => {
           }
           return true;
         }),
+      updateMany: async () => ({ count: 0 }),
     },
     evaluationAssignmentPhase: {
       findFirst: async () => null,
@@ -212,7 +233,92 @@ export const createEvaluationSecurityPrisma = (state) => {
       count: async () => 0,
     },
     notification: { create: async (data) => data },
-    evaluationSelfAssessment: { findFirst: async () => null },
+    aiStudioConversation: {
+      findFirst: async ({ where }) => {
+        const rows = state.aiConversations ?? [];
+        return (
+          rows.find((row) => {
+            if (where.id && row.id !== where.id) return false;
+            if (where.companyId && row.companyId !== where.companyId) return false;
+            if (
+              where.evaluationAssignmentId &&
+              row.evaluationAssignmentId !== where.evaluationAssignmentId
+            ) {
+              return false;
+            }
+            if (where.purpose && row.purpose !== where.purpose) return false;
+            return true;
+          }) ?? null
+        );
+      },
+      create: async ({ data }) => {
+        if (!state.aiConversations) {
+          state.aiConversations = [];
+        }
+        const duplicate = state.aiConversations.find(
+          (row) =>
+            row.companyId === data.companyId &&
+            row.evaluationAssignmentId === data.evaluationAssignmentId &&
+            row.purpose === data.purpose,
+        );
+        if (duplicate) {
+          const error = new Error("Unique");
+          error.code = "P2002";
+          throw error;
+        }
+        const row = { ...data, createdAt: new Date("2026-01-01T00:00:00.000Z") };
+        state.aiConversations.push(row);
+        return row;
+      },
+      update: async ({ where, data }) => {
+        const row = (state.aiConversations ?? []).find((item) => item.id === where.id);
+        if (!row) return null;
+        Object.assign(row, data);
+        return row;
+      },
+    },
+    evaluationAssignmentAiMessage: {
+      findMany: async ({ where, orderBy, take }) => {
+        const rows = (state.aiMessages ?? []).filter((row) => {
+          if (where.companyId && row.companyId !== where.companyId) return false;
+          if (where.assignmentId && row.assignmentId !== where.assignmentId) return false;
+          if (where.conversationId && row.conversationId !== where.conversationId) {
+            return false;
+          }
+          if (where.createdAt?.gt) {
+            return new Date(row.createdAt) > new Date(where.createdAt.gt);
+          }
+          return true;
+        });
+        if (orderBy?.[0]?.createdAt === "asc") {
+          rows.sort(
+            (a, b) =>
+              new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+          );
+        }
+        return take ? rows.slice(0, take) : rows;
+      },
+      create: async ({ data }) => {
+        if (!state.aiMessages) {
+          state.aiMessages = [];
+        }
+        const row = {
+          ...data,
+          createdAt: data.createdAt ?? new Date("2026-01-02T00:00:00.000Z"),
+        };
+        state.aiMessages.push(row);
+        return row;
+      },
+    },
+    evaluationSelfAssessment: {
+      findFirst: async ({ where }) => {
+        if (where.assignmentId && where.companyId) {
+          return null;
+        }
+        return null;
+      },
+      update: async ({ data }) => ({ ...data }),
+    },
     evaluationFinalForm: { findFirst: async () => null },
     evaluationResult: { findFirst: async () => null },
     evaluationAnalysisRun: { findMany: async () => [] },

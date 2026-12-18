@@ -53,6 +53,17 @@ const mapDepartment = (row) => ({
   updatedAt: row.updatedAt?.toISOString?.() ?? row.updatedAt,
 });
 
+const clearOtherSalesUnits = async (tx, companyId, exceptDepartmentId) => {
+  await tx.department.updateMany({
+    where: {
+      companyId,
+      isSalesUnit: true,
+      ...(exceptDepartmentId ? { id: { not: exceptDepartmentId } } : {}),
+    },
+    data: { isSalesUnit: false },
+  });
+};
+
 const throwDepartmentDbError = (error) => {
   if (error?.code === "P2002") {
     throw createError(
@@ -217,6 +228,10 @@ export const createDepartment = async (
       { parentId: data.parentId },
     );
 
+    if (data.isSalesUnit) {
+      await clearOtherSalesUnits(tx, companyId, null);
+    }
+
     try {
       const created = await tx.department.create({
         data: {
@@ -320,6 +335,12 @@ export const updateDepartment = async (
         patch.managerPositionId,
         { parentId: nextParentId },
       );
+    }
+    if (patch.isSalesUnit !== undefined) {
+      data.isSalesUnit = patch.isSalesUnit === true;
+      if (data.isSalesUnit) {
+        await clearOtherSalesUnits(tx, companyId, id);
+      }
     }
 
     try {
