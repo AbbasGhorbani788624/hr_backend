@@ -6,6 +6,8 @@ import {
   companyIdParamsSchema,
   createCycleBodySchema,
   createFormTemplateBodySchema,
+  listFormTemplatesQuerySchema,
+  pickFormTemplatesQuerySchema,
   createEvidenceBodySchema,
   createInteractionBodySchema,
   cycleIdParamsSchema,
@@ -519,6 +521,15 @@ const evaluationRoutes = async (fastify) => {
     evaluationController.bootstrapAssignmentFinalForm,
   );
 
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/final-form/prepare",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.prepareAssignmentFinalFormForEvaluator,
+  );
+
   fastify.patch(
     "/evaluation-assignments/:assignmentId/final-form/responses",
     {
@@ -644,24 +655,23 @@ const evaluationRoutes = async (fastify) => {
     {
       schema: {
         params: companyIdParamsSchema,
-        querystring: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            relationship: {
-              type: "string",
-              enum: ["BOTTOM_UP", "PEER", "INTERNAL_CUSTOMER", "EXTERNAL_CUSTOMER"],
-            },
-            status: {
-              type: "string",
-              enum: ["DRAFT", "PUBLISHED"],
-            },
-          },
-        },
+        querystring: listFormTemplatesQuerySchema,
       },
       preHandler: companyAdminAuth,
     },
     evaluationController.listFormTemplates,
+  );
+
+  fastify.get(
+    "/evaluation-form-templates/picker",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        querystring: pickFormTemplatesQuerySchema,
+      },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.pickFormTemplates,
   );
 
   fastify.get(
@@ -680,15 +690,6 @@ const evaluationRoutes = async (fastify) => {
       preHandler: companyAdminAuth,
     },
     evaluationController.createFormTemplate,
-  );
-
-  fastify.post(
-    "/evaluation-form-templates/:templateId/versions",
-    {
-      schema: { params: templateIdParamsSchema },
-      preHandler: companyAdminAuth,
-    },
-    evaluationController.createFormTemplateVersion,
   );
 
   fastify.get(

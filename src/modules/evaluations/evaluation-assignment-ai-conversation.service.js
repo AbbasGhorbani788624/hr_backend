@@ -3,6 +3,7 @@ import { createError } from "../../errors/error.js";
 import { ChatServiceError } from "../ai-core/generative-ui-engine.service.js";
 import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
 import { isDuringPhaseOpen } from "./evaluation-during-phase.js";
+import { isFinalPhaseOpenForAi } from "./evaluation-final-phase.js";
 
 const getActorEmployeeId = async (tx, userId, companyId) => {
   const user = await tx.user.findUnique({
@@ -26,6 +27,7 @@ export const SHARED_ASSIGNMENT_AI_PURPOSE = "EVALUATION_ASSIGNMENT_SHARED_AI";
 const LEGACY_EVALUATEE_PURPOSE = "EVALUATION_SELF_ASSESSMENT_EVALUATEE";
 
 export const SELF_ASSESSMENT_FORM_REQUEST_PREFIX = "[SELF_ASSESSMENT_FORM]";
+export const FINAL_FORM_REQUEST_PREFIX = "[FINAL_EVALUATION_FORM]";
 
 const employeeNameSelect = {
   id: true,
@@ -230,6 +232,12 @@ export const assertCanPostAssignmentAiMessage = (assignment, now = new Date()) =
   if (isDuringPhaseOpen(assignment, now)) {
     return;
   }
+  if (
+    isFinalPhaseOpenForAi(assignment, now) &&
+    assignment.relationship === "TOP_DOWN"
+  ) {
+    return;
+  }
 
   if (assignment.currentPhase === "DURING") {
     throw createError(
@@ -239,10 +247,21 @@ export const assertCanPostAssignmentAiMessage = (assignment, now = new Date()) =
     );
   }
 
+  if (assignment.currentPhase === "FINAL") {
+    throw createError(
+      assignment.relationship === "TOP_DOWN"
+        ? "مهلت مرحله پایان دوره به پایان رسیده است"
+        : "در این روش ارزیابی، گفتگو در مرحله پایان دوره فعال نیست",
+      409,
+      "FINAL_PHASE_CLOSED",
+    );
+  }
+
   const initialPhase = assignment.phases?.find((p) => p.phase === "INITIAL");
   if (
-    initialPhase?.status === "CLOSED" ||
-    (initialPhase && new Date(initialPhase.closesAt) < now)
+    assignment.currentPhase === "INITIAL" &&
+    (initialPhase?.status === "CLOSED" ||
+      (initialPhase && new Date(initialPhase.closesAt) < now))
   ) {
     throw createError(
       "مهلت مرحله اولیه به پایان رسیده است",

@@ -3,46 +3,7 @@ import { formatDate, parseDate } from "../../utils/dates.js";
 import { hasOwn } from "../../utils/object.js";
 import { normalizeNullableText } from "../../utils/text.js";
 import { getAuthenticatedEmployee } from "./personProfileContext.js";
-
-const ensureProfileAndPerformanceSection = async (tx, context) => {
-  const profile = await tx.employeeProfile.upsert({
-    where: { employeeId: context.id },
-    update: {},
-    create: {
-      companyId: context.companyId,
-      employeeId: context.id,
-    },
-  });
-
-  let section = await tx.profileSection.findFirst({
-    where: {
-      profileId: profile.id,
-      companyId: context.companyId,
-      employeeId: context.id,
-      subject: "PERSON",
-      kind: "PERFORMANCE",
-      jobAssignmentId: null,
-      positionAssignmentId: null,
-    },
-  });
-
-  if (!section) {
-    section = await tx.profileSection.create({
-      data: {
-        profileId: profile.id,
-        companyId: context.companyId,
-        employeeId: context.id,
-        subject: "PERSON",
-        kind: "PERFORMANCE",
-        jobAssignmentId: null,
-        positionAssignmentId: null,
-        description: null,
-      },
-    });
-  }
-
-  return section;
-};
+import { ensurePersonPerformanceSection } from "./person-performance-section.util.js";
 
 const validatePerformance = (item) => {
   const periodStart = parseDate(item.periodStart);
@@ -139,7 +100,10 @@ export const updatePersonPerformanceProfile = async (
 
   await fastify.prisma.$transaction(async (tx) => {
     const context = await getAuthenticatedEmployee(tx, userId);
-    const section = await ensureProfileAndPerformanceSection(tx, context);
+    const section = await ensurePersonPerformanceSection(tx, {
+      companyId: context.companyId,
+      employeeId: context.id,
+    });
 
     if (hasOwn(input, "description")) {
       await tx.profileSection.update({

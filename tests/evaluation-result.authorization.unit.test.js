@@ -23,15 +23,19 @@ const makeTx = (actorEmployeeId) => ({
   },
 });
 
-test("PEER evaluatee cannot read evaluator final form", async () => {
+test("PEER evaluatee can read final form for read-only end phase", async () => {
   const assignment = {
     relationship: "PEER",
     evaluateeEmployeeId: "ev1",
     evaluatorEmployeeId: "er1",
     evaluatorExternalContactId: null,
   };
-  await assert.rejects(
-    () => assertCanReadFinalForm(makeTx("ev1"), "u1", "c1", assignment),
-    (error) => error.code === "FORBIDDEN",
+  const access = await assertCanReadFinalForm(
+    makeTx("ev1"),
+    "u1",
+    "c1",
+    assignment,
   );
+  assert.equal(access.role, "evaluatee");
+  assert.equal(access.actorEmployeeId, "ev1");
 });

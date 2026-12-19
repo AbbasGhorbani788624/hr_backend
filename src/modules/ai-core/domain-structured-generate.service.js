@@ -40,6 +40,7 @@ export async function generateDomainStructuredOutput(
     usage: providerResult?.usage ?? null,
     parts: providerResult?.parts ?? null,
     rawProviderResponse: providerResult?.rawProviderResponse ?? null,
+    httpStatus: providerResult?.httpStatus ?? null,
     providerModel: config.model ?? null,
   };
 }

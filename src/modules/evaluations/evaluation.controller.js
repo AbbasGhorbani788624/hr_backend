@@ -29,6 +29,12 @@ import {
 import * as finalFormService from "./evaluation-final-form.service.js";
 import { bootstrapFinalFormForAssignment } from "./evaluation-final-bootstrap.service.js";
 import {
+  logEvaluationFinalFormIo,
+  previewText,
+  summarizeAiMessageExchange,
+  summarizeFinalFormDto,
+} from "./evaluation-final-form-io.debug.js";
+import {
   issueExternalAccessGrant,
   revokeExternalAccessGrants,
 } from "./evaluation-external-access-grant.service.js";
@@ -51,7 +57,10 @@ import {
   assertCanReadAssignmentGoals,
   assertCanReadSelfAssessment,
   assertCanReadFinalForm,
+  assertActorIsAssignmentEvaluator,
+  loadAssignmentForParticipation,
 } from "./evaluation-participation.authorization.js";
+import { assertAssignmentFinalPhaseOpen } from "./evaluation-final-phase.js";
 import {
   assertCanReadAssignment,
   assertEvaluationAssignmentsRead,
@@ -348,7 +357,27 @@ export const listFormTemplates = async (request, reply) => {
     companyId: request.params.companyId,
     relationship: request.query?.relationship,
     status: request.query?.status,
+    q: request.query?.q,
+    page: request.query?.page,
+    pageSize: request.query?.pageSize,
   });
+  return reply.send({ success: true, data });
+};
+
+export const pickFormTemplates = async (request, reply) => {
+  await assertEvaluationTemplatesRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await formTemplateService.pickPublishedFormTemplates(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      q: request.query?.q,
+      limit: request.query?.limit,
+    },
+  );
   return reply.send({ success: true, data });
 };
 
@@ -376,23 +405,6 @@ export const createFormTemplate = async (request, reply) => {
     body: request.body,
     userId: request.auth.userId,
   });
-  return reply.code(201).send({ success: true, data });
-};
-
-export const createFormTemplateVersion = async (request, reply) => {
-  await assertEvaluationTemplatesWrite(
-    request.server.prisma,
-    request.auth.userId,
-    request.params.companyId,
-  );
-  const data = await formTemplateService.createFormTemplateVersion(
-    request.server.prisma,
-    {
-      companyId: request.params.companyId,
-      templateId: request.params.templateId,
-      userId: request.auth.userId,
-    },
-  );
   return reply.code(201).send({ success: true, data });
 };
 
@@ -662,7 +674,8 @@ export const getAssignmentSelfAssessment = async (request, reply) => {
   if (
     role === "evaluator" &&
     row.status === "DRAFT" &&
-    !row.formSnapshot
+    !row.formSnapshot &&
+    !row.formSnapshotId
   ) {
     throw createError(
       "خودارزیابی هنوز در حال تکمیل است",
@@ -777,6 +790,7 @@ export const listAssignmentAiConversationMessages = async (request, reply) => {
 
 export const createAssignmentAiConversationMessage = async (request, reply) => {
   const prisma = request.server.prisma;
+  const env = request.server.config ?? process.env;
   const { companyId, assignmentId } = request.params;
   const assignment = await prisma.evaluationAssignment.findFirst({
     where: { id: assignmentId, companyId },
@@ -784,15 +798,41 @@ export const createAssignmentAiConversationMessage = async (request, reply) => {
   if (!assignment) {
     throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
   }
+  logEvaluationFinalFormIo(
+    "POST /ai-conversation/messages request",
+    {
+      companyId,
+      assignmentId,
+      relationship: assignment.relationship,
+      currentPhase: assignment.currentPhase,
+      body: {
+        contentPreview: previewText(request.body?.content, 400),
+        contentLength: String(request.body?.content ?? "").length,
+        retryHumanMessageId: request.body?.retryHumanMessageId ?? null,
+        replyToAiMessageId: request.body?.replyToAiMessageId ?? null,
+      },
+    },
+    env,
+  );
   const data = await postAssignmentAiMessage(prisma, {
     companyId,
     assignmentId,
     userId: request.auth.userId,
     content: request.body.content,
     retryHumanMessageId: request.body.retryHumanMessageId,
-    env: request.server.config ?? process.env,
+    replyToAiMessageId: request.body.replyToAiMessageId,
+    env,
     fetchImpl: globalThis.fetch,
   });
+  logEvaluationFinalFormIo(
+    "POST /ai-conversation/messages response",
+    {
+      companyId,
+      assignmentId,
+      exchange: summarizeAiMessageExchange(data),
+    },
+    env,
+  );
   return reply.code(201).send({ success: true, data });
 };
 
@@ -824,6 +864,7 @@ export const submitAssignmentSelfAssessment = async (request, reply) => {
 
 export const getAssignmentFinalForm = async (request, reply) => {
   const prisma = request.server.prisma;
+  const env = request.server.config ?? process.env;
   const { companyId, assignmentId } = request.params;
   const assignment = await prisma.evaluationAssignment.findFirst({
     where: { id: assignmentId, companyId },
@@ -836,6 +877,17 @@ export const getAssignmentFinalForm = async (request, reply) => {
     companyId,
     assignmentId,
   });
+  logEvaluationFinalFormIo(
+    "GET /final-form response",
+    {
+      companyId,
+      assignmentId,
+      relationship: assignment.relationship,
+      currentPhase: assignment.currentPhase,
+      data: summarizeFinalFormDto(data),
+    },
+    env,
+  );
   return reply.send({ success: true, data: data ?? null });
 };
 
@@ -985,6 +1037,91 @@ export const bootstrapAssignmentFinalForm = async (request, reply) => {
     assignmentId: request.params.assignmentId,
     userId: request.auth.userId,
   });
+  if (data?.skipped && data?.reason === "MISSING_FINAL_SNAPSHOT") {
+    throw createError(
+      "قالب فرم این روش در دوره تنظیم یا منتشر نشده است",
+      422,
+      "MISSING_FINAL_SNAPSHOT",
+    );
+  }
+  return reply.send({ success: true, data });
+};
+
+/** Internal evaluator: load admin template snapshot into a draft final form (non–TOP_DOWN). */
+export const prepareAssignmentFinalFormForEvaluator = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const env = request.server.config ?? process.env;
+  const { companyId, assignmentId } = request.params;
+  logEvaluationFinalFormIo(
+    "POST /final-form/prepare request",
+    { companyId, assignmentId },
+    env,
+  );
+  const assignment = await loadAssignmentForParticipation(prisma, {
+    companyId,
+    assignmentId,
+  });
+  assertAssignmentFinalPhaseOpen(assignment);
+  if (assignment.relationship === "TOP_DOWN") {
+    throw createError(
+      "برای از بالا به پایین فرم از گفتگوی پایان دوره تولید می‌شود",
+      422,
+      "FINAL_FORM_PREPARE_NOT_TOP_DOWN",
+    );
+  }
+  if (assignment.evaluatorExternalContactId && !assignment.evaluatorEmployeeId) {
+    throw createError(
+      "ارزیاب خارجی از لینک دعوت فرم را تکمیل می‌کند",
+      403,
+      "EXTERNAL_ACCESS_REQUIRED",
+    );
+  }
+  await assertActorIsAssignmentEvaluator(
+    prisma,
+    request.auth.userId,
+    companyId,
+    assignment,
+  );
+  const boot = await bootstrapFinalFormForAssignment(prisma, {
+    companyId,
+    assignmentId,
+    userId: request.auth.userId,
+  });
+  logEvaluationFinalFormIo(
+    "POST /final-form/prepare bootstrap",
+    {
+      companyId,
+      assignmentId,
+      relationship: assignment.relationship,
+      bootstrap: boot,
+    },
+    env,
+  );
+  const data = await finalFormService.getFinalFormForAssignment(prisma, {
+    companyId,
+    assignmentId,
+  });
+  if (!data) {
+    logEvaluationFinalFormIo(
+      "POST /final-form/prepare response (missing form)",
+      { companyId, assignmentId, bootstrap: boot },
+      env,
+    );
+    throw createError(
+      "فرم نهایی این تخصیص هنوز از قالب دوره آماده نشده است",
+      404,
+      "FINAL_FORM_NOT_FOUND",
+    );
+  }
+  logEvaluationFinalFormIo(
+    "POST /final-form/prepare response",
+    {
+      companyId,
+      assignmentId,
+      data: summarizeFinalFormDto(data),
+    },
+    env,
+  );
   return reply.send({ success: true, data });
 };
 

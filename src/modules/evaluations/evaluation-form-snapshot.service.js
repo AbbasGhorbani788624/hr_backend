@@ -19,9 +19,49 @@ export const buildFrozenFormSchemaFromTemplate = (template, questions) => ({
     })),
 });
 
+const parseFormTemplateMap = (raw) =>
+  raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+
+export const resolvePublishedTemplateForRelationship = async (
+  tx,
+  { companyId, relationship, formTemplateByRelationship },
+) => {
+  const map = parseFormTemplateMap(formTemplateByRelationship);
+  const mappedId = map[relationship];
+  if (typeof mappedId === "string" && mappedId.length > 0) {
+    const mapped = await tx.evaluationFormTemplate.findFirst({
+      where: {
+        id: mappedId,
+        companyId,
+        status: "PUBLISHED",
+      },
+      include: {
+        questions: { orderBy: { sortOrder: "asc" } },
+      },
+    });
+    if (mapped) {
+      assertQuestionsPresent(mapped);
+      return mapped;
+    }
+  }
+
+  const legacy = await tx.evaluationFormTemplate.findFirst({
+    where: { companyId, relationship, status: "PUBLISHED" },
+    include: {
+      questions: { orderBy: { sortOrder: "asc" } },
+    },
+  });
+  if (legacy) {
+    assertQuestionsPresent(legacy);
+    return legacy;
+  }
+
+  return null;
+};
+
 export const createFinalAdminSnapshotsForActivation = async (
   tx,
-  { companyId, assignments },
+  { companyId, assignments, formTemplateByRelationship },
 ) => {
   const nonTopDown = assignments.filter(
     (row) => row.relationship && row.relationship !== "TOP_DOWN",
@@ -34,21 +74,19 @@ export const createFinalAdminSnapshotsForActivation = async (
   const templateByRelationship = new Map();
 
   for (const relationship of relationships) {
-    const template = await tx.evaluationFormTemplate.findFirst({
-      where: { companyId, relationship, status: "PUBLISHED" },
-      include: {
-        questions: { orderBy: { sortOrder: "asc" } },
-      },
+    const template = await resolvePublishedTemplateForRelationship(tx, {
+      companyId,
+      relationship,
+      formTemplateByRelationship,
     });
     if (!template) {
       throw createError(
-        `قالب منتشرشده برای رابطه ${relationship} یافت نشد`,
+        `قالب فعال برای روش ${relationship} در این دوره انتخاب نشده است`,
         422,
         "PUBLISHED_TEMPLATE_REQUIRED",
         { relationship },
       );
     }
-    assertQuestionsPresent(template);
     templateByRelationship.set(relationship, template);
   }
 
@@ -90,22 +128,26 @@ export const buildTemplateReadinessForRelationships = async (
   prisma,
   companyId,
   relationships,
+  formTemplateByRelationship = null,
 ) => {
   const unique = [...new Set(relationships.filter((r) => r && r !== "TOP_DOWN"))];
   const entries = await Promise.all(
     unique.map(async (relationship) => {
-      const template = await prisma.evaluationFormTemplate.findFirst({
-        where: { companyId, relationship, status: "PUBLISHED" },
-        include: { _count: { select: { questions: true } } },
+      const template = await resolvePublishedTemplateForRelationship(prisma, {
+        companyId,
+        relationship,
+        formTemplateByRelationship,
       });
-      const ready = Boolean(template && template._count.questions > 0);
+      const questionCount = template?.questions?.length ?? 0;
+      const ready = Boolean(template && questionCount > 0);
       return [
         relationship,
         {
           ready,
           templateId: template?.id ?? null,
+          templateTitle: template?.title ?? null,
           version: template?.version ?? null,
-          questionCount: template?._count?.questions ?? 0,
+          questionCount,
         },
       ];
     }),

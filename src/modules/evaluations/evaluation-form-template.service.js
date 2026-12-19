@@ -45,15 +45,6 @@ const acquireTemplateLock = async (tx, companyId, templateId) => {
   `;
 };
 
-const nextTemplateVersion = async (tx, companyId, relationship) => {
-  const last = await tx.evaluationFormTemplate.findFirst({
-    where: { companyId, relationship, version: { not: null } },
-    orderBy: { version: "desc" },
-    select: { version: true },
-  });
-  return (last?.version ?? 0) + 1;
-};
-
 const getTemplateUsageStats = async (prisma, companyId, templateIds) => {
   const statsByTemplate = new Map(
     templateIds.map((templateId) => [templateId, emptyTemplateUsage()]),
@@ -129,20 +120,82 @@ const assertTemplateUnused = async (tx, companyId, templateId) => {
   }
 };
 
+const beginTemplateMutation = async (tx, companyId, templateId) => {
+  const current = await tx.evaluationFormTemplate.findFirst({
+    where: { id: templateId, companyId },
+  });
+  if (!current) {
+    throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
+  }
+  await assertTemplateUnused(tx, companyId, templateId);
+  return current;
+};
+
 export const listFormTemplates = async (
   prisma,
-  { companyId, relationship, status },
+  { companyId, relationship, status, q, page = 1, pageSize = 8 },
 ) => {
+  const safePage = Math.max(1, Number(page) || 1);
+  const safePageSize = Math.min(Math.max(Number(pageSize) || 8, 1), 50);
+  const search = typeof q === "string" ? q.trim() : "";
+
+  const where = {
+    companyId,
+    ...(relationship ? { relationship } : {}),
+    ...(status ? { status } : {}),
+    ...(search
+      ? { title: { contains: search, mode: "insensitive" } }
+      : {}),
+  };
+
+  const [rows, total] = await Promise.all([
+    prisma.evaluationFormTemplate.findMany({
+      where,
+      include: templateInclude,
+      orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+      skip: (safePage - 1) * safePageSize,
+      take: safePageSize,
+    }),
+    prisma.evaluationFormTemplate.count({ where }),
+  ]);
+
+  const items = await mapTemplatesWithUsage(prisma, companyId, rows);
+  return {
+    items,
+    total,
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.max(1, Math.ceil(total / safePageSize)),
+  };
+};
+
+export const pickPublishedFormTemplates = async (
+  prisma,
+  { companyId, q, limit = 10 },
+) => {
+  const search = typeof q === "string" ? q.trim() : "";
+  const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
   const rows = await prisma.evaluationFormTemplate.findMany({
     where: {
       companyId,
-      ...(relationship ? { relationship } : {}),
-      ...(status ? { status } : {}),
+      status: "PUBLISHED",
+      questions: { some: {} },
+      ...(search
+        ? { title: { contains: search, mode: "insensitive" } }
+        : {}),
     },
-    include: templateInclude,
+    include: { _count: { select: { questions: true } } },
     orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+    take: safeLimit,
   });
-  return mapTemplatesWithUsage(prisma, companyId, rows);
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    relationship: row.relationship,
+    updatedAt: row.updatedAt,
+    questionCount: row._count.questions,
+  }));
 };
 
 export const getFormTemplate = async (prisma, { companyId, templateId }) => {
@@ -161,18 +214,23 @@ export const createFormTemplate = async (
   prisma,
   { companyId, body, userId },
 ) => {
-  assertAdminFormRelationship(body.relationship);
+  const relationship = body.relationship ?? null;
+  if (relationship) {
+    assertAdminFormRelationship(relationship);
+  }
 
   const row = await prisma.$transaction(async (tx) => {
-    await acquireRelationshipLock(tx, companyId, body.relationship);
-    const version = await nextTemplateVersion(tx, companyId, body.relationship);
+    if (relationship) {
+      await acquireRelationshipLock(tx, companyId, relationship);
+    }
+    const now = new Date();
     const created = await tx.evaluationFormTemplate.create({
       data: {
         companyId,
-        relationship: body.relationship,
+        relationship,
         title: body.title?.trim() || "قالب ارزیابی",
-        status: "DRAFT",
-        version,
+        status: "PUBLISHED",
+        publishedAt: now,
         createdById: userId,
       },
       include: templateInclude,
@@ -213,28 +271,15 @@ export const updateFormTemplateDraft = async (
 
   const updated = await prisma.$transaction(async (tx) => {
     await acquireTemplateLock(tx, companyId, templateId);
-    const current = await tx.evaluationFormTemplate.findFirst({
-      where: { id: templateId, companyId },
-    });
-    if (!current) {
-      throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
-    }
-    if (current.status !== "DRAFT") {
-      throw createError(
-        "فقط قالب پیش‌نویس قابل ویرایش است",
-        409,
-        "FORM_TEMPLATE_NOT_DRAFT",
-      );
-    }
-    await assertTemplateUnused(tx, companyId, templateId);
+    const current = await beginTemplateMutation(tx, companyId, templateId);
 
     const result = await tx.evaluationFormTemplate.updateMany({
-      where: { id: templateId, companyId, status: "DRAFT" },
+      where: { id: templateId, companyId },
       data,
     });
     if (result.count !== 1) {
       throw createError(
-        "وضعیت قالب تغییر کرده است؛ فقط پیش‌نویس استفاده‌نشده قابل ویرایش است",
+        "قالب استفاده‌شده قابل ویرایش نیست",
         409,
         "FORM_TEMPLATE_NOT_EDITABLE",
       );
@@ -251,7 +296,7 @@ export const updateFormTemplateDraft = async (
         action: "EVALUATION_FORM_TEMPLATE_UPDATED",
         entityType: "EVALUATION_FORM_TEMPLATE",
         entityId: templateId,
-        oldValues: { title: current.title },
+        oldValues: { title: current?.title },
         newValues: data,
       });
     }
@@ -275,20 +320,7 @@ export const replaceFormTemplateQuestions = async (
 
   const updated = await prisma.$transaction(async (tx) => {
     await acquireTemplateLock(tx, companyId, templateId);
-    const current = await tx.evaluationFormTemplate.findFirst({
-      where: { id: templateId, companyId },
-    });
-    if (!current) {
-      throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
-    }
-    if (current.status !== "DRAFT") {
-      throw createError(
-        "فقط سؤالات قالب پیش‌نویس قابل ویرایش است",
-        409,
-        "FORM_TEMPLATE_NOT_DRAFT",
-      );
-    }
-    await assertTemplateUnused(tx, companyId, templateId);
+    await beginTemplateMutation(tx, companyId, templateId);
 
     await tx.evaluationFormQuestion.deleteMany({
       where: { companyId, templateId },
@@ -313,6 +345,16 @@ export const replaceFormTemplateQuestions = async (
       include: templateInclude,
     });
 
+    assertQuestionsReadyForPublish(row.questions);
+    const now = new Date();
+    await tx.evaluationFormTemplate.updateMany({
+      where: { id: templateId, companyId },
+      data: {
+        status: "PUBLISHED",
+        publishedAt: row.publishedAt ?? now,
+      },
+    });
+
     await writeAuditLog(tx, {
       companyId,
       userId,
@@ -322,7 +364,10 @@ export const replaceFormTemplateQuestions = async (
       newValues: { questionCount: normalized.length },
     });
 
-    return row;
+    return tx.evaluationFormTemplate.findFirst({
+      where: { id: templateId, companyId },
+      include: templateInclude,
+    });
   });
 
   const [template] = await mapTemplatesWithUsage(prisma, companyId, [updated]);
@@ -349,20 +394,12 @@ export const deleteDraftFormTemplate = async (
       throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
     }
     await assertTemplateUnused(tx, companyId, templateId);
-    if (current.status !== "DRAFT") {
-      throw createError(
-        "فقط پیش‌نویس استفاده‌نشده قابل حذف است؛ قالب منتشرشده را نمی‌توان حذف کرد",
-        409,
-        "FORM_TEMPLATE_NOT_DELETABLE",
-      );
-    }
     await acquireRelationshipLock(tx, companyId, current.relationship);
 
     const deleted = await tx.evaluationFormTemplate.deleteMany({
       where: {
         id: templateId,
         companyId,
-        status: "DRAFT",
       },
     });
     if (deleted.count !== 1) {
@@ -382,206 +419,52 @@ export const deleteDraftFormTemplate = async (
       oldValues: {
         title: current.title,
         status: current.status,
-        version: current.version,
       },
     });
 
     return { id: templateId, deleted: true };
   });
 
-export const createFormTemplateVersion = async (
-  prisma,
-  { companyId, templateId, userId },
-) => {
-  const sourceCandidate = await prisma.evaluationFormTemplate.findFirst({
-    where: { id: templateId, companyId },
-    select: { relationship: true },
-  });
-  if (!sourceCandidate) {
-    throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
-  }
-
-  const row = await prisma.$transaction(async (tx) => {
-    await acquireRelationshipLock(tx, companyId, sourceCandidate.relationship);
-    await acquireTemplateLock(tx, companyId, templateId);
-    const source = await tx.evaluationFormTemplate.findFirst({
-      where: { id: templateId, companyId },
-      include: { questions: { orderBy: { sortOrder: "asc" } } },
-    });
-    if (!source) {
-      throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
-    }
-    const version = await nextTemplateVersion(tx, companyId, source.relationship);
-    const created = await tx.evaluationFormTemplate.create({
-      data: {
-        companyId,
-        relationship: source.relationship,
-        title: source.title,
-        status: "DRAFT",
-        version,
-        sourceTemplateId: source.id,
-        createdById: userId,
-      },
-    });
-
-    if (source.questions.length > 0) {
-      await tx.evaluationFormQuestion.createMany({
-        data: source.questions.map((question) => ({
-          companyId,
-          templateId: created.id,
-          sortOrder: question.sortOrder,
-          questionType: question.questionType,
-          prompt: question.prompt,
-          required: question.required,
-          config: question.config,
-        })),
-      });
-    }
-
-    const versioned = await tx.evaluationFormTemplate.findFirst({
-      where: { id: created.id, companyId },
-      include: templateInclude,
-    });
-
-    await writeAuditLog(tx, {
-      companyId,
-      userId,
-      action: "EVALUATION_FORM_TEMPLATE_VERSION_CREATED",
-      entityType: "EVALUATION_FORM_TEMPLATE",
-      entityId: created.id,
-      newValues: {
-        sourceTemplateId: source.id,
-        version,
-        questionCount: source.questions.length,
-      },
-    });
-    return versioned;
-  });
-
-  const [template] = await mapTemplatesWithUsage(prisma, companyId, [row]);
-  return template;
-};
-
+/** @deprecated Forms publish on save; kept for API compatibility. */
 export const publishFormTemplate = async (
   prisma,
   { companyId, templateId, userId },
 ) => {
-  const candidate = await prisma.evaluationFormTemplate.findFirst({
-    where: { id: templateId, companyId },
-    select: { relationship: true },
-  });
-  if (!candidate) {
-    throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
-  }
-  const now = new Date();
-
-  try {
-    const published = await prisma.$transaction(async (tx) => {
-      await acquireRelationshipLock(tx, companyId, candidate.relationship);
-      await acquireTemplateLock(tx, companyId, templateId);
-      const current = await tx.evaluationFormTemplate.findFirst({
-        where: { id: templateId, companyId },
-        include: { questions: { orderBy: { sortOrder: "asc" } } },
-      });
-      if (!current) {
-        throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
-      }
-      if (current.status !== "DRAFT") {
-        throw createError(
-          "فقط قالب پیش‌نویس قابل انتشار است",
-          409,
-          "FORM_TEMPLATE_NOT_DRAFT",
-        );
-      }
-      assertQuestionsReadyForPublish(current.questions);
-
-      const existingPublished = await tx.evaluationFormTemplate.findFirst({
-        where: {
-          companyId,
-          relationship: current.relationship,
-          status: "PUBLISHED",
-        },
-      });
-
-      if (existingPublished) {
-        const demoted = await tx.evaluationFormTemplate.updateMany({
-          where: {
-            id: existingPublished.id,
-            companyId,
-            status: "PUBLISHED",
-          },
-          data: { status: "DRAFT" },
-        });
-        if (demoted.count !== 1) {
-          throw createError(
-            "وضعیت قالب منتشرشدهٔ قبلی تغییر کرده است؛ انتشار انجام نشد",
-            409,
-            "FORM_TEMPLATE_PUBLISH_CONFLICT",
-          );
-        }
-        await writeAuditLog(tx, {
-          companyId,
-          userId,
-          action: "EVALUATION_FORM_TEMPLATE_UPDATED",
-          entityType: "EVALUATION_FORM_TEMPLATE",
-          entityId: existingPublished.id,
-          newValues: {
-            status: "DRAFT",
-            supersededByTemplateId: templateId,
-          },
-        });
-      }
-
-      const version =
-        current.version ??
-        (await nextTemplateVersion(tx, companyId, current.relationship));
-      const updated = await tx.evaluationFormTemplate.updateMany({
-        where: { id: templateId, companyId, status: "DRAFT" },
-        data: {
-          status: "PUBLISHED",
-          version,
-          publishedAt: now,
-        },
-      });
-      if (updated.count !== 1) {
-        throw createError(
-          "وضعیت قالب تغییر کرده است؛ انتشار انجام نشد",
-          409,
-          "FORM_TEMPLATE_NOT_DRAFT",
-        );
-      }
-      const row = await tx.evaluationFormTemplate.findFirst({
-        where: { id: templateId, companyId },
-        include: templateInclude,
-      });
-
-      await writeAuditLog(tx, {
-        companyId,
-        userId,
-        action: "EVALUATION_FORM_TEMPLATE_PUBLISHED",
-        entityType: "EVALUATION_FORM_TEMPLATE",
-        entityId: templateId,
-        newValues: {
-          relationship: row.relationship,
-          version,
-          questionCount: row.questions.length,
-        },
-      });
-      return row;
+  const published = await prisma.$transaction(async (tx) => {
+    await acquireTemplateLock(tx, companyId, templateId);
+    const current = await tx.evaluationFormTemplate.findFirst({
+      where: { id: templateId, companyId },
+      include: { questions: { orderBy: { sortOrder: "asc" } } },
     });
-
-    const [template] = await mapTemplatesWithUsage(prisma, companyId, [published]);
-    return template;
-  } catch (error) {
-    if (error?.code === "P2002") {
-      throw createError(
-        "نسخهٔ دیگری از این رابطه هم‌زمان منتشر شد؛ فهرست را تازه‌سازی کنید",
-        409,
-        "FORM_TEMPLATE_PUBLISH_CONFLICT",
-      );
+    if (!current) {
+      throw createError("قالب فرم یافت نشد", 404, "EVALUATION_FORM_TEMPLATE_NOT_FOUND");
     }
-    throw error;
-  }
+    assertQuestionsReadyForPublish(current.questions);
+    const now = new Date();
+    await tx.evaluationFormTemplate.updateMany({
+      where: { id: templateId, companyId },
+      data: {
+        status: "PUBLISHED",
+        publishedAt: current.publishedAt ?? now,
+      },
+    });
+    const row = await tx.evaluationFormTemplate.findFirst({
+      where: { id: templateId, companyId },
+      include: templateInclude,
+    });
+    await writeAuditLog(tx, {
+      companyId,
+      userId,
+      action: "EVALUATION_FORM_TEMPLATE_PUBLISHED",
+      entityType: "EVALUATION_FORM_TEMPLATE",
+      entityId: templateId,
+      newValues: { questionCount: row.questions.length },
+    });
+    return row;
+  });
+
+  const [template] = await mapTemplatesWithUsage(prisma, companyId, [published]);
+  return template;
 };
 
 export const getFormTemplateUsage = async (
@@ -610,7 +493,7 @@ export const listPublishedTemplatesSummary = async (prisma, companyId) => {
   const byRelationship = Object.fromEntries(
     ADMIN_FORM_RELATIONSHIPS.map((r) => [
       r,
-      { published: false, templateId: null, version: null, questionCount: 0 },
+      { published: false, templateId: null, questionCount: 0 },
     ]),
   );
 
@@ -618,7 +501,6 @@ export const listPublishedTemplatesSummary = async (prisma, companyId) => {
     byRelationship[row.relationship] = {
       published: true,
       templateId: row.id,
-      version: row.version,
       questionCount: row._count.questions,
     };
   }

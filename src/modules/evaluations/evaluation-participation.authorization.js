@@ -1,7 +1,5 @@
 import { createError } from "../../errors/error.js";
 import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
-import { getFinalFormSubmitterRole } from "./evaluation-final-form.rules.js";
-
 const getActorEmployeeId = async (tx, userId, companyId) => {
   const user = await tx.user.findUnique({
     where: { id: userId },
@@ -167,25 +165,18 @@ export const assertCanReadSelfAssessment = async (
   throw createError("دسترسی مجاز نیست", 403, "FORBIDDEN");
 };
 
-/** Only the party who must submit the final form (evaluatee TOP_DOWN, else evaluator). */
+/** Read access for evaluator, evaluatee, or company admin (submitter is always internal evaluator). */
 export const assertCanReadFinalForm = async (
   tx,
   userId,
   companyId,
   assignment,
 ) => {
-  const requiredParty = getFinalFormSubmitterRole(assignment.relationship);
-
   try {
     await assertCompanyAdmin(tx, userId, companyId);
-    return { role: "admin", requiredParty };
+    return { role: "admin" };
   } catch {
     // party check
-  }
-
-  const actorEmployeeId = await getActorEmployeeId(tx, userId, companyId);
-  if (!actorEmployeeId) {
-    throw createError("دسترسی مجاز نیست", 403, "FORBIDDEN");
   }
 
   if (assignment.evaluatorExternalContactId && !assignment.evaluatorEmployeeId) {
@@ -196,27 +187,15 @@ export const assertCanReadFinalForm = async (
     );
   }
 
-  if (requiredParty === "EVALUATEE") {
-    if (actorEmployeeId === assignment.evaluateeEmployeeId) {
-      return { actorEmployeeId, role: "evaluatee", requiredParty };
-    }
-    throw createError(
-      "فرم نهایی TOP_DOWN فقط برای ارزیابی‌شونده است",
-      403,
-      "EVALUATEE_REQUIRED",
-    );
-  }
-
-  if (actorEmployeeId === assignment.evaluatorEmployeeId) {
-    return { actorEmployeeId, role: "evaluator", requiredParty };
-  }
-  if (actorEmployeeId === assignment.evaluateeEmployeeId) {
-    throw createError(
-      "ارزیابی‌شونده به فرم نهایی ارزیاب دسترسی ندارد",
-      403,
-      "FORBIDDEN",
-    );
-  }
-
-  throw createError("دسترسی مجاز نیست", 403, "FORBIDDEN");
+  const { actorEmployeeId } = await assertActorIsEvaluateeOrEvaluator(
+    tx,
+    userId,
+    companyId,
+    assignment,
+  );
+  const role =
+    actorEmployeeId === assignment.evaluatorEmployeeId
+      ? "evaluator"
+      : "evaluatee";
+  return { actorEmployeeId, role };
 };

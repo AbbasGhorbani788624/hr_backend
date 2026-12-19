@@ -1,3 +1,5 @@
+import { validateQuestionConfig } from "./evaluation-form-question.validation.js";
+
 export const SELF_ASSESSMENT_DISPLAY_STATUS = {
   NOT_STARTED: "NOT_STARTED",
   DRAFT: "DRAFT",
@@ -21,6 +23,23 @@ export const resolveSelfAssessmentDisplayStatus = (row) => {
 export const canEvaluatorViewSubmittedSelfAssessment = (row) =>
   Boolean(row && (row.status === "SUBMITTED" || row.status === "ANALYZED"));
 
+/** Normalize choice option ids/labels for API clients (preserves existing option ids). */
+const prepareFormSchemaForApi = (schema) => {
+  if (!schema || !Array.isArray(schema.questions) || !schema.questions.length) {
+    return schema;
+  }
+  return {
+    ...schema,
+    questions: schema.questions.map((question) => ({
+      ...question,
+      config: validateQuestionConfig(
+        question.questionType,
+        question.config ?? {},
+      ),
+    })),
+  };
+};
+
 export const mapSelfAssessmentForApi = (row, { role }) => {
   const displayStatus = resolveSelfAssessmentDisplayStatus(row);
   const responsesForRead =
@@ -40,7 +59,9 @@ export const mapSelfAssessmentForApi = (row, { role }) => {
     conversationId: row.conversationId ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    formSchema: row.formSnapshot?.schema ?? undefined,
+    formSchema: row.formSnapshot?.schema
+      ? prepareFormSchemaForApi(row.formSnapshot.schema)
+      : undefined,
     formSnapshotKind: row.formSnapshot?.kind ?? undefined,
     aiRun: row.aiRun ?? undefined,
     analysisError: null,

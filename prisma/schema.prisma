@@ -2441,6 +2441,8 @@ model EvaluationCycle {
   initialEndsAt DateTime              @map("initial_ends_at")
   duringEndsAt  DateTime              @map("during_ends_at")
   finalEndsAt   DateTime              @map("final_ends_at")
+  /// Maps assignment relationship → published form template id (non–TOP_DOWN).
+  formTemplateByRelationship Json?    @map("form_template_by_relationship")
   createdById   String                @map("created_by") @db.Uuid
   activatedAt   DateTime?             @map("activated_at")
   completedAt   DateTime?             @map("completed_at")
@@ -2531,7 +2533,7 @@ model EvaluationAssignmentPhase {
 model EvaluationFormTemplate {
   id           String                       @id @default(uuid()) @db.Uuid
   companyId    String                       @map("company_id") @db.Uuid
-  relationship EvaluationRelationship
+  relationship EvaluationRelationship?
   title        String                       @default("قالب ارزیابی")
   status       EvaluationFormTemplateStatus @default(DRAFT)
   version      Int?
@@ -2549,7 +2551,6 @@ model EvaluationFormTemplate {
   snapshots EvaluationFormSnapshot[]
 
   @@unique([id, companyId])
-  @@unique([companyId, relationship, version])
   @@index([companyId, relationship, status])
   @@index([sourceTemplateId])
   @@map("evaluation_form_templates")

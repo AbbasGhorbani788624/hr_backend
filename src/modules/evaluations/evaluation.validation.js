@@ -45,6 +45,7 @@ export const createCycleBodySchema = {
   type: "object",
   required: [
     "name",
+    "purpose",
     "startDate",
     "endDate",
     "initialEndsAt",
@@ -55,12 +56,16 @@ export const createCycleBodySchema = {
   properties: {
     name: { type: "string", minLength: 1, maxLength: 300 },
     description: { type: "string", maxLength: 5000 },
-    purpose: { type: "string", maxLength: 5000 },
+    purpose: { type: "string", minLength: 1, maxLength: 500 },
     startDate: dateOnly,
     endDate: dateOnly,
     initialEndsAt: dateTime,
     duringEndsAt: dateTime,
     finalEndsAt: dateTime,
+    formTemplateByRelationship: {
+      type: "object",
+      additionalProperties: uuid,
+    },
   },
 };
 
@@ -71,12 +76,16 @@ export const updateCycleBodySchema = {
   properties: {
     name: { type: "string", minLength: 1, maxLength: 300 },
     description: { type: ["string", "null"], maxLength: 5000 },
-    purpose: { type: ["string", "null"], maxLength: 5000 },
+    purpose: { type: ["string", "null"], maxLength: 500 },
     startDate: dateOnly,
     endDate: dateOnly,
     initialEndsAt: dateTime,
     duringEndsAt: dateTime,
     finalEndsAt: dateTime,
+    formTemplateByRelationship: {
+      type: "object",
+      additionalProperties: uuid,
+    },
   },
 };
 
@@ -219,11 +228,32 @@ export const templateIdParamsSchema = {
 
 export const createFormTemplateBodySchema = {
   type: "object",
-  required: ["relationship"],
+  required: ["title"],
   additionalProperties: false,
   properties: {
     relationship: { type: "string", enum: adminFormRelationships },
     title: { type: "string", minLength: 1, maxLength: 300 },
+  },
+};
+
+export const listFormTemplatesQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    relationship: { type: "string", enum: adminFormRelationships },
+    status: { type: "string", enum: ["DRAFT", "PUBLISHED"] },
+    q: { type: "string", maxLength: 200 },
+    page: { type: "integer", minimum: 1 },
+    pageSize: { type: "integer", minimum: 1, maximum: 50 },
+  },
+};
+
+export const pickFormTemplatesQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    q: { type: "string", maxLength: 200 },
+    limit: { type: "integer", minimum: 1, maximum: 50 },
   },
 };
 
@@ -381,6 +411,7 @@ export const postAssignmentAiMessageBodySchema = {
   properties: {
     content: { type: "string", minLength: 1, maxLength: 8000 },
     retryHumanMessageId: { type: "string", minLength: 8, maxLength: 64 },
+    replyToAiMessageId: { type: "string", minLength: 8, maxLength: 64 },
   },
 };
 

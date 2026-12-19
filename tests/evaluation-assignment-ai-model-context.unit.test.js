@@ -6,8 +6,10 @@ import {
   plainTextFromStoredBlocks,
 } from "../src/modules/evaluations/evaluation-assignment-ai-response-storage.js";
 import {
+  ASSIGNMENT_AI_CHAT_HISTORY_LIMIT,
   mapStoredMessagesToChatCompletion,
   shouldIncludeAssignmentAiRowInModelHistory,
+  toChronologicalModelHistoryRows,
 } from "../src/modules/evaluations/evaluation-assignment-ai-chat-prompt.service.js";
 
 test("assistantContentForModel does not duplicate text block in structure summary", () => {
@@ -180,6 +182,55 @@ test("successful AI without blocks remains in model history", () => {
     }),
     true,
   );
+});
+
+const rowStub = (id, createdAt, senderRole, content = "x") => ({
+  id,
+  createdAt,
+  senderRole,
+  content,
+  responseBlocks: null,
+});
+
+test("toChronologicalModelHistoryRows returns all rows when under limit", () => {
+  const newestFirst = [
+    rowStub("3", "2026-01-03", "AI"),
+    rowStub("2", "2026-01-02", "EVALUATEE"),
+    rowStub("1", "2026-01-01", "EVALUATOR"),
+  ];
+  const chronological = toChronologicalModelHistoryRows(newestFirst);
+  assert.equal(chronological.length, 3);
+  assert.deepEqual(
+    chronological.map((row) => row.id),
+    ["1", "2", "3"],
+  );
+});
+
+test("toChronologicalModelHistoryRows keeps only newest window in chronological order", () => {
+  const ids = Array.from({ length: 45 }, (_, index) => String(index + 1));
+  const newestFirst = [...ids]
+    .reverse()
+    .map((id) => rowStub(id, `2026-01-${id.padStart(2, "0")}`, "EVALUATEE"));
+  const pageNewestFirst = newestFirst.slice(0, ASSIGNMENT_AI_CHAT_HISTORY_LIMIT);
+  const chronological = toChronologicalModelHistoryRows(pageNewestFirst);
+  assert.equal(chronological.length, ASSIGNMENT_AI_CHAT_HISTORY_LIMIT);
+  assert.equal(chronological[0].id, "6");
+  assert.equal(chronological[chronological.length - 1].id, "45");
+});
+
+test("mapStoredMessagesToChatCompletion keeps human and assistant roles in history", () => {
+  const participants = {
+    evaluatee: { name: "علی" },
+    evaluator: { name: "سارا" },
+  };
+  const chronological = toChronologicalModelHistoryRows([
+    rowStub("3", "t3", "AI", "پاسخ دستیار"),
+    rowStub("2", "t2", "EVALUATOR", "از سمت ارزیاب"),
+  ]);
+  const history = mapStoredMessagesToChatCompletion(chronological, participants);
+  assert.equal(history.length, 2);
+  assert.equal(history[0].role, "user");
+  assert.equal(history[1].role, "assistant");
 });
 
 test("mapStoredMessagesToChatCompletion drops provider error and keeps humans", () => {

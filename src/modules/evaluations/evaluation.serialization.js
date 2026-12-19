@@ -17,6 +17,10 @@ export const mapCycle = (row) => ({
   activatedAt: row.activatedAt,
   completedAt: row.completedAt,
   cancelledAt: row.cancelledAt,
+  formTemplateByRelationship:
+    row.formTemplateByRelationship && typeof row.formTemplateByRelationship === "object"
+      ? row.formTemplateByRelationship
+      : undefined,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   assignmentCount: row._count?.assignments ?? undefined,

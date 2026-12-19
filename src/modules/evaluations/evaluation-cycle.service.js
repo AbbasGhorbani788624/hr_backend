@@ -46,6 +46,10 @@ export const createEvaluationCycle = async (prisma, { companyId, body, userId })
         initialEndsAt: normalizeCycleDateField("initialEndsAt", body.initialEndsAt),
         duringEndsAt: normalizeCycleDateField("duringEndsAt", body.duringEndsAt),
         finalEndsAt: normalizeCycleDateField("finalEndsAt", body.finalEndsAt),
+        formTemplateByRelationship:
+          body.formTemplateByRelationship != null
+            ? body.formTemplateByRelationship
+            : undefined,
         createdById: userId,
       },
       include: cycleInclude,
@@ -98,6 +102,7 @@ const editableDraftFields = [
   "initialEndsAt",
   "duringEndsAt",
   "finalEndsAt",
+  "formTemplateByRelationship",
 ];
 
 export const updateEvaluationCycle = async (
@@ -125,9 +130,14 @@ export const updateEvaluationCycle = async (
 
   const data = {};
   for (const key of editableDraftFields) {
-    if (body[key] !== undefined) {
-      data[key] = normalizeCycleDateField(key, body[key]);
+    if (body[key] === undefined) {
+      continue;
     }
+    if (key === "formTemplateByRelationship") {
+      data.formTemplateByRelationship = body.formTemplateByRelationship ?? {};
+      continue;
+    }
+    data[key] = normalizeCycleDateField(key, body[key]);
   }
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -268,6 +278,11 @@ const assertAssignmentsReadyForActivation = async (tx, { companyId, cycleId }) =
 export const activateEvaluationCycle = async (prisma, { companyId, cycleId, userId }) => {
   const current = await prisma.evaluationCycle.findFirst({
     where: { id: cycleId, companyId },
+    select: {
+      id: true,
+      status: true,
+      formTemplateByRelationship: true,
+    },
   });
   if (!current) {
     throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
@@ -287,6 +302,7 @@ export const activateEvaluationCycle = async (prisma, { companyId, cycleId, user
     await createFinalAdminSnapshotsForActivation(tx, {
       companyId,
       assignments: assignmentRows,
+      formTemplateByRelationship: current.formTemplateByRelationship,
     });
 
     const cycle = await tx.evaluationCycle.update({
@@ -331,7 +347,11 @@ export const activateEvaluationCycle = async (prisma, { companyId, cycleId, user
 export const getCycleActivationReadiness = async (prisma, { companyId, cycleId }) => {
   const cycle = await prisma.evaluationCycle.findFirst({
     where: { id: cycleId, companyId },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      status: true,
+      formTemplateByRelationship: true,
+    },
   });
   if (!cycle) {
     throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
@@ -347,6 +367,7 @@ export const getCycleActivationReadiness = async (prisma, { companyId, cycleId }
     prisma,
     companyId,
     relationships,
+    cycle.formTemplateByRelationship,
   );
 
   const missingRelationshipCount = assignments.filter((a) => !a.relationship).length;

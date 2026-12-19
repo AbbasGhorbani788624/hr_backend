@@ -12,7 +12,6 @@ import {
 import { generateTopDownFinalFormWithAi } from "./evaluation-final-form-ai.service.js";
 import { createFinalFormDraftFromSnapshot } from "./evaluation-final-bootstrap.service.js";
 import {
-  assertActorIsAssignmentEvaluatee,
   assertActorIsAssignmentEvaluator,
   assertInternalEmployeeEvaluator,
   loadAssignmentForParticipation,
@@ -35,11 +34,6 @@ const assertActorIsFinalSubmitter = async (
   companyId,
   assignment,
 ) => {
-  const role = getFinalFormSubmitterRole(assignment.relationship);
-  if (role === "EVALUATEE") {
-    await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
-    return;
-  }
   assertInternalUserMaySubmitFinalForm(assignment);
   assertInternalEmployeeEvaluator(assignment);
   await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
@@ -72,7 +66,9 @@ export const generateTopDownFinalForm = async (
       "FINAL_FORM_AI_NOT_APPLICABLE",
     );
   }
-  await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
+  await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
+  assertInternalUserMaySubmitFinalForm(assignment);
+  assertInternalEmployeeEvaluator(assignment);
 
   const existing = await loadFinalFormRow(prisma, { companyId, assignmentId });
   if (existing?.status === "SUBMITTED") {

@@ -184,6 +184,31 @@ test("assertCanPostAssignmentAiMessage rejects closed initial phase", () => {
   );
 });
 
+test("assertCanPostAssignmentAiMessage rejects closed final phase for TOP_DOWN", () => {
+  const assignment = createAssignment({
+    relationship: "TOP_DOWN",
+    currentPhase: "FINAL",
+    phases: [
+      {
+        phase: "INITIAL",
+        status: "CLOSED",
+        closesAt: new Date(Date.now() - 86_400_000).toISOString(),
+      },
+      {
+        phase: "FINAL",
+        status: "CLOSED",
+        closesAt: new Date(Date.now() - 3_600_000).toISOString(),
+      },
+    ],
+  });
+  assert.throws(
+    () => assertCanPostAssignmentAiMessage(assignment),
+    (error) =>
+      error.code === "FINAL_PHASE_CLOSED" &&
+      String(error.message).includes("پایان دوره"),
+  );
+});
+
 test("assertCanPostAssignmentAiMessage allows open during phase", () => {
   const assignment = createAssignment({
     currentPhase: "DURING",

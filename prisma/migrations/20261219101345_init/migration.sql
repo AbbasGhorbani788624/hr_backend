@@ -62,36 +62,6 @@ CREATE TYPE "CompetencySource" AS ENUM ('SELF_DECLARED', 'ASSESSMENT', 'EXAM', '
 CREATE TYPE "ApprovalStatus" AS ENUM ('APPROVED', 'PENDING');
 
 -- CreateEnum
-CREATE TYPE "EvaluationCategory" AS ENUM ('PERFORMANCE', 'COMPETENCY');
-
--- CreateEnum
-CREATE TYPE "PeriodType" AS ENUM ('WEEKLY', 'MONTHLY', 'CUSTOM_MONTHS', 'QUARTERLY', 'SEMI_ANNUAL', 'ANNUAL', 'CUSTOM');
-
--- CreateEnum
-CREATE TYPE "CycleStatus" AS ENUM ('DRAFT', 'SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED');
-
--- CreateEnum
-CREATE TYPE "PeerSelectionMode" AS ENUM ('AUTO', 'HR_APPROVED');
-
--- CreateEnum
-CREATE TYPE "EvaluationDirection" AS ENUM ('SELF', 'TOP_DOWN', 'BOTTOM_UP', 'PEER');
-
--- CreateEnum
-CREATE TYPE "EvaluationAssignmentStatus" AS ENUM ('PENDING', 'IN_PROGRESS', 'SUBMITTED', 'REVIEWED', 'CANCELLED');
-
--- CreateEnum
-CREATE TYPE "EvaluationFileStatus" AS ENUM ('CREATED', 'IN_PROGRESS', 'COMPLETED');
-
--- CreateEnum
-CREATE TYPE "GoalType" AS ENUM ('INDIVIDUAL', 'TEAM', 'ORGANIZATIONAL');
-
--- CreateEnum
-CREATE TYPE "GoalStatus" AS ENUM ('DRAFT', 'ACTIVE', 'COMPLETED');
-
--- CreateEnum
-CREATE TYPE "MeasurementFrequency" AS ENUM ('DAILY', 'WEEKLY', 'MONTHLY');
-
--- CreateEnum
 CREATE TYPE "PlanStatus" AS ENUM ('PLANNED', 'IN_PROGRESS', 'COMPLETED');
 
 -- CreateEnum
@@ -161,7 +131,7 @@ CREATE TYPE "EntityProfileSectionType" AS ENUM ('PERFORMANCE', 'COMPETENCY');
 CREATE TYPE "EntityProfileSectionStatus" AS ENUM ('DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'SUPERSEDED');
 
 -- CreateEnum
-CREATE TYPE "EntityProfileContentSource" AS ENUM ('ADMIN', 'AI', 'EMPLOYEE_INPUT');
+CREATE TYPE "EntityProfileContentSource" AS ENUM ('ADMIN', 'AI', 'EMPLOYEE_INPUT', 'MANAGER');
 
 -- CreateEnum
 CREATE TYPE "AiRunTargetSection" AS ENUM ('PERFORMANCE', 'COMPETENCY');
@@ -194,7 +164,73 @@ CREATE TYPE "GoalAlignmentType" AS ENUM ('VERTICAL', 'HORIZONTAL');
 CREATE TYPE "JobCareerPathType" AS ENUM ('VERTICAL', 'HORIZONTAL', 'TRANSITION');
 
 -- CreateEnum
-CREATE TYPE "CompetencyExpectationStatus" AS ENUM ('DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'SUPERSEDED');
+CREATE TYPE "CompetencyLineStatus" AS ENUM ('DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'SUPERSEDED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationCycleStatus" AS ENUM ('DRAFT', 'ACTIVE', 'COMPLETED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationAssignmentStatus" AS ENUM ('PENDING', 'ACTIVE', 'CLOSED', 'COMPLETED', 'CANCELLED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationPhaseKind" AS ENUM ('INITIAL', 'DURING', 'FINAL');
+
+-- CreateEnum
+CREATE TYPE "EvaluationPhaseStatus" AS ENUM ('UPCOMING', 'OPEN', 'CLOSED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationRelationship" AS ENUM ('TOP_DOWN', 'BOTTOM_UP', 'PEER', 'INTERNAL_CUSTOMER', 'EXTERNAL_CUSTOMER');
+
+-- CreateEnum
+CREATE TYPE "EvaluationCloseReason" AS ENUM ('INITIAL_GOAL_AGREEMENT_EXPIRED', 'PHASE_TASKS_INCOMPLETE', 'ADMIN_CANCELLED', 'OTHER');
+
+-- CreateEnum
+CREATE TYPE "EvaluationFormTemplateStatus" AS ENUM ('DRAFT', 'PUBLISHED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationFormQuestionType" AS ENUM ('TEXT', 'SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'YES_NO', 'RATING_SCALE');
+
+-- CreateEnum
+CREATE TYPE "EvaluationFormSnapshotKind" AS ENUM ('FINAL_EVALUATION', 'SELF_ASSESSMENT');
+
+-- CreateEnum
+CREATE TYPE "EvaluationFormSource" AS ENUM ('ADMIN_DEFINED', 'AI_GENERATED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationGoalStatus" AS ENUM ('DRAFT', 'PENDING_AGREEMENT', 'LOCKED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationGoalRevisionSource" AS ENUM ('AI_SUGGESTION', 'EVALUATOR_EDIT');
+
+-- CreateEnum
+CREATE TYPE "EvaluationAiRunKind" AS ENUM ('GOAL_SUGGESTION', 'SELF_ASSESSMENT_FORM', 'SELF_ASSESSMENT_ANALYSIS', 'TEXT_FORMALIZATION', 'FINAL_FORM_GENERATION', 'FAIRNESS_REVIEW', 'COMPLETENESS_REVIEW', 'REALISM_REVIEW', 'SYNTHESIS_REPORT');
+
+-- CreateEnum
+CREATE TYPE "EvaluationResultStatus" AS ENUM ('DRAFT', 'PUBLISHED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationInteractionParticipantRole" AS ENUM ('EVALUATOR', 'EVALUATEE');
+
+-- CreateEnum
+CREATE TYPE "EvaluationEvidenceSource" AS ENUM ('EVALUATOR', 'EVALUATEE');
+
+-- CreateEnum
+CREATE TYPE "EvaluationEvidenceCategory" AS ENUM ('ACTIVITY', 'ACHIEVEMENT', 'OBSERVATION', 'OTHER');
+
+-- CreateEnum
+CREATE TYPE "EvaluationAiRunStatus" AS ENUM ('PENDING', 'RUNNING', 'COMPLETED', 'FAILED');
+
+-- CreateEnum
+CREATE TYPE "EvaluationSelfAssessmentStatus" AS ENUM ('DRAFT', 'SUBMITTED', 'ANALYZED');
+
+-- CreateEnum
+CREATE TYPE "AiStudioConversationPurpose" AS ENUM ('EVALUATION_SELF_ASSESSMENT_EVALUATEE', 'EVALUATION_ASSIGNMENT_SHARED_AI');
+
+-- CreateEnum
+CREATE TYPE "EvaluationAssignmentAiMessageRole" AS ENUM ('EVALUATEE', 'EVALUATOR', 'AI');
+
+-- CreateEnum
+CREATE TYPE "EvaluationFormResponseStatus" AS ENUM ('DRAFT', 'SUBMITTED');
 
 -- CreateTable
 CREATE TABLE "companies" (
@@ -244,7 +280,11 @@ CREATE TABLE "departments" (
     "name" TEXT NOT NULL,
     "code" TEXT,
     "description" TEXT,
+    "mission" TEXT,
+    "process" TEXT,
+    "supplementary_description" TEXT,
     "manager_position_id" UUID,
+    "is_sales_unit" BOOLEAN NOT NULL DEFAULT false,
     "status" "ActiveStatus" NOT NULL DEFAULT 'ACTIVE',
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
@@ -369,8 +409,8 @@ CREATE TABLE "jobs" (
     "parent_job_id" UUID,
     "title" TEXT NOT NULL,
     "code" TEXT,
-    "description" TEXT,
     "purpose" TEXT,
+    "supplementary_description" TEXT,
     "employment_category" TEXT,
     "minimum_experience" INTEGER,
     "status" "ActiveStatus" NOT NULL DEFAULT 'ACTIVE',
@@ -418,6 +458,7 @@ CREATE TABLE "positions" (
     "department_id" UUID,
     "position_code" TEXT NOT NULL,
     "title" TEXT NOT NULL,
+    "purpose" TEXT,
     "description" TEXT,
     "position_type" "PositionType",
     "management_level" "ManagementLevel",
@@ -590,12 +631,13 @@ CREATE TABLE "job_competencies" (
     "competency_id" UUID NOT NULL,
     "required_level_id" UUID NOT NULL,
     "profile_id" UUID,
-    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'ADMIN',
-    "status" "CompetencyExpectationStatus" NOT NULL DEFAULT 'DRAFT',
+    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'MANAGER',
+    "status" "CompetencyLineStatus" NOT NULL DEFAULT 'DRAFT',
     "ai_run_id" UUID,
     "importance" "RequirementImportance" NOT NULL DEFAULT 'IMPORTANT',
     "weight" DECIMAL(10,2),
     "description" TEXT,
+    "assessment_method" "CompetencyMeasurementMethod",
 
     CONSTRAINT "job_competencies_pkey" PRIMARY KEY ("id")
 );
@@ -608,12 +650,13 @@ CREATE TABLE "position_competencies" (
     "competency_id" UUID NOT NULL,
     "required_level_id" UUID NOT NULL,
     "profile_id" UUID,
-    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'ADMIN',
-    "status" "CompetencyExpectationStatus" NOT NULL DEFAULT 'DRAFT',
+    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'MANAGER',
+    "status" "CompetencyLineStatus" NOT NULL DEFAULT 'DRAFT',
     "ai_run_id" UUID,
     "importance" "RequirementImportance" NOT NULL DEFAULT 'IMPORTANT',
     "weight" DECIMAL(10,2),
     "description" TEXT,
+    "assessment_method" "CompetencyMeasurementMethod",
 
     CONSTRAINT "position_competencies_pkey" PRIMARY KEY ("id")
 );
@@ -625,11 +668,12 @@ CREATE TABLE "company_competencies" (
     "competency_id" UUID NOT NULL,
     "expected_level_id" UUID NOT NULL,
     "profile_id" UUID,
-    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'ADMIN',
-    "status" "CompetencyExpectationStatus" NOT NULL DEFAULT 'DRAFT',
+    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'MANAGER',
+    "status" "CompetencyLineStatus" NOT NULL DEFAULT 'DRAFT',
     "importance" "RequirementImportance" NOT NULL DEFAULT 'IMPORTANT',
     "weight" DECIMAL(10,2),
     "description" TEXT,
+    "assessment_method" "CompetencyMeasurementMethod",
     "ai_run_id" UUID,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -644,11 +688,12 @@ CREATE TABLE "department_competencies" (
     "competency_id" UUID NOT NULL,
     "expected_level_id" UUID NOT NULL,
     "profile_id" UUID,
-    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'ADMIN',
-    "status" "CompetencyExpectationStatus" NOT NULL DEFAULT 'DRAFT',
+    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'MANAGER',
+    "status" "CompetencyLineStatus" NOT NULL DEFAULT 'DRAFT',
     "importance" "RequirementImportance" NOT NULL DEFAULT 'IMPORTANT',
     "weight" DECIMAL(10,2),
     "description" TEXT,
+    "assessment_method" "CompetencyMeasurementMethod",
     "ai_run_id" UUID,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -694,8 +739,12 @@ CREATE TABLE "person_competencies" (
     "competency_id" UUID NOT NULL,
     "expected_level_id" UUID NOT NULL,
     "profile_id" UUID,
-    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'ADMIN',
-    "status" "CompetencyExpectationStatus" NOT NULL DEFAULT 'DRAFT',
+    "source" "EntityProfileContentSource" NOT NULL DEFAULT 'MANAGER',
+    "status" "CompetencyLineStatus" NOT NULL DEFAULT 'DRAFT',
+    "importance" "RequirementImportance" NOT NULL DEFAULT 'IMPORTANT',
+    "weight" DECIMAL(10,2),
+    "description" TEXT,
+    "assessment_method" "CompetencyMeasurementMethod",
     "ai_run_id" UUID,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -730,191 +779,6 @@ CREATE TABLE "employee_competency_history" (
     "changed_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "employee_competency_history_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "evaluation_cycles" (
-    "id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "name" TEXT NOT NULL,
-    "description" TEXT,
-    "evaluation_category" "EvaluationCategory" NOT NULL,
-    "period_type" "PeriodType" NOT NULL,
-    "start_date" DATE NOT NULL,
-    "end_date" DATE NOT NULL,
-    "evaluation_start" TIMESTAMP(3) NOT NULL,
-    "evaluation_end" TIMESTAMP(3) NOT NULL,
-    "allow_top_down" BOOLEAN NOT NULL DEFAULT false,
-    "allow_bottom_up" BOOLEAN NOT NULL DEFAULT false,
-    "allow_peer" BOOLEAN NOT NULL DEFAULT false,
-    "allow_self" BOOLEAN NOT NULL DEFAULT false,
-    "peer_selection_mode" "PeerSelectionMode",
-    "peer_max_count" INTEGER,
-    "peer_same_department_only" BOOLEAN NOT NULL DEFAULT false,
-    "peer_same_level_only" BOOLEAN NOT NULL DEFAULT false,
-    "is_anonymous" BOOLEAN NOT NULL DEFAULT false,
-    "status" "CycleStatus" NOT NULL DEFAULT 'DRAFT',
-    "created_by" UUID NOT NULL,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updated_at" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "evaluation_cycles_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "evaluation_assignments" (
-    "id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "cycle_id" UUID NOT NULL,
-    "evaluator_employee_id" UUID NOT NULL,
-    "evaluatee_employee_id" UUID NOT NULL,
-    "evaluation_direction" "EvaluationDirection" NOT NULL,
-    "evaluator_position_assignment_id" UUID,
-    "evaluatee_position_assignment_id" UUID,
-    "status" "EvaluationAssignmentStatus" NOT NULL DEFAULT 'PENDING',
-    "weight" DECIMAL(10,2),
-    "snapshot" JSONB,
-    "assigned_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "completed_at" TIMESTAMP(3),
-
-    CONSTRAINT "evaluation_assignments_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "performance_goals" (
-    "id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "cycle_id" UUID NOT NULL,
-    "employee_id" UUID NOT NULL,
-    "position_assignment_id" UUID,
-    "parent_goal_id" UUID,
-    "title" TEXT NOT NULL,
-    "description" TEXT,
-    "goal_type" "GoalType" NOT NULL,
-    "weight" DECIMAL(10,2),
-    "start_date" DATE,
-    "due_date" DATE,
-    "status" "GoalStatus" NOT NULL DEFAULT 'DRAFT',
-    "goal_definition_id" UUID,
-    "definition_snapshot" JSONB,
-    "created_by" UUID NOT NULL,
-
-    CONSTRAINT "performance_goals_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "performance_kpis" (
-    "id" UUID NOT NULL,
-    "goal_id" UUID NOT NULL,
-    "name" TEXT NOT NULL,
-    "description" TEXT,
-    "unit" TEXT,
-    "baseline_value" DECIMAL(18,4),
-    "target_value" DECIMAL(18,4),
-    "actual_value" DECIMAL(18,4),
-    "weight" DECIMAL(10,2),
-    "measurement_frequency" "MeasurementFrequency",
-    "data_source" TEXT,
-
-    CONSTRAINT "performance_kpis_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "performance_goal_updates" (
-    "id" UUID NOT NULL,
-    "goal_id" UUID NOT NULL,
-    "progress_percentage" DECIMAL(10,2),
-    "actual_value" DECIMAL(18,4),
-    "comment" TEXT,
-    "evidence_url" TEXT,
-    "submitted_by" UUID NOT NULL,
-    "submitted_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "performance_goal_updates_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "performance_evaluations" (
-    "id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "cycle_id" UUID NOT NULL,
-    "employee_id" UUID NOT NULL,
-    "position_assignment_id" UUID,
-    "status" "EvaluationFileStatus" NOT NULL DEFAULT 'CREATED',
-    "overall_score" DECIMAL(10,2),
-    "final_comment" TEXT,
-    "submitted_at" TIMESTAMP(3),
-    "completed_at" TIMESTAMP(3),
-
-    CONSTRAINT "performance_evaluations_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "performance_evaluation_items" (
-    "id" UUID NOT NULL,
-    "evaluation_id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "employee_id" UUID NOT NULL,
-    "cycle_id" UUID NOT NULL,
-    "assignment_id" UUID,
-    "competency_id" UUID,
-    "goal_id" UUID,
-    "criterion_name" TEXT NOT NULL,
-    "score" DECIMAL(10,2),
-    "weight" DECIMAL(10,2),
-    "comment" TEXT,
-    "evidence" TEXT,
-
-    CONSTRAINT "performance_evaluation_items_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "performance_development_plans" (
-    "id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "employee_id" UUID NOT NULL,
-    "evaluation_id" UUID,
-    "title" TEXT NOT NULL,
-    "identified_gap" TEXT,
-    "action_plan" TEXT,
-    "responsible_person_id" UUID,
-    "start_date" DATE,
-    "due_date" DATE,
-    "status" "PlanStatus" NOT NULL DEFAULT 'PLANNED',
-
-    CONSTRAINT "performance_development_plans_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "competency_assessments" (
-    "id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "employee_id" UUID NOT NULL,
-    "position_assignment_id" UUID,
-    "cycle_id" UUID NOT NULL,
-    "status" "EvaluationFileStatus" NOT NULL DEFAULT 'CREATED',
-    "overall_score" DECIMAL(10,2),
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "competency_assessments_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "competency_assessment_items" (
-    "id" UUID NOT NULL,
-    "assessment_id" UUID NOT NULL,
-    "company_id" UUID NOT NULL,
-    "employee_id" UUID NOT NULL,
-    "cycle_id" UUID NOT NULL,
-    "assignment_id" UUID,
-    "competency_id" UUID NOT NULL,
-    "expected_level_id" UUID,
-    "assessed_level_id" UUID,
-    "score" DECIMAL(10,2),
-    "evidence" TEXT,
-    "comment" TEXT,
-
-    CONSTRAINT "competency_assessment_items_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1126,6 +990,37 @@ CREATE TABLE "user_sessions" (
 );
 
 -- CreateTable
+CREATE TABLE "ai_studio_conversations" (
+    "id" UUID NOT NULL,
+    "user_id" UUID NOT NULL,
+    "company_id" UUID,
+    "evaluation_assignment_id" UUID,
+    "purpose" "AiStudioConversationPurpose",
+    "legacy_owner_id" UUID,
+    "legacy_conversation_key" VARCHAR(128),
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_studio_conversations_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_assignment_ai_messages" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "conversation_id" UUID NOT NULL,
+    "sender_user_id" UUID,
+    "sender_role" "EvaluationAssignmentAiMessageRole" NOT NULL,
+    "content" TEXT NOT NULL,
+    "response_blocks" JSONB,
+    "human_message_id" UUID,
+    "evaluation_ai_run_id" UUID,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "evaluation_assignment_ai_messages_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "workflow_definitions" (
     "id" UUID NOT NULL,
     "company_id" UUID NOT NULL,
@@ -1243,7 +1138,11 @@ CREATE TABLE "audit_logs" (
     "entity_id" UUID,
     "old_values" JSONB,
     "new_values" JSONB,
+    "actor_role" TEXT,
+    "outcome" TEXT NOT NULL DEFAULT 'SUCCESS',
+    "error_code" TEXT,
     "ip_address" TEXT,
+    "user_agent" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "audit_logs_pkey" PRIMARY KEY ("id")
@@ -1254,6 +1153,7 @@ CREATE TABLE "entity_profiles" (
     "id" UUID NOT NULL,
     "company_id" UUID NOT NULL,
     "scope" "EntityProfileScope" NOT NULL,
+    "content_source" "EntityProfileContentSource" NOT NULL DEFAULT 'MANAGER',
     "department_id" UUID,
     "position_id" UUID,
     "job_id" UUID,
@@ -1416,7 +1316,6 @@ CREATE TABLE "profile_performance_entries" (
     "company_id" UUID NOT NULL,
     "employee_id" UUID NOT NULL,
     "section_id" UUID NOT NULL,
-    "goal_id" UUID,
     "title" TEXT NOT NULL,
     "description" TEXT,
     "expected_result" TEXT,
@@ -1443,6 +1342,302 @@ CREATE TABLE "profile_competency_entries" (
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "profile_competency_entries_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_external_contacts" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "display_name" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "organization" VARCHAR(300),
+    "phone" VARCHAR(50),
+    "is_active" BOOLEAN NOT NULL DEFAULT true,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_external_contacts_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_external_access_grants" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "external_contact_id" UUID NOT NULL,
+    "token_hash" VARCHAR(128) NOT NULL,
+    "expires_at" TIMESTAMP(3) NOT NULL,
+    "revoked_at" TIMESTAMP(3),
+    "last_access_at" TIMESTAMP(3),
+    "created_by" UUID,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "evaluation_external_access_grants_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_cycles" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "cycle_number" INTEGER NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "purpose" TEXT,
+    "status" "EvaluationCycleStatus" NOT NULL DEFAULT 'DRAFT',
+    "start_date" DATE NOT NULL,
+    "end_date" DATE NOT NULL,
+    "initial_ends_at" TIMESTAMP(3) NOT NULL,
+    "during_ends_at" TIMESTAMP(3) NOT NULL,
+    "final_ends_at" TIMESTAMP(3) NOT NULL,
+    "form_template_by_relationship" JSONB,
+    "created_by" UUID NOT NULL,
+    "activated_at" TIMESTAMP(3),
+    "completed_at" TIMESTAMP(3),
+    "cancelled_at" TIMESTAMP(3),
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_cycles_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_assignments" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "cycle_id" UUID NOT NULL,
+    "relationship" "EvaluationRelationship",
+    "status" "EvaluationAssignmentStatus" NOT NULL DEFAULT 'PENDING',
+    "close_reason" "EvaluationCloseReason",
+    "close_reason_detail" TEXT,
+    "closed_at" TIMESTAMP(3),
+    "evaluatee_employee_id" UUID NOT NULL,
+    "evaluator_employee_id" UUID,
+    "evaluator_external_contact_id" UUID,
+    "org_snapshot" JSONB,
+    "current_phase" "EvaluationPhaseKind",
+    "goals_submitted_for_agreement_at" TIMESTAMP(3),
+    "evaluatee_goals_approved_at" TIMESTAMP(3),
+    "evaluator_goals_approved_at" TIMESTAMP(3),
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_assignments_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_assignment_phases" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "phase" "EvaluationPhaseKind" NOT NULL,
+    "status" "EvaluationPhaseStatus" NOT NULL DEFAULT 'UPCOMING',
+    "opens_at" TIMESTAMP(3) NOT NULL,
+    "closes_at" TIMESTAMP(3) NOT NULL,
+    "closed_at" TIMESTAMP(3),
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "evaluation_assignment_phases_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_form_templates" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "relationship" "EvaluationRelationship",
+    "title" TEXT NOT NULL DEFAULT 'قالب ارزیابی',
+    "status" "EvaluationFormTemplateStatus" NOT NULL DEFAULT 'DRAFT',
+    "version" INTEGER,
+    "source_template_id" UUID,
+    "published_at" TIMESTAMP(3),
+    "created_by" UUID NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_form_templates_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_form_questions" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "template_id" UUID NOT NULL,
+    "sort_order" INTEGER NOT NULL,
+    "question_type" "EvaluationFormQuestionType" NOT NULL,
+    "prompt" TEXT NOT NULL,
+    "required" BOOLEAN NOT NULL DEFAULT true,
+    "config" JSONB NOT NULL DEFAULT '{}',
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_form_questions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_form_snapshots" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "kind" "EvaluationFormSnapshotKind" NOT NULL,
+    "form_source" "EvaluationFormSource" NOT NULL,
+    "template_id" UUID,
+    "template_version" INTEGER,
+    "schema" JSONB NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "evaluation_form_snapshots_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_ai_runs" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "kind" "EvaluationAiRunKind" NOT NULL,
+    "status" "EvaluationAiRunStatus" NOT NULL DEFAULT 'PENDING',
+    "input_snapshot" JSONB NOT NULL,
+    "output" JSONB,
+    "model" TEXT,
+    "prompt_version" TEXT,
+    "error" TEXT,
+    "idempotency_key" TEXT,
+    "requested_by" UUID NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_ai_runs_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_goals" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "sort_order" INTEGER NOT NULL,
+    "title" TEXT NOT NULL,
+    "success_criteria" TEXT NOT NULL,
+    "rating_scale" JSONB NOT NULL,
+    "status" "EvaluationGoalStatus" NOT NULL DEFAULT 'DRAFT',
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_goals_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_goal_revisions" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "goal_id" UUID NOT NULL,
+    "revision_no" INTEGER NOT NULL,
+    "source" "EvaluationGoalRevisionSource" NOT NULL,
+    "ai_run_id" UUID,
+    "snapshot" JSONB NOT NULL,
+    "created_by" UUID NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "evaluation_goal_revisions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_self_assessments" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "form_snapshot_id" UUID NOT NULL,
+    "ai_run_id" UUID,
+    "conversation_id" UUID,
+    "analysis_ai_run_id" UUID,
+    "status" "EvaluationSelfAssessmentStatus" NOT NULL DEFAULT 'DRAFT',
+    "responses" JSONB NOT NULL DEFAULT '{}',
+    "submitted_responses_snapshot" JSONB,
+    "analysis_output" JSONB,
+    "analysis_error" TEXT,
+    "submitted_at" TIMESTAMP(3),
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_self_assessments_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_form_responses" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "form_snapshot_id" UUID NOT NULL,
+    "ai_run_id" UUID,
+    "status" "EvaluationFormResponseStatus" NOT NULL DEFAULT 'DRAFT',
+    "responses" JSONB NOT NULL DEFAULT '{}',
+    "submitted_at" TIMESTAMP(3),
+    "submitted_by_employee_id" UUID,
+    "submitted_by_external_contact_id" UUID,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_form_responses_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_interactions" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "participant_role" "EvaluationInteractionParticipantRole" NOT NULL,
+    "author_employee_id" UUID NOT NULL,
+    "raw_content" TEXT NOT NULL,
+    "processed_content" TEXT NOT NULL,
+    "published_content" TEXT NOT NULL,
+    "ai_run_id" UUID,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "evaluation_interactions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_evidence" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "source" "EvaluationEvidenceSource" NOT NULL,
+    "category" "EvaluationEvidenceCategory" NOT NULL DEFAULT 'OTHER',
+    "title" TEXT NOT NULL,
+    "description" TEXT,
+    "file_id" UUID,
+    "author_employee_id" UUID NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_evidence_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_agent_reports" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "ai_run_id" UUID NOT NULL,
+    "agent_kind" "EvaluationAiRunKind" NOT NULL,
+    "report" JSONB NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "evaluation_agent_reports_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "evaluation_results" (
+    "id" UUID NOT NULL,
+    "company_id" UUID NOT NULL,
+    "assignment_id" UUID NOT NULL,
+    "status" "EvaluationResultStatus" NOT NULL DEFAULT 'DRAFT',
+    "draft_snapshot" JSONB,
+    "published_snapshot" JSONB,
+    "synthesis_ai_run_id" UUID,
+    "published_at" TIMESTAMP(3),
+    "published_by" UUID,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "evaluation_results_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
@@ -1788,132 +1983,6 @@ CREATE INDEX "employee_competency_history_changed_by_idx" ON "employee_competenc
 CREATE INDEX "employee_competency_history_competency_id_new_level_id_idx" ON "employee_competency_history"("competency_id", "new_level_id");
 
 -- CreateIndex
-CREATE INDEX "evaluation_cycles_company_id_evaluation_category_status_sta_idx" ON "evaluation_cycles"("company_id", "evaluation_category", "status", "start_date");
-
--- CreateIndex
-CREATE INDEX "evaluation_cycles_created_by_idx" ON "evaluation_cycles"("created_by");
-
--- CreateIndex
-CREATE UNIQUE INDEX "evaluation_cycles_id_company_id_key" ON "evaluation_cycles"("id", "company_id");
-
--- CreateIndex
-CREATE INDEX "evaluation_assignments_company_id_cycle_id_status_idx" ON "evaluation_assignments"("company_id", "cycle_id", "status");
-
--- CreateIndex
-CREATE INDEX "evaluation_assignments_evaluator_employee_id_status_idx" ON "evaluation_assignments"("evaluator_employee_id", "status");
-
--- CreateIndex
-CREATE INDEX "evaluation_assignments_evaluatee_employee_id_status_idx" ON "evaluation_assignments"("evaluatee_employee_id", "status");
-
--- CreateIndex
-CREATE UNIQUE INDEX "evaluation_assignments_cycle_id_evaluator_employee_id_evalu_key" ON "evaluation_assignments"("cycle_id", "evaluator_employee_id", "evaluatee_employee_id", "evaluation_direction", "evaluator_position_assignment_id", "evaluatee_position_assignment_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "evaluation_assignments_id_company_id_evaluatee_employee_id__key" ON "evaluation_assignments"("id", "company_id", "evaluatee_employee_id", "cycle_id");
-
--- CreateIndex
-CREATE INDEX "performance_goals_cycle_id_employee_id_status_idx" ON "performance_goals"("cycle_id", "employee_id", "status");
-
--- CreateIndex
-CREATE INDEX "performance_goals_company_id_status_idx" ON "performance_goals"("company_id", "status");
-
--- CreateIndex
-CREATE INDEX "performance_goals_parent_goal_id_idx" ON "performance_goals"("parent_goal_id");
-
--- CreateIndex
-CREATE INDEX "performance_goals_position_assignment_id_idx" ON "performance_goals"("position_assignment_id");
-
--- CreateIndex
-CREATE INDEX "performance_goals_created_by_idx" ON "performance_goals"("created_by");
-
--- CreateIndex
-CREATE INDEX "performance_goals_goal_definition_id_idx" ON "performance_goals"("goal_definition_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "performance_goals_id_company_id_key" ON "performance_goals"("id", "company_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "performance_goals_id_company_id_employee_id_key" ON "performance_goals"("id", "company_id", "employee_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "performance_goals_id_company_id_employee_id_cycle_id_key" ON "performance_goals"("id", "company_id", "employee_id", "cycle_id");
-
--- CreateIndex
-CREATE INDEX "performance_kpis_goal_id_idx" ON "performance_kpis"("goal_id");
-
--- CreateIndex
-CREATE INDEX "performance_goal_updates_goal_id_submitted_at_idx" ON "performance_goal_updates"("goal_id", "submitted_at");
-
--- CreateIndex
-CREATE INDEX "performance_goal_updates_submitted_by_idx" ON "performance_goal_updates"("submitted_by");
-
--- CreateIndex
-CREATE INDEX "performance_evaluations_company_id_cycle_id_status_idx" ON "performance_evaluations"("company_id", "cycle_id", "status");
-
--- CreateIndex
-CREATE INDEX "performance_evaluations_employee_id_cycle_id_idx" ON "performance_evaluations"("employee_id", "cycle_id");
-
--- CreateIndex
-CREATE INDEX "performance_evaluations_position_assignment_id_idx" ON "performance_evaluations"("position_assignment_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "performance_evaluations_cycle_id_employee_id_position_assig_key" ON "performance_evaluations"("cycle_id", "employee_id", "position_assignment_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "performance_evaluations_id_employee_id_company_id_key" ON "performance_evaluations"("id", "employee_id", "company_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "performance_evaluations_id_company_id_employee_id_cycle_id_key" ON "performance_evaluations"("id", "company_id", "employee_id", "cycle_id");
-
--- CreateIndex
-CREATE INDEX "performance_evaluation_items_evaluation_id_idx" ON "performance_evaluation_items"("evaluation_id");
-
--- CreateIndex
-CREATE INDEX "performance_evaluation_items_assignment_id_idx" ON "performance_evaluation_items"("assignment_id");
-
--- CreateIndex
-CREATE INDEX "performance_evaluation_items_goal_id_idx" ON "performance_evaluation_items"("goal_id");
-
--- CreateIndex
-CREATE INDEX "performance_evaluation_items_competency_id_idx" ON "performance_evaluation_items"("competency_id");
-
--- CreateIndex
-CREATE INDEX "performance_development_plans_company_id_employee_id_status_idx" ON "performance_development_plans"("company_id", "employee_id", "status");
-
--- CreateIndex
-CREATE INDEX "performance_development_plans_responsible_person_id_idx" ON "performance_development_plans"("responsible_person_id");
-
--- CreateIndex
-CREATE INDEX "performance_development_plans_evaluation_id_idx" ON "performance_development_plans"("evaluation_id");
-
--- CreateIndex
-CREATE INDEX "competency_assessments_company_id_cycle_id_status_idx" ON "competency_assessments"("company_id", "cycle_id", "status");
-
--- CreateIndex
-CREATE INDEX "competency_assessments_employee_id_cycle_id_idx" ON "competency_assessments"("employee_id", "cycle_id");
-
--- CreateIndex
-CREATE INDEX "competency_assessments_position_assignment_id_idx" ON "competency_assessments"("position_assignment_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "competency_assessments_cycle_id_employee_id_position_assign_key" ON "competency_assessments"("cycle_id", "employee_id", "position_assignment_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "competency_assessments_id_company_id_employee_id_cycle_id_key" ON "competency_assessments"("id", "company_id", "employee_id", "cycle_id");
-
--- CreateIndex
-CREATE INDEX "competency_assessment_items_assessment_id_idx" ON "competency_assessment_items"("assessment_id");
-
--- CreateIndex
-CREATE INDEX "competency_assessment_items_assignment_id_idx" ON "competency_assessment_items"("assignment_id");
-
--- CreateIndex
-CREATE INDEX "competency_assessment_items_competency_id_expected_level_id_idx" ON "competency_assessment_items"("competency_id", "expected_level_id");
-
--- CreateIndex
-CREATE INDEX "competency_assessment_items_competency_id_assessed_level_id_idx" ON "competency_assessment_items"("competency_id", "assessed_level_id");
-
--- CreateIndex
 CREATE INDEX "competency_development_plans_company_id_employee_id_status_idx" ON "competency_development_plans"("company_id", "employee_id", "status");
 
 -- CreateIndex
@@ -2013,6 +2082,27 @@ CREATE INDEX "user_sessions_user_id_expires_at_idx" ON "user_sessions"("user_id"
 CREATE INDEX "user_sessions_token_hash_idx" ON "user_sessions"("token_hash");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "ai_studio_conversations_legacy_owner_id_key" ON "ai_studio_conversations"("legacy_owner_id");
+
+-- CreateIndex
+CREATE INDEX "ai_studio_conversations_user_id_created_at_idx" ON "ai_studio_conversations"("user_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "ai_studio_conversations_company_id_evaluation_assignment_id_idx" ON "ai_studio_conversations"("company_id", "evaluation_assignment_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ai_studio_conversations_user_id_legacy_conversation_key_key" ON "ai_studio_conversations"("user_id", "legacy_conversation_key");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ai_studio_conversations_company_id_evaluation_assignment_id_key" ON "ai_studio_conversations"("company_id", "evaluation_assignment_id", "purpose");
+
+-- CreateIndex
+CREATE INDEX "evaluation_assignment_ai_messages_conversation_id_created_a_idx" ON "evaluation_assignment_ai_messages"("conversation_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "evaluation_assignment_ai_messages_assignment_id_company_id__idx" ON "evaluation_assignment_ai_messages"("assignment_id", "company_id", "created_at");
+
+-- CreateIndex
 CREATE INDEX "workflow_definitions_company_id_module_is_active_idx" ON "workflow_definitions"("company_id", "module", "is_active");
 
 -- CreateIndex
@@ -2091,7 +2181,16 @@ CREATE INDEX "audit_logs_company_id_entity_type_entity_id_created_at_idx" ON "au
 CREATE INDEX "audit_logs_user_id_created_at_idx" ON "audit_logs"("user_id", "created_at");
 
 -- CreateIndex
-CREATE INDEX "entity_profiles_company_id_scope_status_idx" ON "entity_profiles"("company_id", "scope", "status");
+CREATE INDEX "audit_logs_outcome_created_at_idx" ON "audit_logs"("outcome", "created_at");
+
+-- CreateIndex
+CREATE INDEX "audit_logs_action_created_at_idx" ON "audit_logs"("action", "created_at");
+
+-- CreateIndex
+CREATE INDEX "audit_logs_entity_type_created_at_idx" ON "audit_logs"("entity_type", "created_at");
+
+-- CreateIndex
+CREATE INDEX "entity_profiles_company_id_scope_content_source_status_idx" ON "entity_profiles"("company_id", "scope", "content_source", "status");
 
 -- CreateIndex
 CREATE INDEX "entity_profiles_company_id_department_id_status_idx" ON "entity_profiles"("company_id", "department_id", "status");
@@ -2202,9 +2301,6 @@ CREATE UNIQUE INDEX "profile_sections_id_company_id_employee_id_key" ON "profile
 CREATE INDEX "profile_performance_entries_section_id_idx" ON "profile_performance_entries"("section_id");
 
 -- CreateIndex
-CREATE INDEX "profile_performance_entries_goal_id_idx" ON "profile_performance_entries"("goal_id");
-
--- CreateIndex
 CREATE INDEX "profile_performance_entries_evidence_file_id_idx" ON "profile_performance_entries"("evidence_file_id");
 
 -- CreateIndex
@@ -2212,6 +2308,156 @@ CREATE INDEX "profile_competency_entries_competency_id_self_level_id_idx" ON "pr
 
 -- CreateIndex
 CREATE UNIQUE INDEX "profile_competency_entries_section_id_competency_id_key" ON "profile_competency_entries"("section_id", "competency_id");
+
+-- CreateIndex
+CREATE INDEX "evaluation_external_contacts_company_id_is_active_idx" ON "evaluation_external_contacts"("company_id", "is_active");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_external_contacts_id_company_id_key" ON "evaluation_external_contacts"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_external_contacts_company_id_email_key" ON "evaluation_external_contacts"("company_id", "email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_external_access_grants_token_hash_key" ON "evaluation_external_access_grants"("token_hash");
+
+-- CreateIndex
+CREATE INDEX "evaluation_external_access_grants_company_id_assignment_id_idx" ON "evaluation_external_access_grants"("company_id", "assignment_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_external_access_grants_id_company_id_key" ON "evaluation_external_access_grants"("id", "company_id");
+
+-- CreateIndex
+CREATE INDEX "evaluation_cycles_company_id_status_start_date_idx" ON "evaluation_cycles"("company_id", "status", "start_date");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_cycles_id_company_id_key" ON "evaluation_cycles"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_cycles_company_id_cycle_number_key" ON "evaluation_cycles"("company_id", "cycle_number");
+
+-- CreateIndex
+CREATE INDEX "evaluation_assignments_company_id_cycle_id_status_idx" ON "evaluation_assignments"("company_id", "cycle_id", "status");
+
+-- CreateIndex
+CREATE INDEX "evaluation_assignments_company_id_evaluator_employee_id_sta_idx" ON "evaluation_assignments"("company_id", "evaluator_employee_id", "status");
+
+-- CreateIndex
+CREATE INDEX "evaluation_assignments_company_id_evaluatee_employee_id_sta_idx" ON "evaluation_assignments"("company_id", "evaluatee_employee_id", "status");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_assignments_id_company_id_key" ON "evaluation_assignments"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_assignments_cycle_evaluatee_evaluator_key" ON "evaluation_assignments"("company_id", "cycle_id", "evaluatee_employee_id", "evaluator_employee_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_assignments_cycle_evaluatee_external_key" ON "evaluation_assignments"("company_id", "cycle_id", "evaluatee_employee_id", "evaluator_external_contact_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_assignment_phases_id_company_id_key" ON "evaluation_assignment_phases"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_assignment_phases_company_id_assignment_id_phase_key" ON "evaluation_assignment_phases"("company_id", "assignment_id", "phase");
+
+-- CreateIndex
+CREATE INDEX "evaluation_form_templates_company_id_relationship_status_idx" ON "evaluation_form_templates"("company_id", "relationship", "status");
+
+-- CreateIndex
+CREATE INDEX "evaluation_form_templates_source_template_id_idx" ON "evaluation_form_templates"("source_template_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_templates_id_company_id_key" ON "evaluation_form_templates"("id", "company_id");
+
+-- CreateIndex
+CREATE INDEX "evaluation_form_questions_company_id_template_id_idx" ON "evaluation_form_questions"("company_id", "template_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_questions_id_company_id_key" ON "evaluation_form_questions"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_questions_company_id_template_id_sort_order_key" ON "evaluation_form_questions"("company_id", "template_id", "sort_order");
+
+-- CreateIndex
+CREATE INDEX "evaluation_form_snapshots_company_id_template_id_idx" ON "evaluation_form_snapshots"("company_id", "template_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_snapshots_id_company_id_key" ON "evaluation_form_snapshots"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_snapshots_company_id_assignment_id_kind_key" ON "evaluation_form_snapshots"("company_id", "assignment_id", "kind");
+
+-- CreateIndex
+CREATE INDEX "evaluation_ai_runs_company_id_assignment_id_kind_idx" ON "evaluation_ai_runs"("company_id", "assignment_id", "kind");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_ai_runs_id_company_id_key" ON "evaluation_ai_runs"("id", "company_id");
+
+-- CreateIndex
+CREATE INDEX "evaluation_goals_company_id_assignment_id_status_idx" ON "evaluation_goals"("company_id", "assignment_id", "status");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_goals_id_company_id_key" ON "evaluation_goals"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_goals_company_id_assignment_id_sort_order_key" ON "evaluation_goals"("company_id", "assignment_id", "sort_order");
+
+-- CreateIndex
+CREATE INDEX "evaluation_goal_revisions_company_id_goal_id_idx" ON "evaluation_goal_revisions"("company_id", "goal_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_goal_revisions_id_company_id_key" ON "evaluation_goal_revisions"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_goal_revisions_company_id_goal_id_revision_no_key" ON "evaluation_goal_revisions"("company_id", "goal_id", "revision_no");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_self_assessments_id_company_id_key" ON "evaluation_self_assessments"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_self_assessments_assignment_id_company_id_key" ON "evaluation_self_assessments"("assignment_id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_self_assessments_form_snapshot_id_company_id_key" ON "evaluation_self_assessments"("form_snapshot_id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_self_assessments_analysis_ai_run_id_key" ON "evaluation_self_assessments"("analysis_ai_run_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_responses_id_company_id_key" ON "evaluation_form_responses"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_responses_assignment_id_company_id_key" ON "evaluation_form_responses"("assignment_id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_form_responses_form_snapshot_id_company_id_key" ON "evaluation_form_responses"("form_snapshot_id", "company_id");
+
+-- CreateIndex
+CREATE INDEX "evaluation_interactions_company_id_assignment_id_created_at_idx" ON "evaluation_interactions"("company_id", "assignment_id", "created_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_interactions_id_company_id_key" ON "evaluation_interactions"("id", "company_id");
+
+-- CreateIndex
+CREATE INDEX "evaluation_evidence_company_id_assignment_id_created_at_idx" ON "evaluation_evidence"("company_id", "assignment_id", "created_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_evidence_id_company_id_key" ON "evaluation_evidence"("id", "company_id");
+
+-- CreateIndex
+CREATE INDEX "evaluation_agent_reports_company_id_assignment_id_agent_kin_idx" ON "evaluation_agent_reports"("company_id", "assignment_id", "agent_kind");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_agent_reports_id_company_id_key" ON "evaluation_agent_reports"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_agent_reports_ai_run_id_company_id_key" ON "evaluation_agent_reports"("ai_run_id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_results_id_company_id_key" ON "evaluation_results"("id", "company_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "evaluation_results_assignment_id_company_id_key" ON "evaluation_results"("assignment_id", "company_id");
 
 -- AddForeignKey
 ALTER TABLE "department_organizational_levels" ADD CONSTRAINT "department_organizational_levels_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2475,117 +2721,6 @@ ALTER TABLE "employee_competency_history" ADD CONSTRAINT "employee_competency_hi
 ALTER TABLE "employee_competency_history" ADD CONSTRAINT "employee_competency_history_changed_by_fkey" FOREIGN KEY ("changed_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "evaluation_cycles" ADD CONSTRAINT "evaluation_cycles_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "evaluation_cycles" ADD CONSTRAINT "evaluation_cycles_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_cycle_id_company_id_fkey" FOREIGN KEY ("cycle_id", "company_id") REFERENCES "evaluation_cycles"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_evaluator_employee_id_company_id_fkey" FOREIGN KEY ("evaluator_employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_evaluatee_employee_id_company_id_fkey" FOREIGN KEY ("evaluatee_employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_evaluator_position_assignment_id_ev_fkey" FOREIGN KEY ("evaluator_position_assignment_id", "evaluator_employee_id", "company_id") REFERENCES "employee_position_assignments"("id", "employee_id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_evaluatee_position_assignment_id_ev_fkey" FOREIGN KEY ("evaluatee_position_assignment_id", "evaluatee_employee_id", "company_id") REFERENCES "employee_position_assignments"("id", "employee_id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_goals" ADD CONSTRAINT "performance_goals_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "performance_goals" ADD CONSTRAINT "performance_goals_cycle_id_company_id_fkey" FOREIGN KEY ("cycle_id", "company_id") REFERENCES "evaluation_cycles"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_goals" ADD CONSTRAINT "performance_goals_employee_id_company_id_fkey" FOREIGN KEY ("employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_goals" ADD CONSTRAINT "performance_goals_position_assignment_id_employee_id_compa_fkey" FOREIGN KEY ("position_assignment_id", "employee_id", "company_id") REFERENCES "employee_position_assignments"("id", "employee_id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_goals" ADD CONSTRAINT "performance_goals_parent_goal_id_company_id_fkey" FOREIGN KEY ("parent_goal_id", "company_id") REFERENCES "performance_goals"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_goals" ADD CONSTRAINT "performance_goals_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "performance_goals" ADD CONSTRAINT "performance_goals_goal_definition_id_company_id_fkey" FOREIGN KEY ("goal_definition_id", "company_id") REFERENCES "performance_goal_definitions"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_kpis" ADD CONSTRAINT "performance_kpis_goal_id_fkey" FOREIGN KEY ("goal_id") REFERENCES "performance_goals"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "performance_goal_updates" ADD CONSTRAINT "performance_goal_updates_goal_id_fkey" FOREIGN KEY ("goal_id") REFERENCES "performance_goals"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "performance_goal_updates" ADD CONSTRAINT "performance_goal_updates_submitted_by_fkey" FOREIGN KEY ("submitted_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluations" ADD CONSTRAINT "performance_evaluations_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluations" ADD CONSTRAINT "performance_evaluations_cycle_id_company_id_fkey" FOREIGN KEY ("cycle_id", "company_id") REFERENCES "evaluation_cycles"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluations" ADD CONSTRAINT "performance_evaluations_employee_id_company_id_fkey" FOREIGN KEY ("employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluations" ADD CONSTRAINT "performance_evaluations_position_assignment_id_employee_id_fkey" FOREIGN KEY ("position_assignment_id", "employee_id", "company_id") REFERENCES "employee_position_assignments"("id", "employee_id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluation_items" ADD CONSTRAINT "performance_evaluation_items_evaluation_id_company_id_empl_fkey" FOREIGN KEY ("evaluation_id", "company_id", "employee_id", "cycle_id") REFERENCES "performance_evaluations"("id", "company_id", "employee_id", "cycle_id") ON DELETE CASCADE ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluation_items" ADD CONSTRAINT "performance_evaluation_items_assignment_id_company_id_empl_fkey" FOREIGN KEY ("assignment_id", "company_id", "employee_id", "cycle_id") REFERENCES "evaluation_assignments"("id", "company_id", "evaluatee_employee_id", "cycle_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluation_items" ADD CONSTRAINT "performance_evaluation_items_competency_id_company_id_fkey" FOREIGN KEY ("competency_id", "company_id") REFERENCES "competencies"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_evaluation_items" ADD CONSTRAINT "performance_evaluation_items_goal_id_company_id_employee_i_fkey" FOREIGN KEY ("goal_id", "company_id", "employee_id", "cycle_id") REFERENCES "performance_goals"("id", "company_id", "employee_id", "cycle_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_development_plans" ADD CONSTRAINT "performance_development_plans_employee_id_company_id_fkey" FOREIGN KEY ("employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_development_plans" ADD CONSTRAINT "performance_development_plans_evaluation_id_employee_id_co_fkey" FOREIGN KEY ("evaluation_id", "employee_id", "company_id") REFERENCES "performance_evaluations"("id", "employee_id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "performance_development_plans" ADD CONSTRAINT "performance_development_plans_responsible_person_id_compan_fkey" FOREIGN KEY ("responsible_person_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessments" ADD CONSTRAINT "competency_assessments_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "competency_assessments" ADD CONSTRAINT "competency_assessments_employee_id_company_id_fkey" FOREIGN KEY ("employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessments" ADD CONSTRAINT "competency_assessments_position_assignment_id_employee_id__fkey" FOREIGN KEY ("position_assignment_id", "employee_id", "company_id") REFERENCES "employee_position_assignments"("id", "employee_id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessments" ADD CONSTRAINT "competency_assessments_cycle_id_company_id_fkey" FOREIGN KEY ("cycle_id", "company_id") REFERENCES "evaluation_cycles"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessment_items" ADD CONSTRAINT "competency_assessment_items_assessment_id_company_id_emplo_fkey" FOREIGN KEY ("assessment_id", "company_id", "employee_id", "cycle_id") REFERENCES "competency_assessments"("id", "company_id", "employee_id", "cycle_id") ON DELETE CASCADE ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessment_items" ADD CONSTRAINT "competency_assessment_items_assignment_id_company_id_emplo_fkey" FOREIGN KEY ("assignment_id", "company_id", "employee_id", "cycle_id") REFERENCES "evaluation_assignments"("id", "company_id", "evaluatee_employee_id", "cycle_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessment_items" ADD CONSTRAINT "competency_assessment_items_competency_id_company_id_fkey" FOREIGN KEY ("competency_id", "company_id") REFERENCES "competencies"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessment_items" ADD CONSTRAINT "competency_assessment_items_expected_level_id_competency_i_fkey" FOREIGN KEY ("expected_level_id", "competency_id") REFERENCES "competency_levels"("id", "competency_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
-ALTER TABLE "competency_assessment_items" ADD CONSTRAINT "competency_assessment_items_assessed_level_id_competency_i_fkey" FOREIGN KEY ("assessed_level_id", "competency_id") REFERENCES "competency_levels"("id", "competency_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
 ALTER TABLE "competency_development_plans" ADD CONSTRAINT "competency_development_plans_employee_id_company_id_fkey" FOREIGN KEY ("employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- AddForeignKey
@@ -2668,6 +2803,27 @@ ALTER TABLE "user_position_scopes" ADD CONSTRAINT "user_position_scopes_departme
 
 -- AddForeignKey
 ALTER TABLE "user_sessions" ADD CONSTRAINT "user_sessions_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_studio_conversations" ADD CONSTRAINT "ai_studio_conversations_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_studio_conversations" ADD CONSTRAINT "ai_studio_conversations_legacy_owner_id_fkey" FOREIGN KEY ("legacy_owner_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignment_ai_messages" ADD CONSTRAINT "evaluation_assignment_ai_messages_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignment_ai_messages" ADD CONSTRAINT "evaluation_assignment_ai_messages_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignment_ai_messages" ADD CONSTRAINT "evaluation_assignment_ai_messages_conversation_id_fkey" FOREIGN KEY ("conversation_id") REFERENCES "ai_studio_conversations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignment_ai_messages" ADD CONSTRAINT "evaluation_assignment_ai_messages_sender_user_id_fkey" FOREIGN KEY ("sender_user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignment_ai_messages" ADD CONSTRAINT "evaluation_assignment_ai_messages_human_message_id_fkey" FOREIGN KEY ("human_message_id") REFERENCES "evaluation_assignment_ai_messages"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "workflow_definitions" ADD CONSTRAINT "workflow_definitions_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2814,9 +2970,6 @@ ALTER TABLE "profile_sections" ADD CONSTRAINT "profile_sections_position_assignm
 ALTER TABLE "profile_performance_entries" ADD CONSTRAINT "profile_performance_entries_section_id_company_id_employee_fkey" FOREIGN KEY ("section_id", "company_id", "employee_id") REFERENCES "profile_sections"("id", "company_id", "employee_id") ON DELETE CASCADE ON UPDATE RESTRICT;
 
 -- AddForeignKey
-ALTER TABLE "profile_performance_entries" ADD CONSTRAINT "profile_performance_entries_goal_id_company_id_employee_id_fkey" FOREIGN KEY ("goal_id", "company_id", "employee_id") REFERENCES "performance_goals"("id", "company_id", "employee_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
-
--- AddForeignKey
 ALTER TABLE "profile_performance_entries" ADD CONSTRAINT "profile_performance_entries_evidence_file_id_company_id_fkey" FOREIGN KEY ("evidence_file_id", "company_id") REFERENCES "files"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- AddForeignKey
@@ -2827,3 +2980,168 @@ ALTER TABLE "profile_competency_entries" ADD CONSTRAINT "profile_competency_entr
 
 -- AddForeignKey
 ALTER TABLE "profile_competency_entries" ADD CONSTRAINT "profile_competency_entries_self_level_id_competency_id_fkey" FOREIGN KEY ("self_level_id", "competency_id") REFERENCES "competency_levels"("id", "competency_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_external_contacts" ADD CONSTRAINT "evaluation_external_contacts_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_external_access_grants" ADD CONSTRAINT "evaluation_external_access_grants_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_external_access_grants" ADD CONSTRAINT "evaluation_external_access_grants_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_external_access_grants" ADD CONSTRAINT "evaluation_external_access_grants_external_contact_id_comp_fkey" FOREIGN KEY ("external_contact_id", "company_id") REFERENCES "evaluation_external_contacts"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_external_access_grants" ADD CONSTRAINT "evaluation_external_access_grants_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_cycles" ADD CONSTRAINT "evaluation_cycles_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_cycles" ADD CONSTRAINT "evaluation_cycles_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_cycle_id_company_id_fkey" FOREIGN KEY ("cycle_id", "company_id") REFERENCES "evaluation_cycles"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_evaluatee_employee_id_company_id_fkey" FOREIGN KEY ("evaluatee_employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_evaluator_employee_id_company_id_fkey" FOREIGN KEY ("evaluator_employee_id", "company_id") REFERENCES "employees"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignments" ADD CONSTRAINT "evaluation_assignments_evaluator_external_contact_id_compa_fkey" FOREIGN KEY ("evaluator_external_contact_id", "company_id") REFERENCES "evaluation_external_contacts"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignment_phases" ADD CONSTRAINT "evaluation_assignment_phases_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_assignment_phases" ADD CONSTRAINT "evaluation_assignment_phases_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_templates" ADD CONSTRAINT "evaluation_form_templates_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_templates" ADD CONSTRAINT "evaluation_form_templates_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_templates" ADD CONSTRAINT "evaluation_form_templates_source_template_id_fkey" FOREIGN KEY ("source_template_id") REFERENCES "evaluation_form_templates"("id") ON DELETE SET NULL ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_questions" ADD CONSTRAINT "evaluation_form_questions_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_questions" ADD CONSTRAINT "evaluation_form_questions_template_id_company_id_fkey" FOREIGN KEY ("template_id", "company_id") REFERENCES "evaluation_form_templates"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_snapshots" ADD CONSTRAINT "evaluation_form_snapshots_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_snapshots" ADD CONSTRAINT "evaluation_form_snapshots_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_snapshots" ADD CONSTRAINT "evaluation_form_snapshots_template_id_company_id_fkey" FOREIGN KEY ("template_id", "company_id") REFERENCES "evaluation_form_templates"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_ai_runs" ADD CONSTRAINT "evaluation_ai_runs_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_ai_runs" ADD CONSTRAINT "evaluation_ai_runs_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_ai_runs" ADD CONSTRAINT "evaluation_ai_runs_requested_by_fkey" FOREIGN KEY ("requested_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_goals" ADD CONSTRAINT "evaluation_goals_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_goals" ADD CONSTRAINT "evaluation_goals_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_goal_revisions" ADD CONSTRAINT "evaluation_goal_revisions_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_goal_revisions" ADD CONSTRAINT "evaluation_goal_revisions_goal_id_company_id_fkey" FOREIGN KEY ("goal_id", "company_id") REFERENCES "evaluation_goals"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_goal_revisions" ADD CONSTRAINT "evaluation_goal_revisions_ai_run_id_company_id_fkey" FOREIGN KEY ("ai_run_id", "company_id") REFERENCES "evaluation_ai_runs"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_goal_revisions" ADD CONSTRAINT "evaluation_goal_revisions_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_self_assessments" ADD CONSTRAINT "evaluation_self_assessments_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_self_assessments" ADD CONSTRAINT "evaluation_self_assessments_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_self_assessments" ADD CONSTRAINT "evaluation_self_assessments_form_snapshot_id_company_id_fkey" FOREIGN KEY ("form_snapshot_id", "company_id") REFERENCES "evaluation_form_snapshots"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_self_assessments" ADD CONSTRAINT "evaluation_self_assessments_ai_run_id_company_id_fkey" FOREIGN KEY ("ai_run_id", "company_id") REFERENCES "evaluation_ai_runs"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_self_assessments" ADD CONSTRAINT "evaluation_self_assessments_conversation_id_fkey" FOREIGN KEY ("conversation_id") REFERENCES "ai_studio_conversations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_self_assessments" ADD CONSTRAINT "evaluation_self_assessments_analysis_ai_run_id_company_id_fkey" FOREIGN KEY ("analysis_ai_run_id", "company_id") REFERENCES "evaluation_ai_runs"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_responses" ADD CONSTRAINT "evaluation_form_responses_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_responses" ADD CONSTRAINT "evaluation_form_responses_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_responses" ADD CONSTRAINT "evaluation_form_responses_form_snapshot_id_company_id_fkey" FOREIGN KEY ("form_snapshot_id", "company_id") REFERENCES "evaluation_form_snapshots"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_responses" ADD CONSTRAINT "evaluation_form_responses_ai_run_id_company_id_fkey" FOREIGN KEY ("ai_run_id", "company_id") REFERENCES "evaluation_ai_runs"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_form_responses" ADD CONSTRAINT "evaluation_form_responses_submitted_by_external_contact_id_fkey" FOREIGN KEY ("submitted_by_external_contact_id", "company_id") REFERENCES "evaluation_external_contacts"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_interactions" ADD CONSTRAINT "evaluation_interactions_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_interactions" ADD CONSTRAINT "evaluation_interactions_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_interactions" ADD CONSTRAINT "evaluation_interactions_ai_run_id_company_id_fkey" FOREIGN KEY ("ai_run_id", "company_id") REFERENCES "evaluation_ai_runs"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_evidence" ADD CONSTRAINT "evaluation_evidence_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_evidence" ADD CONSTRAINT "evaluation_evidence_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_evidence" ADD CONSTRAINT "evaluation_evidence_file_id_company_id_fkey" FOREIGN KEY ("file_id", "company_id") REFERENCES "files"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_agent_reports" ADD CONSTRAINT "evaluation_agent_reports_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_agent_reports" ADD CONSTRAINT "evaluation_agent_reports_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_agent_reports" ADD CONSTRAINT "evaluation_agent_reports_ai_run_id_company_id_fkey" FOREIGN KEY ("ai_run_id", "company_id") REFERENCES "evaluation_ai_runs"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_results" ADD CONSTRAINT "evaluation_results_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_results" ADD CONSTRAINT "evaluation_results_assignment_id_company_id_fkey" FOREIGN KEY ("assignment_id", "company_id") REFERENCES "evaluation_assignments"("id", "company_id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_results" ADD CONSTRAINT "evaluation_results_synthesis_ai_run_id_company_id_fkey" FOREIGN KEY ("synthesis_ai_run_id", "company_id") REFERENCES "evaluation_ai_runs"("id", "company_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "evaluation_results" ADD CONSTRAINT "evaluation_results_published_by_fkey" FOREIGN KEY ("published_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

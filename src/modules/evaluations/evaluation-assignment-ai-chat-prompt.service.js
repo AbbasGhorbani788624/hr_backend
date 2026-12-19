@@ -91,3 +91,10 @@ export const mapStoredMessagesToChatCompletion = (rows, participants) =>
 export const isAssignmentAiConversation = (conversation) =>
   conversation?.purpose === SHARED_ASSIGNMENT_AI_PURPOSE ||
   conversation?.purpose === "EVALUATION_SELF_ASSESSMENT_EVALUATEE";
+
+/** Max stored rows loaded for ordinary assignment AI chat replies (newest first from DB). */
+export const ASSIGNMENT_AI_CHAT_HISTORY_LIMIT = 40;
+
+/** Newest-first page from DB → oldest-to-newest for chat completion APIs. */
+export const toChronologicalModelHistoryRows = (rowsNewestFirst) =>
+  [...rowsNewestFirst].reverse();

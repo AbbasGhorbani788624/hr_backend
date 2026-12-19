@@ -135,7 +135,7 @@ async function ensureGoalDefinition(prisma, {
       validFrom: "2026-01-01",
       validTo: "2026-06-30",
       measurementMethod: "اندازه‌گیری شاخص دوره‌ای و ثبت گزارش پایان دوره",
-      source: "ADMIN",
+      source: "MANAGER",
       initialStatus: "DRAFT",
     });
   }

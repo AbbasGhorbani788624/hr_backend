@@ -7,7 +7,7 @@ const matrix = [
   {
     relationship: "TOP_DOWN",
     snapshot: "AI_GENERATED",
-    submitter: "EVALUATEE",
+    submitter: "EVALUATOR",
     external: false,
   },
   {

@@ -19,6 +19,18 @@ export const assertAdminFormRelationship = (relationship) => {
 };
 
 const normalizeOption = (option, index) => {
+  if (typeof option === "string") {
+    const label = option.trim();
+    if (!label) {
+      throw createError(
+        `برچسب گزینه ${index + 1} خالی است`,
+        422,
+        "INVALID_QUESTION_CONFIG",
+      );
+    }
+    return { id: randomUUID(), label };
+  }
+
   const id =
     typeof option?.id === "string" && option.id.length > 0
       ? option.id
@@ -32,6 +44,55 @@ const normalizeOption = (option, index) => {
     );
   }
   return { id, label };
+};
+
+const normalizeRatingScaleLevel = (level, index) => {
+  const rawValue = level?.value ?? level?.score;
+  const value = Number(rawValue);
+  if (!Number.isInteger(value)) {
+    throw createError(
+      `مقدار سطح ${index + 1} در مقیاس امتیاز باید عدد صحیح باشد`,
+      422,
+      "INVALID_QUESTION_CONFIG",
+    );
+  }
+  const label =
+    typeof level?.label === "string" ? level.label.trim() : "";
+  return { value, label };
+};
+
+const ratingScaleFromLevels = (levels) => {
+  const parsed = levels.map((level, index) =>
+    normalizeRatingScaleLevel(level, index),
+  );
+  const values = parsed.map((item) => item.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  if (min >= max) {
+    throw createError(
+      "مقیاس امتیاز باید min و max صحیح با max بزرگ‌تر از min باشد",
+      422,
+      "INVALID_QUESTION_CONFIG",
+    );
+  }
+  if (max - min > 20) {
+    throw createError(
+      "بازه مقیاس امتیاز حداکثر ۲۰ واحد است",
+      422,
+      "INVALID_QUESTION_CONFIG",
+    );
+  }
+  const sorted = [...parsed].sort((a, b) => a.value - b.value);
+  const out = { min, max };
+  const minEntry = sorted.find((item) => item.value === min);
+  const maxEntry = sorted.find((item) => item.value === max);
+  if (minEntry?.label) {
+    out.minLabel = minEntry.label;
+  }
+  if (maxEntry?.label) {
+    out.maxLabel = maxEntry.label;
+  }
+  return out;
 };
 
 export const validateQuestionConfig = (questionType, config = {}) => {
@@ -54,6 +115,10 @@ export const validateQuestionConfig = (questionType, config = {}) => {
       return { options: options.map(normalizeOption) };
     }
     case "RATING_SCALE": {
+      const levels = Array.isArray(safeConfig.levels) ? safeConfig.levels : null;
+      if (levels && levels.length >= 2) {
+        return ratingScaleFromLevels(levels);
+      }
       const min = Number(safeConfig.min ?? 1);
       const max = Number(safeConfig.max ?? 5);
       if (!Number.isInteger(min) || !Number.isInteger(max) || min >= max || min < 0) {

@@ -276,6 +276,7 @@ export function requestProvider(adapter, config, input, options = {}) {
         return {
           ...parsed,
           rawProviderResponse: body,
+          httpStatus: response.status,
         };
       } catch (error) {
         if (error instanceof ProviderAdapterError) throw error;

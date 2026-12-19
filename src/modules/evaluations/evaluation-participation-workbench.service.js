@@ -4,7 +4,6 @@ import { resolveSelfAssessmentDisplayStatus } from "./evaluation-self-assessment
 import {
   buildAssignmentPhaseTimeline,
   isPhasePastDeadlineButOpen,
-  NEAR_DEADLINE_MS,
   resolveAssignmentFailedPhase,
   resolveCurrentPhaseRemainingMs,
 } from "./evaluation-participation-phase-display.js";
@@ -39,29 +38,12 @@ const resolveParticipationRole = (row, employeeId) => {
 };
 
 const categorizeAssignment = (enriched) => {
-  const { status, currentPhaseRemainingMs, phaseOverdue } = enriched;
+  const { status } = enriched;
   if (status === "CLOSED") {
     return "CLOSED";
   }
   if (status === "COMPLETED") {
     return "COMPLETED";
-  }
-  const cycleStatus = enriched.cycle?.status;
-  if (cycleStatus === "DRAFT") {
-    return "FUTURE";
-  }
-  if (
-    status === "ACTIVE" &&
-    currentPhaseRemainingMs != null &&
-    currentPhaseRemainingMs <= NEAR_DEADLINE_MS
-  ) {
-    return "NEAR_DEADLINE";
-  }
-  if (status === "ACTIVE" && phaseOverdue) {
-    return "PENDING_ACTION";
-  }
-  if (status === "ACTIVE" || status === "PENDING") {
-    return "ACTIVE";
   }
   return "ACTIVE";
 };
@@ -69,10 +51,8 @@ const categorizeAssignment = (enriched) => {
 const buildSummary = (assignments) => {
   const summary = {
     active: 0,
-    pendingAction: 0,
     completed: 0,
     closed: 0,
-    nearDeadline: 0,
   };
   for (const item of assignments) {
     const bucket = categorizeAssignment(item);
@@ -80,13 +60,7 @@ const buildSummary = (assignments) => {
       summary.closed += 1;
     } else if (bucket === "COMPLETED") {
       summary.completed += 1;
-    } else if (bucket === "NEAR_DEADLINE") {
-      summary.nearDeadline += 1;
-      summary.active += 1;
-    } else if (bucket === "PENDING_ACTION") {
-      summary.pendingAction += 1;
-      summary.active += 1;
-    } else if (bucket === "ACTIVE") {
+    } else {
       summary.active += 1;
     }
   }

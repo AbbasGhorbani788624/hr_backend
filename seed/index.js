@@ -203,11 +203,11 @@ async function seed() {
       ["MARKETING-SPECIALIST", "کارشناس بازاریابی", "COMMERCIAL", "L1", "توسعه برند و بازار", "اجرای کمپین‌های دیجیتال و محتوایی", 3],
     ];
     const jobs = {};
-    for (const [code, title, familyCode, levelCode, purpose, description, minimumExperience] of jobSpecs) {
+    for (const [code, title, familyCode, levelCode, purpose, supplementaryDescription, minimumExperience] of jobSpecs) {
       jobs[code] = await tx.job.upsert({
         where: { companyId_code: { companyId, code } },
-        create: { companyId, code, title, jobFamilyId: jobFamilies[familyCode].id, jobLevelId: jobLevels[levelCode].id, purpose, description, minimumExperience, status: "ACTIVE" },
-        update: { title, jobFamilyId: jobFamilies[familyCode].id, jobLevelId: jobLevels[levelCode].id, purpose, description, minimumExperience, status: "ACTIVE" },
+        create: { companyId, code, title, jobFamilyId: jobFamilies[familyCode].id, jobLevelId: jobLevels[levelCode].id, purpose, supplementaryDescription, minimumExperience, status: "ACTIVE" },
+        update: { title, jobFamilyId: jobFamilies[familyCode].id, jobLevelId: jobLevels[levelCode].id, purpose, supplementaryDescription, minimumExperience, status: "ACTIVE" },
       });
     }
 

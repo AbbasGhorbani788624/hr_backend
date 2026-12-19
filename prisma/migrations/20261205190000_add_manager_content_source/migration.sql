@@ -1,1 +1,0 @@
-ALTER TYPE "EntityProfileContentSource" ADD VALUE IF NOT EXISTS 'MANAGER';

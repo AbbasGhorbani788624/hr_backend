@@ -54,6 +54,21 @@ const assertSelfAssessmentEditable = (row) => {
   }
 };
 
+/** Create form in INITIAL, or catch up in early DURING if still no draft row. */
+const assertCanCreateSelfAssessmentForm = (assignment) => {
+  if (assignment.status !== "ACTIVE") {
+    throw createError("تخصیص در وضعیت فعال نیست", 409, "ASSIGNMENT_NOT_ACTIVE");
+  }
+  if (assignment.currentPhase === "INITIAL" || assignment.currentPhase === "DURING") {
+    return;
+  }
+  throw createError(
+    "تولید فرم خودارزیابی در این مرحله مجاز نیست",
+    409,
+    "ASSIGNMENT_NOT_IN_INITIAL",
+  );
+};
+
 const createSelfAssessmentDraft = async (
   prisma,
   {
@@ -225,7 +240,6 @@ export const generateSelfAssessmentForm = async (
     companyId,
     assignmentId,
   });
-  assertAssignmentActiveInitialPhase(assignment);
   await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
 
   const existing = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
@@ -233,6 +247,8 @@ export const generateSelfAssessmentForm = async (
     assertSelfAssessmentEditable(existing);
     return mapSelfAssessmentForApi(existing, { role: "evaluatee" });
   }
+
+  assertCanCreateSelfAssessmentForm(assignment);
 
   const created = await createSelfAssessmentDraft(prisma, {
     companyId,
@@ -315,6 +331,16 @@ export const submitSelfAssessment = async (
     responses !== undefined
       ? validateSelfAssessmentResponses(row.formSnapshot.schema, responses)
       : validateSelfAssessmentResponses(row.formSnapshot.schema, row.responses);
+
+  // eslint-disable-next-line no-console -- operator visibility for self-assessment payload
+  console.log("[evaluation] self-assessment submit", {
+    companyId,
+    assignmentId,
+    userId,
+    selfAssessmentId: row.id,
+    responseKeys: Object.keys(mergedResponses),
+    responses: mergedResponses,
+  });
 
   const now = new Date();
 

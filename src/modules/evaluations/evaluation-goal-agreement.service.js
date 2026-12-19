@@ -7,6 +7,7 @@ import {
 } from "./evaluation-participation.authorization.js";
 import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.service.js";
 import { mapEvaluationGoal } from "./evaluation.serialization.js";
+import { syncLockedEvaluationGoalsToEvaluateeProfile } from "./evaluation-goals-profile-sync.service.js";
 
 export const submitGoalsForAgreement = async (
   prisma,
@@ -79,6 +80,12 @@ const lockGoalsOnly = async (tx, { companyId, assignmentId, userId }) => {
   await tx.evaluationGoal.updateMany({
     where: { companyId, assignmentId, status: "PENDING_AGREEMENT" },
     data: { status: "LOCKED" },
+  });
+
+  await syncLockedEvaluationGoalsToEvaluateeProfile(tx, {
+    companyId,
+    assignmentId,
+    userId,
   });
 
   await writeAuditLog(tx, {

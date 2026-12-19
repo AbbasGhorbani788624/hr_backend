@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createFormTemplate,
-  createFormTemplateVersion,
   deleteDraftFormTemplate,
   getFormTemplateUsage,
   publishFormTemplate,
@@ -20,7 +19,7 @@ function createTemplateState(overrides = {}) {
     companyId: "company-1",
     title: "فرم همکار",
     relationship: "PEER",
-    status: "DRAFT",
+    status: "PUBLISHED",
     version: 1,
     questions: [],
     ...overrides,
@@ -81,7 +80,7 @@ function createTemplateState(overrides = {}) {
   return { events, template, tx };
 }
 
-test("1–2: creates DRAFT template", async () => {
+test("1–2: creates published-ready template", async () => {
   const events = [];
   const tx = {
     $queryRaw: async () => [],
@@ -117,7 +116,8 @@ test("1–2: creates DRAFT template", async () => {
     userId: "user-1",
   });
 
-  assert.equal(row.status, "DRAFT");
+  assert.equal(row.status, "PUBLISHED");
+  assert.ok(row.publishedAt);
 });
 
 test("3: publishes DRAFT template", async () => {
@@ -158,194 +158,7 @@ test("3: publishes DRAFT template", async () => {
   assert.equal(published.status, "PUBLISHED");
 });
 
-test("4–5: creates new DRAFT version from PUBLISHED without mutating source", async () => {
-  const source = {
-    id: "source-1",
-    companyId: "company-1",
-    relationship: "PEER",
-    title: "فرم",
-    status: "PUBLISHED",
-    version: 2,
-    questions: [
-      {
-        sortOrder: 1,
-        questionType: "TEXT",
-        prompt: "همکاری",
-        required: true,
-        config: {},
-      },
-    ],
-  };
-  let createdTemplate;
-  const tx = {
-    $queryRaw: async () => [],
-    $executeRaw: async () => 0,
-    evaluationFormTemplate: {
-      findFirst: async ({ where, include }) => {
-        if (where.id === source.id) {
-          return include ? source : source;
-        }
-        if (where.id === "version-3") {
-          return { ...createdTemplate, questions: [] };
-        }
-        if (where.relationship === "PEER") {
-          return { version: 2 };
-        }
-        return null;
-      },
-      create: async ({ data }) => {
-        createdTemplate = { id: "version-3", ...data };
-        return createdTemplate;
-      },
-    },
-    evaluationFormQuestion: {
-      createMany: async ({ data }) => data,
-    },
-    auditLog: { create: async ({ data }) => data },
-  };
-  const prisma = {
-    ...createTransactionPrisma(tx),
-    evaluationFormTemplate: {
-      findFirst: async ({ where }) =>
-        where.id === source.id ? { relationship: source.relationship } : null,
-    },
-    $queryRaw: async () => [],
-  };
-
-  const version = await createFormTemplateVersion(prisma, {
-    companyId: "company-1",
-    templateId: source.id,
-    userId: "user-1",
-  });
-
-  assert.equal(version.status, "DRAFT");
-  assert.equal(version.version, 3);
-  assert.equal(source.status, "PUBLISHED");
-});
-
-test("creates new DRAFT version from an existing DRAFT", async () => {
-  const source = {
-    id: "draft-src",
-    companyId: "company-1",
-    relationship: "BOTTOM_UP",
-    title: "پیش‌نویس",
-    status: "DRAFT",
-    version: 4,
-    questions: [],
-  };
-  const tx = {
-    $queryRaw: async () => [],
-    $executeRaw: async () => 0,
-    evaluationFormTemplate: {
-      findFirst: async ({ where }) => {
-        if (where.id === source.id) {
-          return source;
-        }
-        if (where.relationship === "BOTTOM_UP") {
-          return { version: 4 };
-        }
-        return { ...source, id: "draft-v5", status: "DRAFT", version: 5 };
-      },
-      create: async ({ data }) => ({ id: "draft-v5", ...data }),
-    },
-    evaluationFormQuestion: { createMany: async () => ({ count: 0 }) },
-    auditLog: { create: async ({ data }) => data },
-  };
-  const prisma = {
-    ...createTransactionPrisma(tx),
-    evaluationFormTemplate: {
-      findFirst: async () => ({ relationship: "BOTTOM_UP" }),
-    },
-    $queryRaw: async () => [],
-  };
-
-  const created = await createFormTemplateVersion(prisma, {
-    companyId: "company-1",
-    templateId: source.id,
-    userId: "user-1",
-  });
-
-  assert.equal(created.status, "DRAFT");
-  assert.equal(source.status, "DRAFT");
-});
-
-test("4: publish demotes prior PUBLISHED to DRAFT (not ARCHIVED)", async () => {
-  const events = [];
-  const current = {
-    id: "draft-1",
-    companyId: "company-1",
-    relationship: "PEER",
-    status: "DRAFT",
-    version: 2,
-    questions: [
-      {
-        sortOrder: 1,
-        questionType: "TEXT",
-        prompt: "بازخورد",
-        required: true,
-        config: {},
-      },
-    ],
-  };
-  const previous = {
-    id: "published-1",
-    companyId: "company-1",
-    relationship: "PEER",
-    status: "PUBLISHED",
-  };
-  const tx = {
-    $queryRaw: async () => [],
-    $executeRaw: async () => 0,
-    evaluationFormTemplate: {
-      findFirst: async ({ where, include }) => {
-        if (where.id === current.id) {
-          return include ? current : current;
-        }
-        if (where.status === "PUBLISHED") {
-          return previous;
-        }
-        return null;
-      },
-      updateMany: async ({ where, data }) => {
-        if (where.id === current.id) {
-          events.push(["publish", data.status]);
-          Object.assign(current, data);
-        } else {
-          events.push(["demote", where.id, data.status]);
-          Object.assign(previous, data);
-        }
-        return { count: 1 };
-      },
-    },
-    auditLog: {
-      create: async ({ data }) => {
-        events.push(["audit", data.action, data.newValues?.status]);
-        return data;
-      },
-    },
-  };
-  const prisma = {
-    evaluationFormTemplate: {
-      findFirst: async ({ where }) =>
-        where.id === current.id ? { relationship: current.relationship } : null,
-    },
-    $transaction: async (callback) => callback(tx),
-    $queryRaw: async () => [],
-  };
-
-  await publishFormTemplate(prisma, {
-    companyId: "company-1",
-    templateId: current.id,
-    userId: "user-1",
-  });
-
-  assert.equal(previous.status, "DRAFT");
-  assert.equal(current.status, "PUBLISHED");
-  assert.ok(events.some((e) => e[0] === "demote" && e[2] === "DRAFT"));
-  assert.ok(!events.some((e) => e.includes("ARCHIVED")));
-});
-
-test("6: deletes unused DRAFT", async () => {
+test("6: deletes unused form", async () => {
   const { events, tx } = createTemplateState();
   const result = await deleteDraftFormTemplate(createTransactionPrisma(tx), {
     companyId: "company-1",
@@ -367,39 +180,6 @@ test("7: rejects deleting DRAFT referenced by snapshot", async () => {
       userId: "user-1",
     }),
     (error) => error.code === "FORM_TEMPLATE_IN_USE",
-  );
-});
-
-test("8: rejects deleting PUBLISHED template", async () => {
-  const { tx, template } = createTemplateState({ status: "PUBLISHED" });
-
-  await assert.rejects(
-    deleteDraftFormTemplate(createTransactionPrisma(tx), {
-      companyId: "company-1",
-      templateId: template.id,
-      userId: "user-1",
-    }),
-    (error) => error.code === "FORM_TEMPLATE_NOT_DELETABLE",
-  );
-});
-
-test("9: concurrent publish surfaces business conflict on unique version", async () => {
-  const prisma = {
-    evaluationFormTemplate: {
-      findFirst: async () => ({ relationship: "PEER" }),
-    },
-    $transaction: async () => {
-      throw Object.assign(new Error("unique conflict"), { code: "P2002" });
-    },
-  };
-
-  await assert.rejects(
-    publishFormTemplate(prisma, {
-      companyId: "company-1",
-      templateId: "draft-1",
-      userId: "user-1",
-    }),
-    (error) => error.code === "FORM_TEMPLATE_PUBLISH_CONFLICT",
   );
 });
 

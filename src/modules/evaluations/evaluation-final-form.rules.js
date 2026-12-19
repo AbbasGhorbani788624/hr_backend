@@ -1,8 +1,7 @@
 import { createError } from "../../errors/error.js";
 
 /** Who must submit the final form for this assignment relationship. */
-export const getFinalFormSubmitterRole = (relationship) =>
-  relationship === "TOP_DOWN" ? "EVALUATEE" : "EVALUATOR";
+export const getFinalFormSubmitterRole = () => "EVALUATOR";
 
 export const assignmentRequiresExternalSubmitter = (assignment) =>
   Boolean(assignment?.evaluatorExternalContactId) && !assignment?.evaluatorEmployeeId;
