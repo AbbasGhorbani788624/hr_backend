@@ -26,6 +26,7 @@ import {
   canEvaluatorViewSubmittedSelfAssessment,
   mapSelfAssessmentForApi,
 } from "./evaluation-self-assessment-display.js";
+import { loadLastSelfAssessmentFormGenerationForApi } from "./evaluation-self-assessment-form-generation-status.service.js";
 import * as finalFormService from "./evaluation-final-form.service.js";
 import { bootstrapFinalFormForAssignment } from "./evaluation-final-bootstrap.service.js";
 import {
@@ -665,9 +666,19 @@ export const getAssignmentSelfAssessment = async (request, reply) => {
     assignmentId,
   });
   if (!row) {
+    const lastFormGeneration =
+      role === "evaluator"
+        ? undefined
+        : await loadLastSelfAssessmentFormGenerationForApi(prisma, {
+            companyId,
+            assignmentId,
+          });
     return reply.send({
       success: true,
-      data: { displayStatus: "NOT_STARTED" },
+      data: {
+        displayStatus: "NOT_STARTED",
+        ...(lastFormGeneration ? { lastFormGeneration } : {}),
+      },
     });
   }
 
@@ -1064,7 +1075,7 @@ export const prepareAssignmentFinalFormForEvaluator = async (request, reply) => 
   assertAssignmentFinalPhaseOpen(assignment);
   if (assignment.relationship === "TOP_DOWN") {
     throw createError(
-      "برای از بالا به پایین فرم از گفتگوی پایان دوره تولید می‌شود",
+      "برای ارزیابی توسط مدیر فرم از گفتگوی پایان دوره تولید می‌شود",
       422,
       "FINAL_FORM_PREPARE_NOT_TOP_DOWN",
     );

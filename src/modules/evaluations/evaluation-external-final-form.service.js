@@ -7,6 +7,7 @@ import {
 import { assertAssignmentFinalPhaseOpen } from "./evaluation-final-phase.js";
 import { mapFinalFormResponse } from "./evaluation.serialization.js";
 import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
+import { notifyParticipantsForAssignmentCompleted } from "./evaluation-participant-notify.service.js";
 
 const loadFinalFormRow = async (prisma, { companyId, assignmentId }) =>
   prisma.evaluationFormResponse.findFirst({
@@ -152,6 +153,14 @@ export const submitFinalFormForExternalContext = async (
         submittedAt: now.toISOString(),
         assignmentStatus: "COMPLETED",
       },
+    });
+
+    await notifyParticipantsForAssignmentCompleted(tx, {
+      companyId: assignment.companyId,
+      assignmentId: assignment.id,
+      cycleName: assignment.cycle?.name ?? null,
+      evaluateeEmployeeId: assignment.evaluateeEmployeeId,
+      evaluatorEmployeeId: assignment.evaluatorEmployeeId,
     });
 
     return form;

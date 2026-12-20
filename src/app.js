@@ -35,6 +35,7 @@ import auditLogRoutes from "./modules/audit-log/audit-log.routes.js";
 import orgStructureRoutes from "./modules/org-structure/org-structure.routes.js";
 import aiStudioRoutes from "./modules/ai-studio/chat.routes.js";
 import evaluationRoutes from "./modules/evaluations/evaluation.routes.js";
+import notificationRoutes from "./modules/notifications/notification.routes.js";
 import evaluationExternalAccessRoutes from "./modules/evaluations/evaluation-external-access.routes.js";
 import authPlugin from "./plugins/auth.js";
 import rateLimit from "@fastify/rate-limit";
@@ -130,6 +131,10 @@ await app.register(personProfileInsightsRoutes, {
 
 await app.register(personProfileRoutes, {
   prefix: "/api/me/profile/person",
+});
+
+await app.register(notificationRoutes, {
+  prefix: "/api/me",
 });
 
 await app.register(goalDefinitionRoutes, {

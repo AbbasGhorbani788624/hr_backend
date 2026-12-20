@@ -21,6 +21,8 @@ import { getActiveDepartmentSubtreeIds } from "./evaluation-department-scope.uti
 import { assertEvaluatorEligibleForAssignment } from "./evaluation-eligible-evaluators.service.js";
 import { enrichAssignmentParticipationFields } from "./evaluation-participation-phase-display.js";
 import { applyEvaluationPhaseScheduleForCompany } from "./evaluation-phase-schedule-on-read.service.js";
+import { safeEvaluationNotify } from "./evaluation-notification-dedupe.service.js";
+import { notifyAssignmentCreatedIfActiveCycle } from "./evaluation-participant-notify.service.js";
 
 const assignmentInclude = {
   evaluatee: {
@@ -308,6 +310,14 @@ export const createAssignmentForEvaluatee = async (
       assignmentSource,
     },
   });
+
+  await safeEvaluationNotify("assignment-created", async () =>
+    notifyAssignmentCreatedIfActiveCycle(tx, {
+      companyId,
+      assignment,
+      cycle,
+    }),
+  );
 
   return mapAssignment(assignment);
 };

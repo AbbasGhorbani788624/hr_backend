@@ -1,5 +1,11 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
+import { formatEvaluationCloseReasonNotice } from "./evaluation-close-reason-copy.js";
+import {
+  buildAssignmentCloseAttribution,
+  loadParticipantLabels,
+} from "./evaluation-assignment-close-attribution.service.js";
+import { notifyParticipantsForAssignmentExpired } from "./evaluation-participant-notify.service.js";
 import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
 
 const isFinalPhaseWorkComplete = async (tx, { companyId, assignmentId }) => {
@@ -75,13 +81,36 @@ export const processFinalPhaseExpirations = async (
         });
       }
 
+      const closeReason = "PHASE_TASKS_INCOMPLETE";
+      const closeReasonDetail = "مهلت مرحله نهایی: فرم نهایی ارسال نشده بود";
+      const reasonLine = formatEvaluationCloseReasonNotice(
+        closeReason,
+        closeReasonDetail,
+      );
+
+      const labels = await loadParticipantLabels(tx, companyId, assignment);
+      const attribution = buildAssignmentCloseAttribution({
+        assignment,
+        closeReason,
+        evaluateeLabel: labels.evaluateeLabel,
+        evaluatorLabel: labels.evaluatorLabel,
+      });
       await notifyCompanyAdmins(tx, {
         companyId,
         title: "بستن تخصیص به‌دلیل تکمیل‌نشدن مرحله نهایی",
-        body: `تخصیص ارزیابی در دوره «${assignment.cycle?.name ?? ""}» بدون ارسال فرم نهایی بسته شد.`,
+        body: `تخصیص ارزیابی در دوره «${assignment.cycle?.name ?? ""}» بسته شد. ${reasonLine} ${attribution.responsiblePartyLine}`,
         notificationType: "EVALUATION_FINAL_INCOMPLETE",
         referenceType: "EVALUATION_ASSIGNMENT",
         referenceId: assignment.id,
+        dedupeKey: `eval:admin-final-incomplete:${assignment.id}`,
+      });
+
+      await notifyParticipantsForAssignmentExpired(tx, {
+        companyId,
+        assignment,
+        cycleName: assignment.cycle?.name ?? null,
+        closeReason,
+        closeReasonDetail,
       });
     });
 

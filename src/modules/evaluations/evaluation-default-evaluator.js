@@ -265,7 +265,7 @@ export const resolveDefaultTopDownEvaluatorEmployeeId = async (
 const resolveWorkDepartmentId = (context) =>
   context.position?.workDepartmentId ?? context.position?.departmentId ?? null;
 
-/** از پایین به بالا: ارزیابی‌شونده = مافوق شغلی در همان واحد کاری */
+/** ارزیابی توسط کارکنان: ارزیابی‌شونده = مافوق شغلی در همان واحد کاری */
 export const resolveBottomUpEvaluateeProposal = async (
   prisma,
   { companyId, evaluatorEmployeeId, asOfDate, workDepartmentCache = null },
@@ -352,7 +352,7 @@ export const resolveBottomUpEvaluateeProposal = async (
   return null;
 };
 
-/** از پایین به بالا: ارزیاب پیش‌فرض برای ارزیابی‌شونده = زیردست مستقیم در همان واحد */
+/** ارزیابی توسط کارکنان: ارزیاب پیش‌فرض برای ارزیابی‌شونده = زیردست مستقیم در همان واحد */
 export const resolveBottomUpDefaultEvaluatorForEvaluatee = async (
   prisma,
   { companyId, evaluateeEmployeeId, asOfDate },

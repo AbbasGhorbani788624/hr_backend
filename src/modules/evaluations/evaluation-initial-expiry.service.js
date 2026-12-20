@@ -1,5 +1,11 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
+import { formatEvaluationCloseReasonNotice } from "./evaluation-close-reason-copy.js";
+import {
+  loadParticipantLabels,
+  buildAssignmentCloseAttribution,
+} from "./evaluation-assignment-close-attribution.service.js";
+import { notifyParticipantsForAssignmentExpired } from "./evaluation-participant-notify.service.js";
 import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
 import { advanceAssignmentToDuringPhase } from "./evaluation-phase-transition.service.js";
 
@@ -125,13 +131,37 @@ export const processInitialPhaseExpirations = async (
         });
       }
 
+      const closeReason = "INITIAL_GOAL_AGREEMENT_EXPIRED";
+      const closeReasonDetail =
+        "به‌دلیل پایان مهلت مرحله آغاز دوره، توافق و قفل اهداف عملکردی تکمیل نشد";
+      const reasonLine = formatEvaluationCloseReasonNotice(
+        closeReason,
+        closeReasonDetail,
+      );
+
+      const labels = await loadParticipantLabels(tx, companyId, assignment);
+      const attribution = buildAssignmentCloseAttribution({
+        assignment,
+        closeReason,
+        evaluateeLabel: labels.evaluateeLabel,
+        evaluatorLabel: labels.evaluatorLabel,
+      });
       await notifyCompanyAdmins(tx, {
         companyId,
         title: "بستن تخصیص به‌دلیل انقضای مرحله اولیه",
-        body: `تخصیص ارزیابی در دوره «${assignment.cycle?.name ?? ""}» به‌دلیل پایان مهلت مرحله آغاز دوره بدون توافق و قفل اهداف عملکردی بسته شد.`,
+        body: `تخصیص ارزیابی در دوره «${assignment.cycle?.name ?? ""}» بسته شد. ${reasonLine} ${attribution.responsiblePartyLine}`,
         notificationType: "EVALUATION_INITIAL_EXPIRED",
         referenceType: "EVALUATION_ASSIGNMENT",
         referenceId: assignment.id,
+        dedupeKey: `eval:admin-initial-expired:${assignment.id}`,
+      });
+
+      await notifyParticipantsForAssignmentExpired(tx, {
+        companyId,
+        assignment,
+        cycleName: assignment.cycle?.name ?? null,
+        closeReason,
+        closeReasonDetail,
       });
     });
 

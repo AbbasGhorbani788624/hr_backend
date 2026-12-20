@@ -46,6 +46,31 @@ import {
 } from "./evaluation-assignment-ai-debug.js";
 import { EVALUATION_ASSIGNMENT_AI_PROVIDER_ERROR_USER_MESSAGE } from "./evaluation-assignment-ai-provider-error-copy.js";
 import { logSelfAssessmentFormAiFailure } from "./evaluation-self-assessment-form-ai-log.js";
+import {
+  buildSelfAssessmentFormEvaluateeNote,
+  collectEvaluateeChatTextsForSelfAssessmentForm,
+} from "./evaluation-self-assessment-form-chat-note.service.js";
+import {
+  ASSIGNMENT_AI_ERROR_CATEGORIES,
+  ASSIGNMENT_AI_OUTCOMES,
+  buildAssignmentAiMessageApiResponse,
+  classifyAssignmentAiErrorCategory,
+} from "./evaluation-assignment-ai-outcome.service.js";
+import { resolveSelfAssessmentFormFailureMeta } from "./evaluation-self-assessment-form-generation-status.service.js";
+import {
+  buildFinalFormEvaluatorNote,
+  collectEvaluatorChatTextsForFinalForm,
+} from "./evaluation-final-form-chat-note.service.js";
+import { resolveFinalFormFailureMeta } from "./evaluation-final-form-generation-status.service.js";
+import { getFinalFormForAssignment } from "./evaluation-final-form.service.js";
+import {
+  buildTopDownFinalAnalysisFailureChatPayload,
+  runTopDownFinalEvaluationSynthesisAndPublish,
+} from "./evaluation-top-down-final-result.service.js";
+import {
+  enrichAssignmentAiMessageWithProviderErrorContext,
+  enrichAssignmentAiMessagesWithProviderErrorContext,
+} from "./evaluation-assignment-ai-provider-error-context.service.js";
 
 const ROLE_LABELS = {
   EVALUATEE: "ارزیابی‌شونده",
@@ -112,6 +137,17 @@ const senderNameForMessage = (message, participants) => {
     return participants.evaluator?.name ?? ROLE_LABELS.EVALUATOR;
   }
   return null;
+};
+
+const mapTimelineItemsForApi = async (prisma, rows, participants) => {
+  const mapped = filterAssignmentAiMessagesForTimeline(rows).map((row) =>
+    mapAssignmentAiMessageForApi(row, participants),
+  );
+  return enrichAssignmentAiMessagesWithProviderErrorContext(
+    prisma,
+    mapped,
+    participants,
+  );
 };
 
 export const mapAssignmentAiMessageForApi = (message, participants) => {
@@ -182,9 +218,7 @@ export const listAssignmentAiMessages = async (
     const slice = hasMore ? rows.slice(0, boundedLimit) : rows;
     return {
       conversationId: conversation.id,
-      items: filterAssignmentAiMessagesForTimeline(slice).map((row) =>
-        mapAssignmentAiMessageForApi(row, participants),
-      ),
+      items: await mapTimelineItemsForApi(prisma, slice, participants),
       nextCursor: hasMore
         ? slice[slice.length - 1].createdAt.toISOString()
         : null,
@@ -234,8 +268,10 @@ export const listAssignmentAiMessages = async (
     const chronologicalAfter = [...pageAfter].reverse();
     return {
       conversationId: conversation.id,
-      items: filterAssignmentAiMessagesForTimeline(chronologicalAfter).map(
-        (row) => mapAssignmentAiMessageForApi(row, participants),
+      items: await mapTimelineItemsForApi(
+        prisma,
+        chronologicalAfter,
+        participants,
       ),
       nextCursor: null,
       olderCursor: hasOlderAfter
@@ -246,9 +282,7 @@ export const listAssignmentAiMessages = async (
 
   return {
     conversationId: conversation.id,
-    items: filterAssignmentAiMessagesForTimeline(chronological).map((row) =>
-      mapAssignmentAiMessageForApi(row, participants),
-    ),
+    items: await mapTimelineItemsForApi(prisma, chronological, participants),
     nextCursor: null,
     olderCursor: hasOlder
       ? chronological[0]?.createdAt?.toISOString() ?? null
@@ -289,6 +323,7 @@ async function runSelfAssessmentFormFromMessage(
     companyId,
     assignmentId,
     assignment,
+    conversationId,
     userId,
     userPrompt,
     messageSenderRole = "EVALUATEE",
@@ -310,9 +345,21 @@ async function runSelfAssessmentFormFromMessage(
     return { silent: true };
   }
 
-  const prompt =
-    userPrompt ||
-    "لطفاً بر اساس اهداف قفل‌شده، فرم خودارزیابی اولیه را تولید کن.";
+  const evaluateeChatTexts = conversationId
+    ? await collectEvaluateeChatTextsForSelfAssessmentForm(prisma, {
+        companyId,
+        assignmentId,
+        conversationId,
+        isSelfAssessmentFormRequest,
+        isFormResponseContent: isAssignmentAiFormResponseContent,
+      })
+    : [];
+
+  const prompt = buildSelfAssessmentFormEvaluateeNote({
+    explicitPrompt: userPrompt,
+    evaluateeChatTexts,
+  });
+
   await generateSelfAssessmentForm(prisma, {
     companyId,
     assignmentId,
@@ -523,6 +570,8 @@ export const postAssignmentAiMessage = async (
   const humanContent = humanMessage.content;
 
   let aiPayload;
+  let handlerError = null;
+  let topDownFinalFormSubmittedViaChat = false;
   try {
     if (
       participant.role === "EVALUATEE" &&
@@ -535,6 +584,7 @@ export const postAssignmentAiMessage = async (
         companyId,
         assignmentId,
         assignment,
+        conversationId: conversation.id,
         userId,
         userPrompt,
         messageSenderRole: participant.role,
@@ -563,14 +613,28 @@ export const postAssignmentAiMessage = async (
     ) {
       if (assignment.relationship !== "TOP_DOWN") {
         throw createError(
-          "فرم نهایی این روش ارزیابی از قالب دوره است؛ گفتگو فقط برای از بالا به پایین است",
+          "فرم نهایی این روش ارزیابی از قالب دوره است؛ گفتگو فقط برای ارزیابی توسط مدیر است",
           422,
           "FINAL_FORM_CHAT_TOP_DOWN_ONLY",
         );
       }
-      const userPrompt = humanContent
+      const rawPrompt = humanContent
         .replace(FINAL_FORM_REQUEST_PREFIX, "")
         .trim();
+      const evaluatorChatTexts = await collectEvaluatorChatTextsForFinalForm(
+        prisma,
+        {
+          companyId,
+          assignmentId,
+          conversationId: conversation.id,
+          isFinalFormRequest,
+          isFormResponseContent: isAssignmentAiFormResponseContent,
+        },
+      );
+      const userPrompt = buildFinalFormEvaluatorNote({
+        explicitPrompt: rawPrompt,
+        evaluatorChatTexts,
+      });
       aiPayload = await runFinalFormFromChatMessage(prisma, {
         companyId,
         assignmentId,
@@ -583,28 +647,45 @@ export const postAssignmentAiMessage = async (
       });
     } else {
       if (isAssignmentAiFormResponseContent(humanContent) && replyToAiMessageId) {
-        await trySubmitFinalFormFromChatReply(prisma, {
+        topDownFinalFormSubmittedViaChat = await trySubmitFinalFormFromChatReply(
+          prisma,
+          {
+            companyId,
+            assignmentId,
+            assignment,
+            userId,
+            conversationId: conversation.id,
+            content: humanContent,
+            replyToAiMessageId,
+            posterRole: participant.role,
+          },
+        );
+      }
+      if (
+        topDownFinalFormSubmittedViaChat &&
+        assignment.relationship === "TOP_DOWN"
+      ) {
+        aiPayload = await runTopDownFinalEvaluationSynthesisAndPublish(prisma, {
           companyId,
           assignmentId,
-          assignment,
           userId,
+          env,
+          fetchImpl,
+        });
+      } else {
+        aiPayload = await invokeAssignmentAiReply(prisma, {
+          companyId,
+          assignmentId,
           conversationId: conversation.id,
-          content: humanContent,
-          replyToAiMessageId,
-          posterRole: participant.role,
+          humanMessage,
+          participants,
+          env,
+          fetchImpl,
         });
       }
-      aiPayload = await invokeAssignmentAiReply(prisma, {
-        companyId,
-        assignmentId,
-        conversationId: conversation.id,
-        humanMessage,
-        participants,
-        env,
-        fetchImpl,
-      });
     }
   } catch (error) {
+    handlerError = error;
     const errorPayload = {
       companyId,
       assignmentId,
@@ -630,13 +711,34 @@ export const postAssignmentAiMessage = async (
       participant.role === "EVALUATOR" &&
       isFinalFormRequest(humanContent)
     ) {
-      throw error;
+      logEvaluationAssignmentAi(
+        "final_form_chat_request_failed",
+        { ...errorPayload, finalFormTrigger: true },
+        env,
+      );
+      if (
+        classifyAssignmentAiErrorCategory(error) ===
+        ASSIGNMENT_AI_ERROR_CATEGORIES.USER
+      ) {
+        throw error;
+      }
+    }
+    if (topDownFinalFormSubmittedViaChat && assignment.relationship === "TOP_DOWN") {
+      logEvaluationAssignmentAi(
+        "top_down_final_result_publish_failed",
+        { ...errorPayload, finalFormSubmitted: true },
+        env,
+      );
+      aiPayload = buildTopDownFinalAnalysisFailureChatPayload();
+      handlerError = null;
     }
   }
 
   const formRequestFailed =
     participant.role === "EVALUATEE" &&
     isSelfAssessmentFormRequest(humanContent);
+  const finalFormRequestFailed =
+    participant.role === "EVALUATOR" && isFinalFormRequest(humanContent);
   if (aiPayload === undefined) {
     if (formRequestFailed) {
       const row = await getSelfAssessmentForAssignment(prisma, {
@@ -644,12 +746,19 @@ export const postAssignmentAiMessage = async (
         assignmentId,
       });
       if (row?.formSnapshot) {
-        return {
+        return buildAssignmentAiMessageApiResponse({
           humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
           aiMessage: null,
           providerError: false,
-        };
+          outcome: ASSIGNMENT_AI_OUTCOMES.FORM_CREATED,
+          errorCategory: ASSIGNMENT_AI_ERROR_CATEGORIES.NONE,
+        });
       }
+      const failureMeta = await resolveSelfAssessmentFormFailureMeta(prisma, {
+        companyId,
+        assignmentId,
+        handlerError,
+      });
       const aiMessage = await createSelfAssessmentAiReplyRow(prisma, {
         companyId,
         assignmentId,
@@ -657,25 +766,86 @@ export const postAssignmentAiMessage = async (
         humanMessageId: humanMessage.id,
         content: EVALUATION_ASSIGNMENT_AI_PROVIDER_ERROR_USER_MESSAGE,
       });
-      return {
+      return buildAssignmentAiMessageApiResponse({
         humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
-        aiMessage: mapAssignmentAiMessageForApi(aiMessage, participants),
+        aiMessage: await enrichAssignmentAiMessageWithProviderErrorContext(
+          prisma,
+          mapAssignmentAiMessageForApi(aiMessage, participants),
+          participants,
+        ),
         providerError: true,
-      };
+        outcome: ASSIGNMENT_AI_OUTCOMES.AI_FAILED,
+        errorCategory: failureMeta.errorCategory,
+        errorCode: failureMeta.errorCode,
+        aiRunId: failureMeta.aiRunId,
+      });
     }
-    return {
+    if (finalFormRequestFailed) {
+      const finalRow = await getFinalFormForAssignment(prisma, {
+        companyId,
+        assignmentId,
+      });
+      const hasFinalQuestions =
+        (finalRow?.formSchema?.questions?.length ?? 0) > 0;
+      if (hasFinalQuestions) {
+        return buildAssignmentAiMessageApiResponse({
+          humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
+          aiMessage: null,
+          providerError: false,
+          outcome: ASSIGNMENT_AI_OUTCOMES.FORM_CREATED,
+          errorCategory: ASSIGNMENT_AI_ERROR_CATEGORIES.NONE,
+        });
+      }
+      const failureMeta = await resolveFinalFormFailureMeta(prisma, {
+        companyId,
+        assignmentId,
+        handlerError,
+      });
+      const aiMessage = await createSelfAssessmentAiReplyRow(prisma, {
+        companyId,
+        assignmentId,
+        conversationId: conversation.id,
+        humanMessageId: humanMessage.id,
+        content: EVALUATION_ASSIGNMENT_AI_PROVIDER_ERROR_USER_MESSAGE,
+      });
+      return buildAssignmentAiMessageApiResponse({
+        humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
+        aiMessage: await enrichAssignmentAiMessageWithProviderErrorContext(
+          prisma,
+          mapAssignmentAiMessageForApi(aiMessage, participants),
+          participants,
+        ),
+        providerError: true,
+        outcome: ASSIGNMENT_AI_OUTCOMES.AI_FAILED,
+        errorCategory: failureMeta.errorCategory,
+        errorCode: failureMeta.errorCode,
+        aiRunId: failureMeta.aiRunId,
+      });
+    }
+    return buildAssignmentAiMessageApiResponse({
       humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
       aiMessage: null,
       providerError: true,
-    };
+      outcome: ASSIGNMENT_AI_OUTCOMES.AI_FAILED,
+      errorCategory: classifyAssignmentAiErrorCategory(handlerError),
+      errorCode: handlerError?.code ?? null,
+      aiRunId: handlerError?.details?.aiRunId ?? null,
+    });
   }
 
   if (aiPayload.silent) {
-    return {
+    const formCreated =
+      participant.role === "EVALUATEE" &&
+      isSelfAssessmentFormRequest(humanContent);
+    return buildAssignmentAiMessageApiResponse({
       humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
       aiMessage: null,
       providerError: false,
-    };
+      outcome: formCreated
+        ? ASSIGNMENT_AI_OUTCOMES.FORM_CREATED
+        : ASSIGNMENT_AI_OUTCOMES.MESSAGE_ONLY,
+      errorCategory: ASSIGNMENT_AI_ERROR_CATEGORIES.NONE,
+    });
   }
 
   const ownerRole =
@@ -701,11 +871,18 @@ export const postAssignmentAiMessage = async (
     },
   });
 
-  return {
+  const finalFormCreated =
+    participant.role === "EVALUATOR" && isFinalFormRequest(humanContent);
+
+  return buildAssignmentAiMessageApiResponse({
     humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
     aiMessage: mapAssignmentAiMessageForApi(aiMessage, participants),
     providerError: false,
-  };
+    outcome: finalFormCreated
+      ? ASSIGNMENT_AI_OUTCOMES.FORM_CREATED
+      : ASSIGNMENT_AI_OUTCOMES.MESSAGE_ONLY,
+    errorCategory: ASSIGNMENT_AI_ERROR_CATEGORIES.NONE,
+  });
 };
 
 export const getAssignmentAiConversationBundle = async (

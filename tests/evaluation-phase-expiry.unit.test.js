@@ -52,6 +52,9 @@ const basePrisma = (overrides = {}) => {
     notification: {
       create: async ({ data }) => data,
     },
+    employee: {
+      findMany: async () => [],
+    },
     $transaction: async (fn) => fn(prisma),
     ...overrides,
   };

@@ -7,6 +7,7 @@ import {
 } from "./evaluation-form-snapshot.service.js";
 import { assertCycleScheduleValid } from "./evaluation-phase-schedule.js";
 import { mapCycle } from "./evaluation.serialization.js";
+import { notifyParticipantsForActivatedCycle } from "./evaluation-participant-notify.service.js";
 
 const cycleInclude = {
   _count: { select: { assignments: true } },
@@ -336,6 +337,12 @@ export const activateEvaluationCycle = async (prisma, { companyId, cycleId, user
       entityType: "EVALUATION_CYCLE",
       entityId: cycleId,
       newValues: { status: "ACTIVE", activatedAt: now.toISOString() },
+    });
+
+    await notifyParticipantsForActivatedCycle(tx, {
+      companyId,
+      cycle,
+      assignments: assignmentRows,
     });
 
     return cycle;

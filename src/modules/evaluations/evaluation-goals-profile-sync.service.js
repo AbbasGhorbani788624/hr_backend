@@ -95,8 +95,12 @@ export const syncLockedEvaluationGoalsToEvaluateeProfile = async (
       },
     });
 
+    const cycleLabel = assignment.cycle?.name?.trim() ?? "";
+    const goalTitle = goal.title.trim();
     const data = {
-      title: goal.title.trim(),
+      title: cycleLabel
+        ? `${goalTitle} — دورهٔ ارزیابی: ${cycleLabel}`
+        : goalTitle,
       expectedResult: goal.successCriteria,
       actualResult: null,
       selfScore: null,

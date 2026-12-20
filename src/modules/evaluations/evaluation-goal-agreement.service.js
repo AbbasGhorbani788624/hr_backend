@@ -8,6 +8,13 @@ import {
 import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.service.js";
 import { mapEvaluationGoal } from "./evaluation.serialization.js";
 import { syncLockedEvaluationGoalsToEvaluateeProfile } from "./evaluation-goals-profile-sync.service.js";
+import { safeEvaluationNotify } from "./evaluation-notification-dedupe.service.js";
+import {
+  notifyEvaluateeForGoalsSubmittedForAgreement,
+  notifyGoalsApprovalPending,
+  notifyGoalsApprovedByParty,
+  notifyGoalsFullyLocked,
+} from "./evaluation-participant-notify.service.js";
 
 export const submitGoalsForAgreement = async (
   prisma,
@@ -60,7 +67,28 @@ export const submitGoalsForAgreement = async (
       entityId: assignmentId,
       newValues: { submittedAt: now.toISOString() },
     });
+
+    await safeEvaluationNotify("goals-submitted-evaluatee", async () =>
+      notifyEvaluateeForGoalsSubmittedForAgreement(tx, {
+        companyId,
+        assignmentId,
+        cycleName: assignment.cycle?.name ?? null,
+        evaluateeEmployeeId: assignment.evaluateeEmployeeId,
+        evaluatorEmployeeId: assignment.evaluatorEmployeeId,
+      }),
+    );
   });
+
+  await safeEvaluationNotify("goals-pending-evaluator", async () =>
+    notifyGoalsApprovalPending(prisma, {
+      companyId,
+      assignmentId,
+      recipientRole: "EVALUATOR",
+      senderRole: "EVALUATOR",
+      senderEmployeeId: assignment.evaluatorEmployeeId,
+      submitBatch: now.toISOString(),
+    }),
+  );
 
   const goals = await prisma.evaluationGoal.findMany({
     where: { companyId, assignmentId },
@@ -158,6 +186,24 @@ export const approveGoalsAsEvaluatee = async (
     locked = await tryFinalizeAgreement(tx, { companyId, assignmentId, userId });
   });
 
+  await safeEvaluationNotify("goals-approved-by-evaluatee", async () => {
+    if (locked) {
+      await notifyGoalsFullyLocked(prisma, {
+        companyId,
+        assignmentId,
+        actorUserId: userId,
+      });
+      return;
+    }
+    await notifyGoalsApprovedByParty(prisma, {
+      companyId,
+      assignmentId,
+      approverRole: "EVALUATEE",
+      approverEmployeeId: assignment.evaluateeEmployeeId,
+      locked: false,
+    });
+  });
+
   const status = await getAssignmentGoalAgreementStatus(prisma, {
     companyId,
     assignmentId,
@@ -206,6 +252,24 @@ export const approveGoalsAsEvaluator = async (
     });
 
     locked = await tryFinalizeAgreement(tx, { companyId, assignmentId, userId });
+  });
+
+  await safeEvaluationNotify("goals-approved-by-evaluator", async () => {
+    if (locked) {
+      await notifyGoalsFullyLocked(prisma, {
+        companyId,
+        assignmentId,
+        actorUserId: userId,
+      });
+      return;
+    }
+    await notifyGoalsApprovedByParty(prisma, {
+      companyId,
+      assignmentId,
+      approverRole: "EVALUATOR",
+      approverEmployeeId: assignment.evaluatorEmployeeId,
+      locked: false,
+    });
   });
 
   const status = await getAssignmentGoalAgreementStatus(prisma, {

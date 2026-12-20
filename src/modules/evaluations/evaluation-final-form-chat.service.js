@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { createError } from "../../errors/error.js";
 import { assertAssignmentFinalPhaseOpen } from "./evaluation-final-phase.js";
 import {
+  normalizeAIResponse,
+  validateAIResponse,
+} from "../ai-core/content-normalizer.js";
+import {
   packGenerativeUiResponseBlocks,
 } from "./evaluation-assignment-ai-response-storage.js";
 import {
@@ -50,7 +54,55 @@ const readFormPurposeFromAiRow = (aiRow) => {
 export const isFinalEvaluationFormAiMessage = (aiRow) =>
   readFormPurposeFromAiRow(aiRow) === FINAL_EVALUATION_FORM_PURPOSE;
 
+const WIRE_FIELD_LABEL_MAX = 60;
+const WIRE_OPTION_LABEL_MAX = 200;
+const WIRE_PLACEHOLDER_MAX = 500;
+const WIRE_FORM_DESCRIPTION_MAX = 2000;
+
+export const truncateForGenerativeUiString = (text, max) => {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed || trimmed.length <= max) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, Math.max(0, max - 1))}…`;
+};
+
+export const shortWireFieldLabel = (prompt, questionIndex) => {
+  const trimmed = String(prompt ?? "").trim();
+  if (!trimmed) {
+    return "";
+  }
+  if (trimmed.length <= WIRE_FIELD_LABEL_MAX) {
+    return trimmed;
+  }
+  return `سؤال ${questionIndex + 1}`;
+};
+
+const mapSelectOptions = (options) =>
+  (options ?? []).map((opt) => ({
+    value: String(opt.id),
+    label: truncateForGenerativeUiString(String(opt.label ?? ""), WIRE_OPTION_LABEL_MAX),
+  }));
+
 const ratingScaleSelectOptions = (config = {}) => {
+  const levels = Array.isArray(config.levels) ? config.levels : null;
+  if (levels && levels.length >= 2) {
+    return levels
+      .map((level) => {
+        const rawValue = level?.value ?? level?.score;
+        const value = rawValue === undefined || rawValue === null ? "" : String(rawValue);
+        if (!value) {
+          return null;
+        }
+        const label = truncateForGenerativeUiString(
+          String(level?.label ?? value),
+          WIRE_OPTION_LABEL_MAX,
+        );
+        return { value, label };
+      })
+      .filter(Boolean);
+  }
+
   const min = Number(config.min ?? 1);
   const max = Number(config.max ?? 5);
   if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
@@ -58,20 +110,38 @@ const ratingScaleSelectOptions = (config = {}) => {
   }
   const options = [];
   for (let value = min; value <= max; value += 1) {
-    const label =
+    const endLabel =
       value === min && config.minLabel
-        ? `${value} — ${config.minLabel}`
+        ? `${value} — ${truncateForGenerativeUiString(config.minLabel, WIRE_OPTION_LABEL_MAX - 4)}`
         : value === max && config.maxLabel
-          ? `${value} — ${config.maxLabel}`
+          ? `${value} — ${truncateForGenerativeUiString(config.maxLabel, WIRE_OPTION_LABEL_MAX - 4)}`
           : String(value);
-    options.push({ value: String(value), label });
+    options.push({
+      value: String(value),
+      label: truncateForGenerativeUiString(endLabel, WIRE_OPTION_LABEL_MAX),
+    });
   }
   return options;
 };
 
-export const evaluationQuestionToWireField = (question) => {
+const withPromptPlaceholder = (field, prompt, shortLabel) => {
+  const trimmed = String(prompt ?? "").trim();
+  if (!trimmed || trimmed === shortLabel) {
+    return field;
+  }
+  if (field.fieldType !== "text" && field.fieldType !== "textarea") {
+    return field;
+  }
+  return {
+    ...field,
+    placeholder: truncateForGenerativeUiString(trimmed, WIRE_PLACEHOLDER_MAX),
+  };
+};
+
+export const evaluationQuestionToWireField = (question, questionIndex = 0) => {
   const name = String(question.id ?? "").trim();
-  const label = String(question.prompt ?? "").trim();
+  const prompt = String(question.prompt ?? "").trim();
+  const label = shortWireFieldLabel(prompt, questionIndex);
   const required = question.required !== false;
   const config = question.config ?? {};
 
@@ -81,53 +151,78 @@ export const evaluationQuestionToWireField = (question) => {
 
   switch (question.questionType) {
     case "TEXT":
-      return { fieldType: "textarea", name, label, required };
+      return withPromptPlaceholder(
+        { fieldType: "textarea", name, label, required },
+        prompt,
+        label,
+      );
     case "YES_NO":
-      return {
-        fieldType: "select",
-        name,
+      return withPromptPlaceholder(
+        {
+          fieldType: "select",
+          name,
+          label,
+          required,
+          options: [
+            { value: "yes", label: "بله" },
+            { value: "no", label: "خیر" },
+          ],
+        },
+        prompt,
         label,
-        required,
-        options: [
-          { value: "yes", label: "بله" },
-          { value: "no", label: "خیر" },
-        ],
-      };
+      );
     case "SINGLE_CHOICE":
-      return {
-        fieldType: "select",
-        name,
+      return withPromptPlaceholder(
+        {
+          fieldType: "select",
+          name,
+          label,
+          required,
+          options: mapSelectOptions(config.options),
+        },
+        prompt,
         label,
-        required,
-        options: (config.options ?? []).map((opt) => ({
-          value: String(opt.id),
-          label: String(opt.label),
-        })),
-      };
+      );
     case "MULTIPLE_CHOICE":
-      return {
-        fieldType: "select",
-        name,
+      return withPromptPlaceholder(
+        {
+          fieldType: "select",
+          name,
+          label,
+          required,
+          options: mapSelectOptions(config.options),
+        },
+        prompt,
         label,
-        required,
-        description: "در صورت پشتیبانی چندگزینه‌ای در چت، مهم‌ترین گزینه را انتخاب کنید.",
-        options: (config.options ?? []).map((opt) => ({
-          value: String(opt.id),
-          label: String(opt.label),
-        })),
-      };
-    case "RATING_SCALE":
-      return {
-        fieldType: "select",
-        name,
+      );
+    case "RATING_SCALE": {
+      const options = ratingScaleSelectOptions(config);
+      if (!options.length) {
+        return null;
+      }
+      return withPromptPlaceholder(
+        { fieldType: "select", name, label, required, options },
+        prompt,
         label,
-        required,
-        options: ratingScaleSelectOptions(config),
-      };
+      );
+    }
     default:
-      return { fieldType: "text", name, label, required };
+      return withPromptPlaceholder(
+        { fieldType: "text", name, label, required },
+        prompt,
+        label,
+      );
   }
 };
+
+export const buildFinalFormQuestionsOutlineText = (questions) =>
+  questions
+    .map((question, index) => {
+      const prompt = String(question.prompt ?? "").trim();
+      return prompt ? `${index + 1}. ${prompt}` : null;
+    })
+    .filter(Boolean)
+    .join("\n\n");
 
 export const buildFinalFormChatAiPayload = ({
   formRow,
@@ -137,7 +232,7 @@ export const buildFinalFormChatAiPayload = ({
   const schema = formRow?.formSchema;
   const questions = Array.isArray(schema?.questions) ? schema.questions : [];
   const fields = questions
-    .map((q) => evaluationQuestionToWireField(q))
+    .map((q, index) => evaluationQuestionToWireField(q, index))
     .filter(Boolean);
 
   if (!fields.length) {
@@ -147,45 +242,88 @@ export const buildFinalFormChatAiPayload = ({
   const submitted = formRow.status === "SUBMITTED";
   const title = String(schema?.title ?? "ارزیابی نهایی ارزیابی‌شونده").trim();
   const evaluateeLabel = evaluateeName ?? "ارزیابی‌شونده";
+  const hasMultipleChoice = questions.some(
+    (q) => q.questionType === "MULTIPLE_CHOICE",
+  );
+  const formDescription = truncateForGenerativeUiString(
+    [
+      `سؤالات دربارهٔ ${evaluateeLabel} است؛ شما به‌عنوان ارزیاب پاسخ می‌دهید.`,
+      "متن کامل هر سؤال در بلوک متنی بالای فرم آمده است.",
+      hasMultipleChoice
+        ? "برای سؤالات چندگزینه‌ای، مهم‌ترین گزینه را انتخاب کنید."
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
+    WIRE_FORM_DESCRIPTION_MAX,
+  );
 
   const messageId = randomUUID();
-  const blockId = randomUUID();
+  const requestId = randomUUID();
+  const questionsOutline = buildFinalFormQuestionsOutlineText(questions);
+  const evaluationFormMetadata = {
+    formPurpose: FINAL_EVALUATION_FORM_PURPOSE,
+    ownerRole: "EVALUATOR",
+    formResponseId: formRow.id,
+    assignmentId,
+    submitted,
+    locked: submitted,
+  };
+
+  const legacyBlocks = [
+    ...(questionsOutline
+      ? [
+          {
+            type: "text",
+            content: `راهنمای سؤالات ارزیابی نهایی:\n\n${questionsOutline}`,
+          },
+        ]
+      : []),
+    {
+      type: "form",
+      title,
+      description: formDescription,
+      ...(submitted ? {} : { submitLabel: "ارسال ارزیابی نهایی" }),
+      fields,
+    },
+  ];
+
+  const normalizedWire = normalizeAIResponse(
+    { structuredOutput: { blocks: legacyBlocks } },
+    { messageId, requestId },
+  );
+  const validationIssues = validateAIResponse(normalizedWire);
+  if (validationIssues.length) {
+    throw createError(
+      "فرم نهایی برای نمایش در گفتگو معتبر نیست",
+      502,
+      "FINAL_FORM_WIRE_INVALID",
+    );
+  }
+
+  const formBlock = normalizedWire.blocks.find(
+    (block) => block.type === "form" && block.status === "complete",
+  );
+  if (!formBlock) {
+    throw createError(
+      "فرم نهایی برای نمایش در گفتگو ساخته نشد",
+      502,
+      "FINAL_FORM_WIRE_MISSING",
+    );
+  }
+  formBlock.metadata = {
+    ...(formBlock.metadata && typeof formBlock.metadata === "object"
+      ? formBlock.metadata
+      : {}),
+    evaluationForm: evaluationFormMetadata,
+  };
 
   return {
     content: submitted
       ? `فرم ارزیابی نهایی ${evaluateeLabel} ارسال شد. پاسخ‌ها در همین گفتگو ثبت شده‌اند.`
       : `فرم ارزیابی نهایی ${evaluateeLabel} آماده است. بر اساس اهداف عملکردی و معیارهای کمی توافق‌شده در آغاز دوره، عملکرد او را ارزیابی کنید.`,
     responseBlocks: packGenerativeUiResponseBlocks({
-      wireMessage: {
-        schemaVersion: "1.1",
-        messageId,
-        requestId: randomUUID(),
-        status: "complete",
-        blocks: [
-          {
-            id: blockId,
-            type: "form",
-            status: "complete",
-            content: {
-              title,
-              description: `سؤالات دربارهٔ ${evaluateeLabel} است؛ شما به‌عنوان ارزیاب پاسخ می‌دهید.`,
-              submitLabel: submitted ? undefined : "ارسال ارزیابی نهایی",
-              fields,
-            },
-            metadata: {
-              evaluationForm: {
-                formPurpose: FINAL_EVALUATION_FORM_PURPOSE,
-                ownerRole: "EVALUATOR",
-                formResponseId: formRow.id,
-                assignmentId,
-                submitted,
-                locked: submitted,
-              },
-            },
-          },
-        ],
-        metadata: { createdAt: new Date().toISOString() },
-      },
+      wireMessage: normalizedWire,
       legacyBlocks: [],
     }),
   };
@@ -358,6 +496,7 @@ export const trySubmitFinalFormFromChatReply = async (
     assignmentId,
     userId,
     responses: answers,
+    skipTopDownAutoResultSchedule: true,
   });
 
   const submittedBlocks = packGenerativeUiResponseBlocks({

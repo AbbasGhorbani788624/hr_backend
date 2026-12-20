@@ -1,4 +1,6 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
+import { safeEvaluationNotify } from "./evaluation-notification-dedupe.service.js";
+import { notifyParticipantsForPhaseStarted } from "./evaluation-participant-notify.service.js";
 
 export const advanceAssignmentToDuringPhase = async (
   tx,
@@ -31,6 +33,14 @@ export const advanceAssignmentToDuringPhase = async (
       newValues: { currentPhase: "DURING", transitionedAt: now.toISOString() },
     });
   }
+
+  await safeEvaluationNotify("during-phase-started", async () =>
+    notifyParticipantsForPhaseStarted(tx, {
+      companyId,
+      assignmentId,
+      phase: "DURING",
+    }),
+  );
 };
 
 export const advanceAssignmentToFinalPhase = async (
@@ -64,4 +74,12 @@ export const advanceAssignmentToFinalPhase = async (
       newValues: { currentPhase: "FINAL", transitionedAt: now.toISOString() },
     });
   }
+
+  await safeEvaluationNotify("final-phase-started", async () =>
+    notifyParticipantsForPhaseStarted(tx, {
+      companyId,
+      assignmentId,
+      phase: "FINAL",
+    }),
+  );
 };

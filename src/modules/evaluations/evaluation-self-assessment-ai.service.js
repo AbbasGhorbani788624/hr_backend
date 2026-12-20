@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { createError } from "../../errors/error.js";
 import { generateEvaluationDomainStructuredOutput } from "./evaluation-domain-ai-generate.service.js";
-import { markEvaluationAiRunCompleted, markEvaluationAiRunFailed } from "./evaluation-ai-run.helpers.js";
+import {
+  markEvaluationAiRunCompleted,
+  markEvaluationAiRunFailedWithCode,
+} from "./evaluation-ai-run.helpers.js";
 import { validateQuestionConfig } from "./evaluation-form-question.validation.js";
 import {
   assertSelfAssessmentFormAiContextShape,
@@ -102,6 +105,7 @@ export const generateSelfAssessmentFormWithAi = async (
   const systemPrompt = `You design an initial self-assessment form (خودارزیابی اولیه) for a 360 evaluation.
 You receive a single JSON context object. subjectRole is always EVALUATEE: the self-assessment is about that person only.
 Use lockedGoals, org (work unit, position title, job title), and evaluateeNote when present.
+evaluateeNote may include the evaluatee's own chat messages from the shared thread; honor specific requests there.
 If evaluateeNote is null, still produce 4-8 varied questions (text, rating scale, yes/no, choices) aligned with the goals.
 messageSenderRole identifies who requested generation; do not confuse the sender with the subject.
 All user-facing form text in Persian. Return only via ${STRUCTURED_OUTPUT_NAME}.
@@ -152,8 +156,14 @@ Question config contract: TEXT and YES_NO use {} or omit config. SINGLE_CHOICE/M
       promptVersion: PROMPT_VERSION,
       providerSummary: summarizeSelfAssessmentFormProviderResult(providerResult),
     });
-    await markEvaluationAiRunFailed(prisma, aiRun.id, new Error("EMPTY_AI_OUTPUT"));
-    throw createError("مدل فرم خودارزیابی برنگرداند", 502, "SELF_ASSESSMENT_AI_EMPTY");
+    await markEvaluationAiRunFailedWithCode(
+      prisma,
+      aiRun.id,
+      "SELF_ASSESSMENT_AI_EMPTY",
+    );
+    throw createError("مدل فرم خودارزیابی برنگرداند", 502, "SELF_ASSESSMENT_AI_EMPTY", {
+      aiRunId: aiRun.id,
+    });
   }
 
   let questions;

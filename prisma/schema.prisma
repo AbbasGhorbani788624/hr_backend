@@ -1998,6 +1998,7 @@ model Notification {
   // Polymorphic. referenceType + referenceId are not a foreign key.
   referenceType    String?   @map("reference_type")
   referenceId      String?   @map("reference_id") @db.Uuid
+  dedupeKey        String?   @map("dedupe_key")
   isRead           Boolean   @default(false) @map("is_read")
   readAt           DateTime? @map("read_at")
   createdAt        DateTime  @default(now()) @map("created_at")
@@ -2005,6 +2006,7 @@ model Notification {
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, userId, dedupeKey], map: "notifications_company_user_dedupe_key")
   @@index([userId, isRead, createdAt])
   @@index([companyId, createdAt])
   @@map("notifications")

@@ -18,6 +18,8 @@ import {
 } from "./evaluation-participation.authorization.js";
 import { mapFinalFormResponse } from "./evaluation.serialization.js";
 import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
+import { notifyParticipantsForAssignmentCompleted } from "./evaluation-participant-notify.service.js";
+import { scheduleTopDownFinalEvaluationSynthesisAndPublish } from "./evaluation-top-down-final-result.service.js";
 
 const loadFinalFormRow = async (prisma, { companyId, assignmentId }) =>
   prisma.evaluationFormResponse.findFirst({
@@ -169,7 +171,13 @@ export const updateFinalFormResponses = async (
 
 export const submitFinalForm = async (
   prisma,
-  { companyId, assignmentId, userId, responses },
+  {
+    companyId,
+    assignmentId,
+    userId,
+    responses,
+    skipTopDownAutoResultSchedule = false,
+  },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
@@ -249,6 +257,14 @@ export const submitFinalForm = async (
       },
     });
 
+    await notifyParticipantsForAssignmentCompleted(tx, {
+      companyId,
+      assignmentId,
+      cycleName: assignment.cycle?.name ?? null,
+      evaluateeEmployeeId: assignment.evaluateeEmployeeId,
+      evaluatorEmployeeId: assignment.evaluatorEmployeeId,
+    });
+
     return assessment;
   });
 
@@ -256,6 +272,14 @@ export const submitFinalForm = async (
     companyId,
     cycleId: assignment.cycleId,
   });
+
+  if (assignment.relationship === "TOP_DOWN" && !skipTopDownAutoResultSchedule) {
+    scheduleTopDownFinalEvaluationSynthesisAndPublish(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+    });
+  }
 
   return mapFinalFormResponse(updated);
 };

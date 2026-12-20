@@ -2,6 +2,7 @@ import { createError } from "../../errors/error.js";
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { loadAssignmentForParticipation } from "./evaluation-participation.authorization.js";
 import { mapEvaluationResult } from "./evaluation.serialization.js";
+import { notifyEvaluateeForPublishedResult } from "./evaluation-participant-notify.service.js";
 
 const buildPublishedSnapshot = (draftSnapshot, assignment) => {
   const synthesis = draftSnapshot?.synthesis?.report ?? {};
@@ -113,6 +114,13 @@ export const publishEvaluationResult = async (
       entityType: "EVALUATION_ASSIGNMENT",
       entityId: assignmentId,
       newValues: { resultId: row.id, publishedAt: now.toISOString() },
+    });
+
+    await notifyEvaluateeForPublishedResult(tx, {
+      companyId,
+      assignmentId,
+      cycleName: assignment.cycle?.name ?? null,
+      evaluateeEmployeeId: assignment.evaluateeEmployeeId,
     });
 
     return result;
