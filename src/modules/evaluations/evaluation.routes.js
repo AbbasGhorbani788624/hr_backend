@@ -39,38 +39,6 @@ const evaluationRoutes = async (fastify) => {
   const tenantAuth = [fastify.authenticate, requireEvaluationTenantGate];
   const companyAdminAuth = [...tenantAuth, requireCompanyAdmin];
 
-  const scheduleBodySchema = {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      asOf: { type: "string", format: "date-time" },
-    },
-  };
-
-  fastify.post(
-    "/evaluation/process-phase-schedule",
-    {
-      schema: {
-        params: companyIdParamsSchema,
-        body: scheduleBodySchema,
-      },
-      preHandler: companyAdminAuth,
-    },
-    evaluationController.processPhaseSchedule,
-  );
-
-  fastify.post(
-    "/evaluation/process-final-phase-expirations",
-    {
-      schema: {
-        params: companyIdParamsSchema,
-        body: scheduleBodySchema,
-      },
-      preHandler: companyAdminAuth,
-    },
-    evaluationController.processFinalExpirations,
-  );
-
   fastify.get(
     "/evaluation/participation-assignments",
     {
@@ -114,42 +82,6 @@ const evaluationRoutes = async (fastify) => {
       preHandler: companyAdminAuth,
     },
     evaluationController.getCycleAssignmentOverviewHandler,
-  );
-
-  fastify.post(
-    "/evaluation/process-during-phase-expirations",
-    {
-      schema: {
-        params: companyIdParamsSchema,
-        body: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            asOf: { type: "string", format: "date-time" },
-          },
-        },
-      },
-      preHandler: companyAdminAuth,
-    },
-    evaluationController.processDuringExpirations,
-  );
-
-  fastify.post(
-    "/evaluation/process-initial-phase-expirations",
-    {
-      schema: {
-        params: companyIdParamsSchema,
-        body: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            asOf: { type: "string", format: "date-time" },
-          },
-        },
-      },
-      preHandler: companyAdminAuth,
-    },
-    evaluationController.processInitialExpirations,
   );
 
   fastify.get(
@@ -561,7 +493,7 @@ const evaluationRoutes = async (fastify) => {
         params: assignmentIdParamsSchema,
         body: runAnalysisBodySchema,
       },
-      preHandler: companyAdminAuth,
+      preHandler: tenantAuth,
     },
     evaluationController.runAssignmentAnalysis,
   );
@@ -588,7 +520,7 @@ const evaluationRoutes = async (fastify) => {
     "/evaluation-assignments/:assignmentId/result/publish",
     {
       schema: { params: assignmentIdParamsSchema },
-      preHandler: companyAdminAuth,
+      preHandler: tenantAuth,
     },
     evaluationController.publishAssignmentEvaluationResult,
   );

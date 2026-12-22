@@ -20,6 +20,7 @@ import { mapFinalFormResponse } from "./evaluation.serialization.js";
 import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
 import { notifyParticipantsForAssignmentCompleted } from "./evaluation-participant-notify.service.js";
 import { scheduleTopDownFinalEvaluationSynthesisAndPublish } from "./evaluation-top-down-final-result.service.js";
+import { scheduleAssignmentAnalysisPipeline } from "./evaluation-analysis-orchestrator.service.js";
 
 const loadFinalFormRow = async (prisma, { companyId, assignmentId }) =>
   prisma.evaluationFormResponse.findFirst({
@@ -275,6 +276,12 @@ export const submitFinalForm = async (
 
   if (assignment.relationship === "TOP_DOWN" && !skipTopDownAutoResultSchedule) {
     scheduleTopDownFinalEvaluationSynthesisAndPublish(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+    });
+  } else if (assignment.relationship !== "TOP_DOWN") {
+    scheduleAssignmentAnalysisPipeline(prisma, {
       companyId,
       assignmentId,
       userId,

@@ -64,7 +64,7 @@ export const assertCanReadEvaluationResult = async (
 
   if (actorEmployeeId && actorEmployeeId === assignment.evaluateeEmployeeId) {
     if (!result || result.status !== "PUBLISHED") {
-      throw createError("نتیجه هنوز منتشر نشده است", 403, "EVALUATION_RESULT_NOT_PUBLISHED");
+      return { role: "evaluatee", view: "pending" };
     }
     return { role: "evaluatee", view: "published" };
   }
@@ -72,6 +72,31 @@ export const assertCanReadEvaluationResult = async (
   throw createError("دسترسی به نتیجه مجاز نیست", 403, "FORBIDDEN");
 };
 
-export const assertCanPublishEvaluationResult = async (tx, userId, companyId) => {
-  await assertCompanyAdmin(tx, userId, companyId);
+export const assertCanPublishEvaluationResult = async (
+  tx,
+  userId,
+  companyId,
+  assignment,
+) => {
+  try {
+    await assertCompanyAdmin(tx, userId, companyId);
+    return { role: "admin" };
+  } catch {
+    // party check
+  }
+
+  const actorEmployeeId = await getActorEmployeeId(tx, userId, companyId);
+  if (
+    assignment &&
+    actorEmployeeId &&
+    actorEmployeeId === assignment.evaluatorEmployeeId
+  ) {
+    return { role: "evaluator", actorEmployeeId };
+  }
+
+  throw createError(
+    "انتشار نتیجه فقط برای ارزیاب این تخصیص یا مدیر شرکت مجاز است",
+    403,
+    "FORBIDDEN",
+  );
 };

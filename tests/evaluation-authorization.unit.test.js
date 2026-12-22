@@ -113,28 +113,46 @@ test("evaluator can read analysis for own assignment", async () => {
   assert.equal(result.role, "evaluator");
 });
 
-test("evaluatee cannot read unpublished evaluation result", async () => {
-  await assert.rejects(
-    () =>
-      assertCanReadEvaluationResult(
-        makeTx({ employeeId: "ev1" }),
-        "evaluatee-user",
-        companyId,
-        assignment,
-        { status: "DRAFT" },
-      ),
-    (error) => error.code === "EVALUATION_RESULT_NOT_PUBLISHED",
+test("evaluatee gets pending view for unpublished evaluation result", async () => {
+  const draft = await assertCanReadEvaluationResult(
+    makeTx({ employeeId: "ev1" }),
+    "evaluatee-user",
+    companyId,
+    assignment,
+    { status: "DRAFT" },
   );
+  assert.equal(draft.role, "evaluatee");
+  assert.equal(draft.view, "pending");
+
+  const missing = await assertCanReadEvaluationResult(
+    makeTx({ employeeId: "ev1" }),
+    "evaluatee-user",
+    companyId,
+    assignment,
+    null,
+  );
+  assert.equal(missing.view, "pending");
 });
 
-test("publish result requires company admin", async () => {
+test("publish result requires company admin or assignment evaluator", async () => {
   await assert.rejects(
     () =>
       assertCanPublishEvaluationResult(
         makeTx({ grantRead: true }),
         "delegate",
         companyId,
+        assignment,
       ),
     (error) => error.code === "FORBIDDEN",
   );
+});
+
+test("assignment evaluator can publish evaluation result", async () => {
+  const result = await assertCanPublishEvaluationResult(
+    makeTx({ employeeId: "er1" }),
+    "evaluator-user",
+    companyId,
+    assignment,
+  );
+  assert.equal(result.role, "evaluator");
 });

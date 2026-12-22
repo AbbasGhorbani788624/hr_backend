@@ -4,15 +4,39 @@ import { loadAssignmentForParticipation } from "./evaluation-participation.autho
 import { mapEvaluationResult } from "./evaluation.serialization.js";
 import { notifyEvaluateeForPublishedResult } from "./evaluation-participant-notify.service.js";
 
+const normalizeStringList = (value) => {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) =>
+        typeof item === "string"
+          ? item.trim()
+          : typeof item === "number"
+            ? String(item)
+            : "",
+      )
+      .filter(Boolean);
+  }
+  if (typeof value === "string" && value.trim()) {
+    if (value.includes("\n")) {
+      return value
+        .split(/\n+/)
+        .map((line) => line.replace(/^[-•*\d.)]+\s*/, "").trim())
+        .filter(Boolean);
+    }
+    return [value.trim()];
+  }
+  return [];
+};
+
 const buildPublishedSnapshot = (draftSnapshot, assignment) => {
   const synthesis = draftSnapshot?.synthesis?.report ?? {};
   return {
     version: 1,
     relationship: assignment.relationship,
     title: synthesis.title ?? "نتیجه ارزیابی دوره",
-    executiveSummary: synthesis.executiveSummary ?? "",
-    strengths: synthesis.strengths ?? [],
-    developmentAreas: synthesis.developmentAreas ?? [],
+    executiveSummary: synthesis.executiveSummary ?? synthesis.summary ?? "",
+    strengths: normalizeStringList(synthesis.strengths),
+    developmentAreas: normalizeStringList(synthesis.developmentAreas),
     goalAlignmentNarrative: synthesis.goalAlignmentNarrative ?? "",
     overallNarrative: synthesis.overallNarrative ?? "",
     reviewHighlights: synthesis.reviewHighlights ?? {},
@@ -130,7 +154,7 @@ export const publishEvaluationResult = async (
 };
 
 export const mapEvaluationResultForViewer = (result, view) => {
-  if (!result) {
+  if (!result || view === "pending") {
     return null;
   }
   if (view === "published") {

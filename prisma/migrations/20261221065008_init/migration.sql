@@ -1121,6 +1121,7 @@ CREATE TABLE "notifications" (
     "notification_type" TEXT,
     "reference_type" TEXT,
     "reference_id" UUID,
+    "dedupe_key" TEXT,
     "is_read" BOOLEAN NOT NULL DEFAULT false,
     "read_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2173,6 +2174,9 @@ CREATE INDEX "notifications_user_id_is_read_created_at_idx" ON "notifications"("
 
 -- CreateIndex
 CREATE INDEX "notifications_company_id_created_at_idx" ON "notifications"("company_id", "created_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "notifications_company_user_dedupe_key" ON "notifications"("company_id", "user_id", "dedupe_key");
 
 -- CreateIndex
 CREATE INDEX "audit_logs_company_id_entity_type_entity_id_created_at_idx" ON "audit_logs"("company_id", "entity_type", "entity_id", "created_at");

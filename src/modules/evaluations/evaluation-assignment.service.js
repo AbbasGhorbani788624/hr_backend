@@ -20,9 +20,14 @@ import {
 import { getActiveDepartmentSubtreeIds } from "./evaluation-department-scope.util.js";
 import { assertEvaluatorEligibleForAssignment } from "./evaluation-eligible-evaluators.service.js";
 import { enrichAssignmentParticipationFields } from "./evaluation-participation-phase-display.js";
-import { applyEvaluationPhaseScheduleForCompany } from "./evaluation-phase-schedule-on-read.service.js";
 import { safeEvaluationNotify } from "./evaluation-notification-dedupe.service.js";
 import { notifyAssignmentCreatedIfActiveCycle } from "./evaluation-participant-notify.service.js";
+import {
+  assertTopDownEvaluateeIsNotCompanyAdmin,
+  assertTopDownEvaluateesRemain,
+  excludeCompanyAdminEvaluateeIds,
+  listCompanyAdminEmployeeIds,
+} from "./evaluation-company-admins.service.js";
 
 const assignmentInclude = {
   evaluatee: {
@@ -248,6 +253,14 @@ export const createAssignmentForEvaluatee = async (
     evaluatorExternalContactId,
   });
 
+  if (relationship === "TOP_DOWN") {
+    await assertTopDownEvaluateeIsNotCompanyAdmin(
+      tx,
+      companyId,
+      evaluateeEmployeeId,
+    );
+  }
+
   let evaluatorId = evaluatorEmployeeId;
   let externalId = evaluatorExternalContactId;
 
@@ -393,11 +406,17 @@ export const previewCycleParticipants = async (
   };
 
   if (relationship === "TOP_DOWN") {
-    const evaluateeIds = await resolveEligibleEmployeeIds(
+    const rawEvaluateeIds = await resolveEligibleEmployeeIds(
       prisma,
       companyId,
       { ...payload, asOfDate: asOfDate },
     );
+    const evaluateeIds = await excludeCompanyAdminEvaluateeIds(
+      prisma,
+      companyId,
+      rawEvaluateeIds,
+    );
+    assertTopDownEvaluateesRemain(evaluateeIds);
     const proposals = await mapWithConcurrency(
       evaluateeIds,
       8,
@@ -780,7 +799,17 @@ export const syncCycleParticipants = async (
   ) {
     throw createError("روش ارزیابی معتبر نیست", 422, "INVALID_RELATIONSHIP");
   }
-  const requestedAssignments = payload.assignments ?? [];
+  let requestedAssignments = payload.assignments ?? [];
+  if (relationship === "TOP_DOWN") {
+    const adminIds = await listCompanyAdminEmployeeIds(prisma, companyId);
+    const withoutCompanyAdmins = requestedAssignments.filter(
+      (item) => !adminIds.has(item.evaluateeEmployeeId),
+    );
+    if (requestedAssignments.length > 0 && withoutCompanyAdmins.length === 0) {
+      assertTopDownEvaluateesRemain([]);
+    }
+    requestedAssignments = withoutCompanyAdmins;
+  }
   if (requestedAssignments.length === 0) {
     throw createError(
       "برای ثبت، حداقل یک تخصیص کامل و بازبینی‌شده لازم است",
@@ -1107,10 +1136,8 @@ export const listAssignmentsForCycle = async (prisma, { companyId, cycleId }) =>
 
 export const getAssignmentById = async (
   prisma,
-  { companyId, assignmentId, includeFinalFormSnapshot = false, now = new Date() },
+  { companyId, assignmentId, includeFinalFormSnapshot = false },
 ) => {
-  await applyEvaluationPhaseScheduleForCompany(prisma, { companyId, now });
-
   const row = await prisma.evaluationAssignment.findFirst({
     where: { id: assignmentId, companyId },
     include: {

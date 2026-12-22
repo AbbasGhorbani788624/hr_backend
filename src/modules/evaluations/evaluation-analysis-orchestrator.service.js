@@ -1,7 +1,10 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { buildEvaluationAnalysisInputSnapshot } from "./evaluation-analysis-context.service.js";
 import { runEvaluationAnalysisAgent } from "./evaluation-analysis-agents.service.js";
-import { upsertDraftEvaluationResult } from "./evaluation-result.service.js";
+import {
+  publishEvaluationResult,
+  upsertDraftEvaluationResult,
+} from "./evaluation-result.service.js";
 import { mapAgentReport } from "./evaluation.serialization.js";
 
 const REVIEW_KINDS = ["FAIRNESS_REVIEW", "COMPLETENESS_REVIEW", "REALISM_REVIEW"];
@@ -87,6 +90,28 @@ export const runAssignmentAnalysisPipeline = async (
     reviews: reviewOutputs,
     synthesis: draftSnapshot.synthesis,
   };
+};
+
+export const runAndPublishAssignmentAnalysis = async (prisma, params) => {
+  const pipeline = await runAssignmentAnalysisPipeline(prisma, params);
+  const report = pipeline?.synthesis?.report;
+  if (!report?.executiveSummary && !report?.summary) {
+    throw new Error("EVALUATION_ANALYSIS_INCOMPLETE");
+  }
+  return publishEvaluationResult(prisma, {
+    companyId: params.companyId,
+    assignmentId: params.assignmentId,
+    userId: params.userId,
+  });
+};
+
+/** After final-form submit: publish into evaluatee workbench only when analysis succeeds. */
+export const scheduleAssignmentAnalysisPipeline = (prisma, params) => {
+  setImmediate(() => {
+    runAndPublishAssignmentAnalysis(prisma, params).catch(() => {
+      // Do not publish a partial/failed analysis.
+    });
+  });
 };
 
 export const getAssignmentAnalysisStatus = async (prisma, { companyId, assignmentId }) => {

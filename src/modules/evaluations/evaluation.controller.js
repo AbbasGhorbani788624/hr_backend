@@ -7,10 +7,6 @@ import { listEligibleEvaluators as fetchEligibleEvaluators } from "./evaluation-
 import * as formTemplateService from "./evaluation-form-template.service.js";
 import * as goalService from "./evaluation-goal.service.js";
 import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.service.js";
-import { processInitialPhaseExpirations } from "./evaluation-initial-expiry.service.js";
-import { processDuringPhaseExpirations } from "./evaluation-during-expiry.service.js";
-import { processFinalPhaseExpirations } from "./evaluation-final-expiry.service.js";
-import { processEvaluationPhaseSchedule } from "./evaluation-phase-scheduler.service.js";
 import { listParticipationAssignments } from "./evaluation-participation-list.service.js";
 import { getParticipationWorkbench } from "./evaluation-participation-workbench.service.js";
 import { getCycleAssignmentOverview } from "./evaluation-cycle-assignment-overview.service.js";
@@ -604,48 +600,6 @@ export const getCycleAssignmentOverviewHandler = async (request, reply) => {
   return reply.send({ success: true, data });
 };
 
-export const processPhaseSchedule = async (request, reply) => {
-  await assertEvaluationCyclesWrite(
-    request.server.prisma,
-    request.auth.userId,
-    request.params.companyId,
-  );
-  const data = await processEvaluationPhaseSchedule(request.server.prisma, {
-    companyId: request.params.companyId,
-    userId: request.auth.userId,
-    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
-  });
-  return reply.send({ success: true, data });
-};
-
-export const processFinalExpirations = async (request, reply) => {
-  await assertEvaluationCyclesWrite(
-    request.server.prisma,
-    request.auth.userId,
-    request.params.companyId,
-  );
-  const data = await processFinalPhaseExpirations(request.server.prisma, {
-    companyId: request.params.companyId,
-    userId: request.auth.userId,
-    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
-  });
-  return reply.send({ success: true, data });
-};
-
-export const processInitialExpirations = async (request, reply) => {
-  await assertEvaluationCyclesWrite(
-    request.server.prisma,
-    request.auth.userId,
-    request.params.companyId,
-  );
-  const data = await processInitialPhaseExpirations(request.server.prisma, {
-    companyId: request.params.companyId,
-    userId: request.auth.userId,
-    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
-  });
-  return reply.send({ success: true, data });
-};
-
 export const getAssignmentSelfAssessment = async (request, reply) => {
   const prisma = request.server.prisma;
   const { companyId, assignmentId } = request.params;
@@ -933,14 +887,23 @@ export const submitAssignmentFinalForm = async (request, reply) => {
 };
 
 export const runAssignmentAnalysis = async (request, reply) => {
-  await assertEvaluationAssignmentsWrite(
-    request.server.prisma,
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+  await assertCanReadEvaluationAnalysis(
+    prisma,
     request.auth.userId,
-    request.params.companyId,
+    companyId,
+    assignment,
   );
-  const data = await runAssignmentAnalysisPipeline(request.server.prisma, {
-    companyId: request.params.companyId,
-    assignmentId: request.params.assignmentId,
+  const data = await runAssignmentAnalysisPipeline(prisma, {
+    companyId,
+    assignmentId,
     userId: request.auth.userId,
     forceRetry: request.body?.forceRetry === true,
   });
@@ -994,14 +957,23 @@ export const getAssignmentEvaluationResult = async (request, reply) => {
 };
 
 export const publishAssignmentEvaluationResult = async (request, reply) => {
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
   await assertCanPublishEvaluationResult(
-    request.server.prisma,
+    prisma,
     request.auth.userId,
-    request.params.companyId,
+    companyId,
+    assignment,
   );
-  const data = await publishEvaluationResult(request.server.prisma, {
-    companyId: request.params.companyId,
-    assignmentId: request.params.assignmentId,
+  const data = await publishEvaluationResult(prisma, {
+    companyId,
+    assignmentId,
     userId: request.auth.userId,
   });
   return reply.send({ success: true, data });
@@ -1187,20 +1159,6 @@ export const patchAssignmentEvidence = async (request, reply) => {
     evidenceId: request.params.evidenceId,
     userId: request.auth.userId,
     payload: request.body,
-  });
-  return reply.send({ success: true, data });
-};
-
-export const processDuringExpirations = async (request, reply) => {
-  await assertEvaluationCyclesWrite(
-    request.server.prisma,
-    request.auth.userId,
-    request.params.companyId,
-  );
-  const data = await processDuringPhaseExpirations(request.server.prisma, {
-    companyId: request.params.companyId,
-    userId: request.auth.userId,
-    now: request.body?.asOf ? new Date(request.body.asOf) : new Date(),
   });
   return reply.send({ success: true, data });
 };

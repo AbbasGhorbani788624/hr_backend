@@ -7,8 +7,6 @@ import {
   resolveAssignmentFailedPhase,
   resolveCurrentPhaseRemainingMs,
 } from "./evaluation-participation-phase-display.js";
-import { applyEvaluationPhaseScheduleForCompany } from "./evaluation-phase-schedule-on-read.service.js";
-
 const getActorEmployeeId = async (prisma, userId, companyId) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -107,8 +105,6 @@ export const getParticipationWorkbench = async (
   if (!employeeId) {
     throw createError("کارمند این شرکت یافت نشد", 403, "FORBIDDEN");
   }
-
-  await applyEvaluationPhaseScheduleForCompany(prisma, { companyId, now });
 
   const rows = await prisma.evaluationAssignment.findMany({
     where: {

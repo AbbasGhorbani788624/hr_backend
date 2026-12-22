@@ -157,6 +157,137 @@ test("participant preview returns incomplete manual proposals without writing as
   assert.equal(result.summary.incompleteCount, 1);
 });
 
+test("TOP_DOWN preview excludes company-admin evaluatee", async () => {
+  const cycleId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const prisma = {
+    evaluationCycle: {
+      findFirst: async () => ({
+        id: cycleId,
+        companyId,
+        status: "DRAFT",
+        startDate: new Date("2026-01-01T00:00:00.000Z"),
+      }),
+    },
+    department: {
+      findMany: async () => [{ id: "department-root" }],
+    },
+    employee: {
+      findMany: async ({ where, select }) => {
+        if (where?.person?.user?.companyRoles) {
+          return [{ id: employeeA }];
+        }
+        if (select?.person) {
+          return [
+            {
+              id: employeeB,
+              employeeCode: "E-2",
+              person: { firstName: "Staff", lastName: "Two" },
+            },
+          ];
+        }
+        return [{ id: employeeA }, { id: employeeB }];
+      },
+      findFirst: async () => null,
+    },
+    employeePositionAssignment: { findMany: async () => [] },
+    employeeJobAssignment: { findMany: async () => [] },
+    positionRelation: { findMany: async () => [] },
+    position: { findFirst: async () => null, findMany: async () => [] },
+  };
+
+  const result = await previewCycleParticipants(prisma, {
+    companyId,
+    cycleId,
+    payload: {
+      relationship: "TOP_DOWN",
+      departmentIds: ["department-root"],
+      includeDescendants: false,
+    },
+  });
+
+  assert.equal(result.assignments.length, 1);
+  assert.equal(result.assignments[0].evaluateeEmployeeId, employeeB);
+  assert.equal(
+    result.assignments.some((row) => row.evaluateeEmployeeId === employeeA),
+    false,
+  );
+});
+
+test("TOP_DOWN preview errors when only company-admin remains", async () => {
+  const cycleId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const prisma = {
+    evaluationCycle: {
+      findFirst: async () => ({
+        id: cycleId,
+        companyId,
+        status: "DRAFT",
+        startDate: new Date("2026-01-01T00:00:00.000Z"),
+      }),
+    },
+    department: {
+      findMany: async () => [{ id: "department-root" }],
+    },
+    employee: {
+      findMany: async ({ where }) => {
+        if (where?.person?.user?.companyRoles) {
+          return [{ id: employeeA }];
+        }
+        return [{ id: employeeA }];
+      },
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      previewCycleParticipants(prisma, {
+        companyId,
+        cycleId,
+        payload: {
+          relationship: "TOP_DOWN",
+          departmentIds: ["department-root"],
+          includeDescendants: false,
+        },
+      }),
+    (error) =>
+      error.code === "NO_ELIGIBLE_EVALUATEES" && error.statusCode === 422,
+  );
+});
+
+test("PEER preview still includes company-admin as evaluatee", async () => {
+  const cycleId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const prisma = {
+    evaluationCycle: {
+      findFirst: async () => ({
+        id: cycleId,
+        companyId,
+        status: "DRAFT",
+        startDate: new Date("2026-01-01T00:00:00.000Z"),
+      }),
+    },
+    employee: {
+      findMany: async ({ select }) =>
+        select.person
+          ? [
+              {
+                id: employeeA,
+                employeeCode: "E-1",
+                person: { firstName: "Admin", lastName: "One" },
+              },
+            ]
+          : [{ id: employeeA }],
+    },
+  };
+
+  const result = await previewCycleParticipants(prisma, {
+    companyId,
+    cycleId,
+    payload: { relationship: "PEER", employeeIds: [employeeA] },
+  });
+
+  assert.equal(result.assignments.length, 1);
+  assert.equal(result.assignments[0].evaluateeEmployeeId, employeeA);
+});
+
 test("resolveEligibleEmployeeIds does not support selecting all employees", async () => {
   await assert.rejects(
     resolveEligibleEmployeeIds({}, companyId, { allEligible: true }),

@@ -248,9 +248,9 @@ test("evaluator cannot read analysis for another evaluators assignment", async (
   assert.equal(response.statusCode, 403);
 });
 
-test("evaluator cannot run analysis pipeline (admin only)", async () => {
+test("evaluatee cannot run analysis pipeline", async () => {
   const { response } = await injectEval(app, {
-    userId: "evaluator-a1",
+    userId: "evaluatee-a1",
     companyId: COMPANY_A,
     method: "POST",
     url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/analysis/run`,
@@ -259,38 +259,34 @@ test("evaluator cannot run analysis pipeline (admin only)", async () => {
   assert.equal(response.statusCode, 403);
 });
 
-test("HR delegate cannot change phase schedule cron endpoint", async () => {
+test("evaluator cannot run analysis for another evaluators assignment", async () => {
   const { response } = await injectEval(app, {
-    userId: "hr-delegate-a",
+    userId: "evaluator-a2",
     companyId: COMPANY_A,
     method: "POST",
-    url: `/api/companies/${COMPANY_A}/evaluation/process-phase-schedule`,
-    payload: { asOf: "2026-06-15T12:00:00.000Z" },
-  });
-  assert.equal(response.statusCode, 403);
-});
-
-test("ordinary employee cannot invoke phase schedule processor", async () => {
-  const { response } = await injectEval(app, {
-    userId: "employee-a",
-    companyId: COMPANY_A,
-    method: "POST",
-    url: `/api/companies/${COMPANY_A}/evaluation/process-phase-schedule`,
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/analysis/run`,
     payload: {},
   });
   assert.equal(response.statusCode, 403);
 });
 
-test("company admin can invoke phase schedule processor", async () => {
-  const { response } = await injectEval(app, {
-    userId: "admin-a",
-    companyId: COMPANY_A,
-    method: "POST",
-    url: `/api/companies/${COMPANY_A}/evaluation/process-phase-schedule`,
-    payload: { asOf: "2026-06-15T12:00:00.000Z" },
-  });
-  assert.notEqual(response.statusCode, 403);
-  assert.equal(response.statusCode, 200);
+test("manual phase schedule HTTP endpoints are not exposed", async () => {
+  const urls = [
+    `/api/companies/${COMPANY_A}/evaluation/process-phase-schedule`,
+    `/api/companies/${COMPANY_A}/evaluation/process-initial-phase-expirations`,
+    `/api/companies/${COMPANY_A}/evaluation/process-during-phase-expirations`,
+    `/api/companies/${COMPANY_A}/evaluation/process-final-phase-expirations`,
+  ];
+  for (const url of urls) {
+    const { response } = await injectEval(app, {
+      userId: "admin-a",
+      companyId: COMPANY_A,
+      method: "POST",
+      url,
+      payload: { asOf: "2026-06-15T12:00:00.000Z" },
+    });
+    assert.equal(response.statusCode, 404, url);
+  }
 });
 
 test("evaluator cannot manage evaluation templates", async () => {
