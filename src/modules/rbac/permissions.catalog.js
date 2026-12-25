@@ -38,6 +38,8 @@ export const PERMISSIONS = {
   EMPLOYEE_COMPETENCIES_APPROVE: "employee_competencies.approve",
   PROFILE_AI_COMPARE_READ: "profile.ai_compare.read",
   ORGANIZATION_AUDIT_READ: "organization.audit.read",
+  ORG_STRUCTURE_VERSION_APPROVE: "org_structure.version.approve",
+  ORG_STRUCTURE_VERSION_PUBLISH: "org_structure.version.publish",
 
   EVALUATION_CYCLES_READ: "evaluation.cycles.read",
   EVALUATION_CYCLES_WRITE: "evaluation.cycles.write",
@@ -365,6 +367,20 @@ export const PERMISSION_CATALOG = [
     assignable: false,
     assignableToCustomRoles: false,
     systemManaged: true,
+  },
+  {
+    code: PERMISSIONS.ORG_STRUCTURE_VERSION_APPROVE,
+    module: "org_structure",
+    action: "version.approve",
+    description: "تصویب نسخه رسمی ساختار سازمانی",
+    assignable: true,
+  },
+  {
+    code: PERMISSIONS.ORG_STRUCTURE_VERSION_PUBLISH,
+    module: "org_structure",
+    action: "version.publish",
+    description: "انتشار نسخه تصویب‌شده و تعیین نسخه جاری",
+    assignable: true,
   },
 ];
 

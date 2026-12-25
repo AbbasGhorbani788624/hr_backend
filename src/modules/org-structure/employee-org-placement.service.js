@@ -1,4 +1,4 @@
-import { findPositionJobRequirementOnDate } from "../position-job-requirements/position-job-requirement-resolution.js";
+import { assignmentOverlapWindow } from "./position-job-assignment-pairs.util.js";
 import {
   buildEmployeeOrgContext,
   buildReportingChain,
@@ -6,11 +6,15 @@ import {
 } from "./employee-org-context.service.js";
 import { resolvePrimaryPositionAssignment } from "../profile-resolution/assignment-resolution.js";
 import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
+import { resolveDepartmentAsOf } from "../org-structure-temporal/structural-as-of.service.js";
 
 const MAX_SUBORDINATE_DEPTH = 6;
 const MAX_DEPARTMENT_HOPS = 24;
 
-const buildDepartmentPathToRoot = async (prisma, { companyId, departmentId }) => {
+const buildDepartmentPathToRoot = async (
+  prisma,
+  { companyId, departmentId, asOfDate = null },
+) => {
   const path = [];
   let currentId = departmentId;
   const seen = new Set();
@@ -21,26 +25,35 @@ const buildDepartmentPathToRoot = async (prisma, { companyId, departmentId }) =>
     }
     seen.add(currentId);
 
-    const dept = await prisma.department.findFirst({
-      where: { id: currentId, companyId, status: "ACTIVE" },
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        parentId: true,
-        organizationalLevel: { select: { name: true } },
-      },
+    const asOfIso =
+      asOfDate != null ? toDateOnly(asOfDate) : toDateOnly(new Date());
+    const snapshot = await resolveDepartmentAsOf(prisma, {
+      companyId,
+      departmentId: currentId,
+      asOfDate: asOfIso,
     });
-    if (!dept) {
+    if (!snapshot || snapshot.status !== "ACTIVE") {
       break;
     }
+    let organizationalLevelTitle = null;
+    if (snapshot.organizationalLevelId) {
+      const level = await prisma.departmentOrganizationalLevelInterval.findMany({
+        where: { companyId, levelId: snapshot.organizationalLevelId },
+      });
+      const onDate = level.find((row) => {
+        const start = toDateOnly(row.validFrom);
+        const end = row.validTo ? toDateOnly(row.validTo) : null;
+        return start <= asOfIso && (end == null || end > asOfIso);
+      });
+      organizationalLevelTitle = onDate?.name ?? null;
+    }
     path.push({
-      id: dept.id,
-      name: dept.name,
-      code: dept.code,
-      organizationalLevelTitle: dept.organizationalLevel?.name ?? null,
+      id: snapshot.id,
+      name: snapshot.name,
+      code: null,
+      organizationalLevelTitle,
     });
-    currentId = dept.parentId;
+    currentId = snapshot.parentId;
   }
 
   return path;
@@ -241,6 +254,7 @@ export const buildEmployeeOrgPlacement = async (
       const pathToRoot = await buildDepartmentPathToRoot(prisma, {
         companyId,
         departmentId,
+        asOfDate,
       });
       const peers = await loadDepartmentPeersAndChildren(prisma, {
         companyId,
@@ -256,21 +270,21 @@ export const buildEmployeeOrgPlacement = async (
 
     const primaryJob = org.job;
     if (primaryJob?.jobId) {
-      const link = await findPositionJobRequirementOnDate(prisma, {
-        companyId,
-        positionId: primaryPosition.positionId,
-        jobId: primaryJob.jobId,
-        asOfDate,
-      });
+      const overlap = assignmentOverlapWindow(
+        primaryPosition.startDate,
+        primaryPosition.endDate,
+        primaryJob.startDate,
+        primaryJob.endDate,
+      );
       positionJobLink = {
         positionId: primaryPosition.positionId,
         positionTitle: positionRow?.position?.title ?? org.position?.positionTitle,
         jobId: primaryJob.jobId,
         jobTitle: primaryJob.jobTitle,
-        linkStatus: link ? "VALID" : "NOT_LINKED",
-        linkId: link?.id ?? null,
-        effectiveFrom: link?.validFrom ? toDateOnly(link.validFrom) : null,
-        effectiveTo: link?.validTo ? toDateOnly(link.validTo) : null,
+        linkStatus: "VALID",
+        linkId: null,
+        effectiveFrom: overlap?.effectiveFrom ?? null,
+        effectiveTo: overlap?.effectiveTo ?? null,
       };
     } else {
       positionJobLink = {

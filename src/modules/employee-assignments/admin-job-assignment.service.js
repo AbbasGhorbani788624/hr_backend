@@ -11,10 +11,7 @@ import {
   validateJobAssignmentDateRange,
 } from "./job-assignment.rules.js";
 import { hasOwn } from "../../utils/object.js";
-import {
-  applyEmployeeJobChange,
-  findActiveJobAssignmentWithDifferentJob,
-} from "./job-change.service.js";
+import { applyEmployeeJobChange } from "./job-change.service.js";
 
 const jobProficiencyLevels = ["BEGINNER", "BASIC", "INTERMEDIATE", "ADVANCED", "EXPERT"];
 
@@ -152,15 +149,17 @@ export const createAdminJobAssignment = async (
         SELECT id FROM employees WHERE id = ${employeeId}::uuid FOR UPDATE
       `;
 
-      const conflictingActive = await findActiveJobAssignmentWithDifferentJob(
-        tx,
-        companyId,
-        employeeId,
-        input.jobId,
-      );
+      const conflictingActive = await tx.employeeJobAssignment.findFirst({
+        where: {
+          companyId,
+          employeeId,
+          status: "ACTIVE",
+        },
+        select: { id: true },
+      });
       if (conflictingActive) {
         throw createError(
-          "کارمند هم‌اکنون سابقه شغلی فعال دیگری دارد؛ برای تغییر شغل از مسیر تغییر شغل استفاده کنید",
+          "کارمند هم‌اکنون شغل فعال دارد؛ برای تغییر شغل از مسیر «تغییر شغل» استفاده کنید",
           409,
           "JOB_ASSIGNMENT_USE_CHANGE_ENDPOINT",
         );

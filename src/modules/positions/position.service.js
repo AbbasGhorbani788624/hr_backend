@@ -5,13 +5,16 @@ import {
 } from "../entity-profile/competency-profile.service.js";
 import { hasOwn } from "../../utils/object.js";
 import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
-import { generateTitleCode } from "../../utils/titleCode.js";
-import { upsertPrimaryManagerialParent } from "./position-relation.service.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
+import { setPrimaryManagerialParent } from "./position-relation.service.js";
 import {
   normalizeNullableText,
   normalizeText,
 } from "../../utils/text.js";
 import { hardDeletePositionInTx } from "../shared/catalog-hard-delete.js";
+import { syncPositionStructureInterval } from "../org-structure-temporal/structure-intervals.service.js";
+import { seedPositionFacetIntervals } from "../org-structure-temporal/position-facet-intervals.service.js";
+import { auditOrgStructureLifecycle } from "../org-structure-lifecycle/org-structure-audit.js";
 
 const positionSelect = {
   id: true,
@@ -60,7 +63,6 @@ const positionWithDependenciesSelect = {
       parentRelations: true,
       childRelations: true,
       managedDepartments: true,
-      jobRequirements: true,
       responsibilities: true,
       authorities: true,
       conditions: true,
@@ -334,7 +336,6 @@ const POSITION_DEPENDENCY_LABELS = {
   parentRelations: "ارتباط والد پست",
   childRelations: "ارتباط فرزند پست",
   managedDepartments: "پست مدیریتی واحد",
-  jobRequirements: "ارتباط پست–شغل",
   responsibilities: "مسئولیت‌های پست",
   authorities: "اختیارات پست",
   conditions: "شرایط پست",
@@ -387,9 +388,6 @@ const hasClearableSetupDependencies = (counts) =>
   );
 
 const purgePositionSetupDependencies = async (tx, companyId, positionId) => {
-  await tx.positionJobRequirement.deleteMany({
-    where: { positionId, companyId },
-  });
   await tx.positionRelation.deleteMany({
     where: {
       companyId,
@@ -409,14 +407,6 @@ const validateManagementFields = (current, data) => {
   const managementLevel = hasOwn(data, "managementLevel")
     ? data.managementLevel
     : (current?.managementLevel ?? null);
-
-  if (isManagerial && !managementLevel) {
-    throw createError(
-      "سطح مدیریتی برای پست مدیریتی الزامی است",
-      400,
-      "MANAGEMENT_LEVEL_REQUIRED",
-    );
-  }
 
   if (!isManagerial && managementLevel !== null) {
     throw createError(
@@ -483,6 +473,10 @@ export const listPositions = async (fastify, companyId, query = {}) => {
 
     ...(query.status ? { status: query.status } : {}),
 
+    ...(query.departmentId ? { departmentId: query.departmentId } : {}),
+
+    ...(query.positionType ? { positionType: query.positionType } : {}),
+
     ...(search
       ? {
           OR: [
@@ -530,13 +524,10 @@ export const createPosition = async (fastify, companyId, input) => {
     ? input.parentPositionId
     : undefined;
   const data = buildPositionData(input);
+  data.capacity = 1;
 
   if (!hasOwn(data, "title")) {
     throw createError("عنوان پست الزامی است", 400, "INVALID_POSITION_TITLE");
-  }
-
-  if (!data.positionCode) {
-    data.positionCode = generateTitleCode("POS", data.title);
   }
 
   validatePositionText(data);
@@ -550,6 +541,10 @@ export const createPosition = async (fastify, companyId, input) => {
     await validateDepartment(fastify.prisma, companyId, data.departmentId);
 
     return await fastify.prisma.$transaction(async (tx) => {
+      if (!data.positionCode) {
+        data.positionCode = await allocateCompanyCode(tx, companyId, "POS");
+      }
+
       const position = await tx.position.create({
         data: {
           companyId,
@@ -559,12 +554,25 @@ export const createPosition = async (fastify, companyId, input) => {
       });
 
       if (parentPositionId !== undefined && parentPositionId !== null && parentPositionId !== "") {
-        await upsertPrimaryManagerialParent(tx, {
+        await setPrimaryManagerialParent(tx, {
           companyId,
           childPositionId: position.id,
           parentPositionId,
+          effectiveFrom: input.hierarchyEffectiveFrom,
         });
       }
+
+      await syncPositionStructureInterval(tx, {
+        companyId,
+        position,
+        effectiveFrom: input.structuralEffectiveFrom,
+      });
+
+      await seedPositionFacetIntervals(tx, {
+        companyId,
+        positionId: position.id,
+        effectiveFrom: input.structuralEffectiveFrom,
+      });
 
       return position;
     });
@@ -573,11 +581,12 @@ export const createPosition = async (fastify, companyId, input) => {
   }
 };
 
-export const updatePosition = async (fastify, companyId, id, input) => {
+export const updatePosition = async (fastify, companyId, id, input, { actorUserId = null } = {}) => {
   const parentPositionId = hasOwn(input, "parentPositionId")
     ? input.parentPositionId
     : undefined;
   const data = buildPositionData(input);
+  delete data.capacity;
 
   validatePositionText(data);
 
@@ -621,10 +630,38 @@ export const updatePosition = async (fastify, companyId, id, input) => {
         });
 
         if (parentPositionId !== undefined) {
-          await upsertPrimaryManagerialParent(tx, {
+          await setPrimaryManagerialParent(tx, {
             companyId,
             childPositionId: id,
             parentPositionId: parentPositionId || null,
+            effectiveFrom: input.hierarchyEffectiveFrom,
+          });
+        }
+
+        if (Object.keys(data).length > 0) {
+          await syncPositionStructureInterval(tx, {
+            companyId,
+            position,
+            effectiveFrom: input.structuralEffectiveFrom,
+          });
+        }
+
+        if (
+          actorUserId &&
+          data.status === "INACTIVE" &&
+          current.status !== "INACTIVE"
+        ) {
+          await auditOrgStructureLifecycle(tx, {
+            companyId,
+            userId: actorUserId,
+            action: "POSITION_DEACTIVATED",
+            entityType: "POSITION",
+            entityId: id,
+            oldValues: { status: current.status, title: current.title },
+            newValues: {
+              status: position.status,
+              structuralEffectiveFrom: input.structuralEffectiveFrom ?? null,
+            },
           });
         }
 
@@ -639,10 +676,32 @@ export const updatePosition = async (fastify, companyId, id, input) => {
   }
 };
 
-export const deletePosition = async (fastify, companyId, id) => {
+export const deletePosition = async (
+  fastify,
+  companyId,
+  id,
+  { actorUserId = null } = {},
+) => {
   try {
     return await fastify.prisma.$transaction(
-      async (tx) => hardDeletePositionInTx(tx, companyId, id),
+      async (tx) => {
+        const deleted = await hardDeletePositionInTx(tx, companyId, id);
+        if (actorUserId) {
+          await auditOrgStructureLifecycle(tx, {
+            companyId,
+            userId: actorUserId,
+            action: "POSITION_HARD_DELETED",
+            entityType: "POSITION",
+            entityId: id,
+            oldValues: {
+              title: deleted.title,
+              positionCode: deleted.positionCode,
+            },
+            newValues: null,
+          });
+        }
+        return deleted;
+      },
       { isolationLevel: "Serializable" },
     );
   } catch (error) {

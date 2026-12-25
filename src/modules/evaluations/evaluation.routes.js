@@ -11,6 +11,8 @@ import {
   createEvidenceBodySchema,
   createInteractionBodySchema,
   cycleIdParamsSchema,
+  cycleParticipantIdParamsSchema,
+  cycleEvaluateeParamsSchema,
   evidenceIdParamsSchema,
   replaceFormTemplateQuestionsBodySchema,
   generateSelfAssessmentBodySchema,
@@ -19,6 +21,9 @@ import {
   generateFinalFormBodySchema,
   finalFormResponsesBodySchema,
   replaceGoalsBodySchema,
+  rejectGoalsBodySchema,
+  approveGoalsBodySchema,
+  participantAssignmentParamsSchema,
   selfAssessmentResponsesBodySchema,
   submitSelfAssessmentBodySchema,
   submitFinalFormBodySchema,
@@ -115,6 +120,7 @@ const evaluationRoutes = async (fastify) => {
               type: "string",
               enum: ["DRAFT", "ACTIVE", "COMPLETED"],
             },
+            search: { type: "string", minLength: 1 },
           },
         },
       },
@@ -130,6 +136,86 @@ const evaluationRoutes = async (fastify) => {
       preHandler: companyAdminAuth,
     },
     evaluationController.getCycle,
+  );
+
+  fastify.get(
+    "/evaluation-cycles/:cycleId/participants",
+    {
+      schema: { params: cycleIdParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.listCycleParticipants,
+  );
+
+  fastify.get(
+    "/evaluation-cycle-participants/:participantId",
+    {
+      schema: { params: cycleParticipantIdParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.getCycleParticipant,
+  );
+
+  const participantGoalsRoutes = [
+    [
+      "get",
+      "/evaluation-cycle-participants/:participantId/assignments/:assignmentId/goals/agreement-status",
+      evaluationController.getParticipantAssignmentGoalsAgreementStatus,
+    ],
+    [
+      "get",
+      "/evaluation-cycle-participants/:participantId/assignments/:assignmentId/goals",
+      evaluationController.listParticipantAssignmentGoals,
+    ],
+    [
+      "post",
+      "/evaluation-cycle-participants/:participantId/assignments/:assignmentId/goals/suggest-ai",
+      evaluationController.suggestParticipantAssignmentGoalsAi,
+      suggestGoalsBodySchema,
+    ],
+    [
+      "put",
+      "/evaluation-cycle-participants/:participantId/assignments/:assignmentId/goals",
+      evaluationController.replaceParticipantAssignmentGoals,
+      replaceGoalsBodySchema,
+    ],
+    [
+      "post",
+      "/evaluation-cycle-participants/:participantId/assignments/:assignmentId/goals/submit-for-agreement",
+      evaluationController.submitParticipantAssignmentGoalsAgreement,
+    ],
+    [
+      "post",
+      "/evaluation-cycle-participants/:participantId/assignments/:assignmentId/goals/approve",
+      evaluationController.approveParticipantAssignmentGoals,
+      approveGoalsBodySchema,
+    ],
+    [
+      "post",
+      "/evaluation-cycle-participants/:participantId/assignments/:assignmentId/goals/reject",
+      evaluationController.rejectParticipantAssignmentGoals,
+      rejectGoalsBodySchema,
+    ],
+  ];
+
+  for (const entry of participantGoalsRoutes) {
+    const [method, path, handler, bodySchema] = entry;
+    fastify[method](path, {
+      schema: {
+        params: participantAssignmentParamsSchema,
+        ...(bodySchema ? { body: bodySchema } : {}),
+      },
+      preHandler: tenantAuth,
+    }, handler);
+  }
+
+  fastify.get(
+    "/evaluation-cycles/:cycleId/participants/by-evaluatee/:evaluateeEmployeeId",
+    {
+      schema: { params: cycleEvaluateeParamsSchema },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.getCycleParticipantByEvaluatee,
   );
 
   fastify.patch(
@@ -549,10 +635,25 @@ const evaluationRoutes = async (fastify) => {
   fastify.post(
     "/evaluation-assignments/:assignmentId/goals/approve",
     {
-      schema: { params: assignmentIdParamsSchema },
+      schema: {
+        params: assignmentIdParamsSchema,
+        body: approveGoalsBodySchema,
+      },
       preHandler: tenantAuth,
     },
     evaluationController.approveAssignmentGoals,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/goals/reject",
+    {
+      schema: {
+        params: assignmentIdParamsSchema,
+        body: rejectGoalsBodySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.rejectAssignmentGoals,
   );
 
   fastify.get(

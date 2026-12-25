@@ -1,4 +1,5 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
+import { hasTriPartyGoalApproval } from "./evaluation-goal-agreement-reset.service.js";
 import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
 import { formatEvaluationCloseReasonNotice } from "./evaluation-close-reason-copy.js";
 import {
@@ -26,20 +27,69 @@ const isGoalsFullyLocked = async (tx, { companyId, assignmentId }) => {
   return locked > 0;
 };
 
-const hasBilateralApproval = (assignment) =>
-  Boolean(assignment.evaluateeGoalsApprovedAt && assignment.evaluatorGoalsApprovedAt);
-
 /**
- * INITIAL phase goals gate only — self-assessment and AI chat are not required.
+ * INITIAL phase exit gate: tri-party goal agreement, all goals locked, and
+ * evaluatee self-assessment submitted (analysis may still be running).
  */
 export const isInitialGoalsAgreementMet = async (
   tx,
   { companyId, assignmentId, assignment },
 ) => {
-  if (!hasBilateralApproval(assignment)) {
+  if (!hasTriPartyGoalApproval(assignment)) {
     return false;
   }
-  return isGoalsFullyLocked(tx, { companyId, assignmentId });
+  const goalsLocked = await isGoalsFullyLocked(tx, { companyId, assignmentId });
+  if (!goalsLocked) {
+    return false;
+  }
+  const selfAssessment = await tx.evaluationSelfAssessment.findFirst({
+    where: { companyId, assignmentId },
+    select: { status: true },
+  });
+  if (
+    !selfAssessment ||
+    (selfAssessment.status !== "SUBMITTED" &&
+      selfAssessment.status !== "ANALYZED")
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const isSelfAssessmentSubmitted = (row) =>
+  row?.status === "SUBMITTED" || row?.status === "ANALYZED";
+
+export const resolveInitialPhaseExpiryCloseDetail = async (
+  prisma,
+  { companyId, assignmentId, assignment },
+) => {
+  if (!hasTriPartyGoalApproval(assignment)) {
+    const submitted = Boolean(assignment?.goalsSubmittedForAgreementAt);
+    const evaluatorOk = Boolean(assignment?.evaluatorGoalsApprovedAt);
+    const adminOk = Boolean(assignment?.companyAdminGoalsApprovedAt);
+    const evaluateeOk = Boolean(assignment?.evaluateeGoalsApprovedAt);
+    if (submitted && evaluatorOk && !adminOk) {
+      return "به‌دلیل پایان مهلت مرحله آغاز، مدیر شرکت اهداف عملکردی را تأیید نکرد و این ارزیابی بسته شد";
+    }
+    if (submitted && evaluatorOk && adminOk && !evaluateeOk) {
+      return "به‌دلیل پایان مهلت مرحله آغاز، ارزیابی‌شونده اهداف عملکردی را تأیید نکرد";
+    }
+    if (submitted && !evaluatorOk) {
+      return "به‌دلیل پایان مهلت مرحله آغاز، ارزیاب اهداف عملکردی را برای توافق ارسال یا تأیید نکرد";
+    }
+    return "به‌دلیل پایان مهلت مرحله آغاز دوره، توافق سه‌طرفهٔ اهداف عملکردی تکمیل نشد";
+  }
+  if (!(await isGoalsFullyLocked(prisma, { companyId, assignmentId }))) {
+    return "به‌دلیل پایان مهلت مرحله آغاز دوره، اهداف عملکردی قفل نشدند";
+  }
+  const selfAssessment = await prisma.evaluationSelfAssessment.findFirst({
+    where: { companyId, assignmentId },
+    select: { status: true },
+  });
+  if (!isSelfAssessmentSubmitted(selfAssessment)) {
+    return "به‌دلیل پایان مهلت مرحله آغاز دوره، خودارزیابی ارزیابی‌شونده در چت انجام یا ارسال نشد (الزامی است)";
+  }
+  return "به‌دلیل پایان مهلت مرحله آغاز دوره، شرایط خروج از مرحله اولیه تکمیل نشد";
 };
 
 export const processInitialPhaseExpirations = async (
@@ -103,14 +153,26 @@ export const processInitialPhaseExpirations = async (
         return;
       }
 
+      const closeReasonDetail = await resolveInitialPhaseExpiryCloseDetail(tx, {
+        companyId,
+        assignmentId: assignment.id,
+        assignment,
+      });
+      const selfAssessmentRow = await tx.evaluationSelfAssessment.findFirst({
+        where: { companyId, assignmentId: assignment.id },
+        select: { status: true },
+      });
+      const selfAssessmentSubmitted = isSelfAssessmentSubmitted(
+        selfAssessmentRow,
+      );
+
       const nowAt = new Date();
       await tx.evaluationAssignment.update({
         where: { id: assignment.id },
         data: {
           status: "CLOSED",
           closeReason: "INITIAL_GOAL_AGREEMENT_EXPIRED",
-          closeReasonDetail:
-            "به‌دلیل پایان مهلت مرحله آغاز دوره، توافق و قفل اهداف عملکردی تکمیل نشد",
+          closeReasonDetail,
           closedAt: nowAt,
         },
       });
@@ -132,8 +194,6 @@ export const processInitialPhaseExpirations = async (
       }
 
       const closeReason = "INITIAL_GOAL_AGREEMENT_EXPIRED";
-      const closeReasonDetail =
-        "به‌دلیل پایان مهلت مرحله آغاز دوره، توافق و قفل اهداف عملکردی تکمیل نشد";
       const reasonLine = formatEvaluationCloseReasonNotice(
         closeReason,
         closeReasonDetail,
@@ -145,6 +205,7 @@ export const processInitialPhaseExpirations = async (
         closeReason,
         evaluateeLabel: labels.evaluateeLabel,
         evaluatorLabel: labels.evaluatorLabel,
+        selfAssessmentSubmitted,
       });
       await notifyCompanyAdmins(tx, {
         companyId,

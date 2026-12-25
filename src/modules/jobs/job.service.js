@@ -5,12 +5,14 @@ import {
 } from "../entity-profile/competency-profile.service.js";
 import { hasOwn } from "../../utils/object.js";
 import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
-import { generateTitleCode } from "../../utils/titleCode.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
 import {
   normalizeNullableText,
   normalizeText,
 } from "../../utils/text.js";
 import { hardDeleteJobInTx } from "../shared/catalog-hard-delete.js";
+import { syncJobStructureInterval } from "../org-structure-temporal/structure-intervals.service.js";
+import { auditOrgStructureLifecycle } from "../org-structure-lifecycle/org-structure-audit.js";
 
 const SERIALIZABLE_RETRIES = 3;
 
@@ -24,6 +26,7 @@ const jobSelect = {
   code: true,
   purpose: true,
   supplementaryDescription: true,
+  qualificationConditions: true,
   employmentCategory: true,
   minimumExperience: true,
   status: true,
@@ -62,9 +65,6 @@ const jobWithActiveDependenciesSelect = {
   _count: {
     select: {
       employeeAssignments: { where: { status: "ACTIVE" } },
-      positionRequirements: {
-        where: { position: { is: { status: "ACTIVE" } } },
-      },
       childJobs: { where: { status: "ACTIVE" } },
       careerPathsFrom: { where: { status: "ACTIVE" } },
       careerPathsTo: { where: { status: "ACTIVE" } },
@@ -79,12 +79,13 @@ const jobWithDependenciesSelect = {
   _count: {
     select: {
       employeeAssignments: true,
-      positionRequirements: true,
       childJobs: true,
       careerPathsFrom: true,
       careerPathsTo: true,
       analyses: true,
       competencies: true,
+      entityProfiles: true,
+      aiRuns: true,
     },
   },
 };
@@ -333,8 +334,7 @@ const normalizeJobData = (input) => {
     "code",
     "purpose",
     "supplementaryDescription",
-    "employmentCategory",
-    "minimumExperience",
+    "qualificationConditions",
     "status",
   ]) {
     if (!hasOwn(input, field)) continue;
@@ -349,7 +349,7 @@ const normalizeJobData = (input) => {
         "code",
         "purpose",
         "supplementaryDescription",
-        "employmentCategory",
+        "qualificationConditions",
       ].includes(field)
     ) {
       data[field] = normalizeNullableText(input[field]);
@@ -390,6 +390,10 @@ export const listJobs = async (fastify, companyId, query = {}) => {
           status: query.status,
         }
       : {}),
+
+    ...(query.jobFamilyId ? { jobFamilyId: query.jobFamilyId } : {}),
+
+    ...(query.parentJobId ? { parentJobId: query.parentJobId } : {}),
 
     ...(search
       ? {
@@ -606,14 +610,16 @@ export const createJob = async (fastify, companyId, input) => {
 
       await validateParentChain(tx, companyId, null, data.parentJobId);
       if (!data.code) {
-        data.code = generateTitleCode("JOB", data.title);
+        data.code = await allocateCompanyCode(tx, companyId, "JOB");
       }
 
-      return tx.job.create({
+      const created = await tx.job.create({
         data: {
           companyId,
 
           title: data.title,
+          minimumExperience: null,
+          employmentCategory: null,
 
           ...(hasOwn(data, "jobFamilyId")
             ? { jobFamilyId: data.jobFamilyId }
@@ -629,16 +635,14 @@ export const createJob = async (fastify, companyId, input) => {
 
           ...(hasOwn(data, "code") ? { code: data.code } : {}),
 
-          ...(hasOwn(data, "employmentCategory")
-            ? {
-                employmentCategory: data.employmentCategory,
-              }
+          ...(hasOwn(data, "purpose") ? { purpose: data.purpose } : {}),
+
+          ...(hasOwn(data, "supplementaryDescription")
+            ? { supplementaryDescription: data.supplementaryDescription }
             : {}),
 
-          ...(hasOwn(data, "minimumExperience")
-            ? {
-                minimumExperience: data.minimumExperience,
-              }
+          ...(hasOwn(data, "qualificationConditions")
+            ? { qualificationConditions: data.qualificationConditions }
             : {}),
 
           ...(hasOwn(data, "status") ? { status: data.status } : {}),
@@ -646,6 +650,14 @@ export const createJob = async (fastify, companyId, input) => {
 
         select: jobSelect,
       });
+
+      await syncJobStructureInterval(tx, {
+        companyId,
+        job: created,
+        effectiveFrom: input.structuralEffectiveFrom,
+      });
+
+      return created;
     });
   } catch (error) {
     mapDatabaseError(error);
@@ -655,7 +667,7 @@ export const createJob = async (fastify, companyId, input) => {
 /**
  * ویرایش شغل
  */
-export const updateJob = async (fastify, companyId, id, input) => {
+export const updateJob = async (fastify, companyId, id, input, { actorUserId = null } = {}) => {
   const data = normalizeJobData(input);
 
   try {
@@ -694,16 +706,49 @@ export const updateJob = async (fastify, companyId, id, input) => {
         }
       }
 
-      return tx.job.update({
+      const updated = await tx.job.update({
         where: {
           id,
           companyId,
         },
 
-        data,
+        data: {
+          ...data,
+          minimumExperience: null,
+          employmentCategory: null,
+        },
 
         select: jobSelect,
       });
+
+      if (Object.keys(data).length > 0) {
+        await syncJobStructureInterval(tx, {
+          companyId,
+          job: updated,
+          effectiveFrom: input.structuralEffectiveFrom,
+        });
+      }
+
+      if (
+        actorUserId &&
+        data.status === "INACTIVE" &&
+        current.status !== "INACTIVE"
+      ) {
+        await auditOrgStructureLifecycle(tx, {
+          companyId,
+          userId: actorUserId,
+          action: "JOB_DEACTIVATED",
+          entityType: "JOB",
+          entityId: id,
+          oldValues: { status: current.status, title: current.title },
+          newValues: {
+            status: updated.status,
+            structuralEffectiveFrom: input.structuralEffectiveFrom ?? null,
+          },
+        });
+      }
+
+      return updated;
     });
   } catch (error) {
     mapDatabaseError(error);
@@ -711,13 +756,25 @@ export const updateJob = async (fastify, companyId, id, input) => {
 };
 
 /**
- * غیرفعال‌سازی شغل
+ * حذف دائمی شغل (فقط وقتی وابستگی تاریخی ندارد)
  */
-export const deleteJob = async (fastify, companyId, id) => {
+export const deleteJob = async (fastify, companyId, id, { actorUserId = null } = {}) => {
   try {
-    return await runSerializable(fastify.prisma, async (tx) =>
-      hardDeleteJobInTx(tx, companyId, id),
-    );
+    return await runSerializable(fastify.prisma, async (tx) => {
+      const deleted = await hardDeleteJobInTx(tx, companyId, id);
+      if (actorUserId) {
+        await auditOrgStructureLifecycle(tx, {
+          companyId,
+          userId: actorUserId,
+          action: "JOB_HARD_DELETED",
+          entityType: "JOB",
+          entityId: id,
+          oldValues: { title: deleted.title, code: deleted.code },
+          newValues: null,
+        });
+      }
+      return deleted;
+    });
   } catch (error) {
     mapDatabaseError(error);
   }

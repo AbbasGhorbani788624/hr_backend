@@ -1,5 +1,9 @@
 import { createError } from "../../errors/error.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
 import { normalizeNullableText, normalizeText } from "../../utils/text.js";
+import { syncJobLevelStructureInterval } from "../org-structure-temporal/structure-intervals.service.js";
+import { hardDeleteJobLevelInTx } from "../org-structure-lifecycle/hard-delete.policy.js";
+import { auditOrgStructureLifecycle } from "../org-structure-lifecycle/org-structure-audit.js";
 
 export const listJobLevels = async (prisma, companyId) =>
   prisma.jobLevel.findMany({
@@ -17,7 +21,7 @@ export const listJobLevels = async (prisma, companyId) =>
 export const createJobLevel = async (
   prisma,
   companyId,
-  { name, code = null, rank, description = null },
+  { name, code = null, rank, description = null, structuralEffectiveFrom = null },
 ) => {
   const normalizedName = normalizeText(name);
   if (!normalizedName) {
@@ -28,21 +32,33 @@ export const createJobLevel = async (
   }
 
   try {
-    return await prisma.jobLevel.create({
-      data: {
+    return await prisma.$transaction(async (tx) => {
+      const resolvedCode = code
+        ? normalizeText(code)
+        : await allocateCompanyCode(tx, companyId, "JL");
+
+      const created = await tx.jobLevel.create({
+        data: {
+          companyId,
+          name: normalizedName,
+          code: resolvedCode,
+          rank,
+          description: normalizeNullableText(description),
+        },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          rank: true,
+          description: true,
+        },
+      });
+      await syncJobLevelStructureInterval(tx, {
         companyId,
-        name: normalizedName,
-        code: code ? normalizeText(code) : null,
-        rank,
-        description: normalizeNullableText(description),
-      },
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        rank: true,
-        description: true,
-      },
+        jobLevel: created,
+        effectiveFrom: structuralEffectiveFrom,
+      });
+      return created;
     });
   } catch (error) {
     if (error?.code === "P2002") {
@@ -60,7 +76,7 @@ export const updateJobLevel = async (
   prisma,
   companyId,
   id,
-  { name, code, rank, description },
+  { name, code, rank, description, structuralEffectiveFrom = null },
 ) => {
   const current = await prisma.jobLevel.findFirst({
     where: { id, companyId },
@@ -96,16 +112,24 @@ export const updateJobLevel = async (
   }
 
   try {
-    return await prisma.jobLevel.update({
-      where: { id_companyId: { id, companyId } },
-      data,
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        rank: true,
-        description: true,
-      },
+    return await prisma.$transaction(async (tx) => {
+      const updated = await tx.jobLevel.update({
+        where: { id_companyId: { id, companyId } },
+        data,
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          rank: true,
+          description: true,
+        },
+      });
+      await syncJobLevelStructureInterval(tx, {
+        companyId,
+        jobLevel: updated,
+        effectiveFrom: structuralEffectiveFrom,
+      });
+      return updated;
     });
   } catch (error) {
     if (error?.code === "P2002") {
@@ -119,11 +143,12 @@ export const updateJobLevel = async (
   }
 };
 
-export const deleteJobLevel = async (prisma, companyId, id) => {
+export const deleteJobLevel = async (prisma, companyId, id, { actorUserId = null } = {}) => {
   const current = await prisma.jobLevel.findFirst({
     where: { id, companyId },
     select: {
       id: true,
+      name: true,
       _count: { select: { jobs: true } },
     },
   });
@@ -133,14 +158,25 @@ export const deleteJobLevel = async (prisma, companyId, id) => {
 
   if (current._count.jobs > 0) {
     throw createError(
-      `${current._count.jobs} شغل به این سطح وابسته است؛ تا زمانی که شغل‌ها را ویرایش نکرده‌اید حذف ممکن نیست.`,
+      `${current._count.jobs} شغل به این سطح وابسته است؛ شغل‌ها را ویرایش کنید یا از غیرفعال‌سازی سطح در صورت وجود امکان استفاده نکنید — حذف دائمی مجاز نیست.`,
       409,
       "JOB_LEVEL_IN_USE",
     );
   }
 
-  return prisma.jobLevel.delete({
-    where: { id_companyId: { id, companyId } },
-    select: { id: true, name: true },
+  return prisma.$transaction(async (tx) => {
+    const deleted = await hardDeleteJobLevelInTx(tx, companyId, id);
+    if (actorUserId) {
+      await auditOrgStructureLifecycle(tx, {
+        companyId,
+        userId: actorUserId,
+        action: "JOB_LEVEL_HARD_DELETED",
+        entityType: "JOB_LEVEL",
+        entityId: id,
+        oldValues: { name: current.name },
+        newValues: null,
+      });
+    }
+    return deleted;
   });
 };

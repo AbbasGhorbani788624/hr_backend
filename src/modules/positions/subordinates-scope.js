@@ -1,21 +1,7 @@
-const todayUtc = () => new Date().toISOString().slice(0, 10);
+import { isPositionRelationOperational } from "./position-relation-interval.js";
+import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
 
-const relationActiveOn = (relation, asOfDate) => {
-  const asOf = asOfDate ?? todayUtc();
-  const start = relation.startDate instanceof Date
-    ? relation.startDate.toISOString().slice(0, 10)
-    : String(relation.startDate).slice(0, 10);
-  if (start > asOf) {
-    return false;
-  }
-  if (!relation.endDate) {
-    return true;
-  }
-  const end = relation.endDate instanceof Date
-    ? relation.endDate.toISOString().slice(0, 10)
-    : String(relation.endDate).slice(0, 10);
-  return end >= asOf;
-};
+const defaultAsOfDate = () => toDateOnly(new Date());
 
 /**
  * Transitive child position ids under anchor via ACTIVE MANAGERIAL relations (§15.3 SUBORDINATES).
@@ -36,19 +22,21 @@ export const collectSubordinatePositionIds = async (
         companyId,
         parentPositionId: { in: frontier },
         relationType: "MANAGERIAL",
-        status: "ACTIVE",
+        isPrimary: true,
       },
       select: {
         parentPositionId: true,
         childPositionId: true,
         startDate: true,
         endDate: true,
+        status: true,
       },
     });
 
+    const effectiveAsOf = asOfDate != null ? toDateOnly(asOfDate) : defaultAsOfDate();
     const nextFrontier = [];
     for (const relation of relations) {
-      if (!relationActiveOn(relation, asOfDate)) {
+      if (!isPositionRelationOperational(relation, effectiveAsOf)) {
         continue;
       }
       const childId = relation.childPositionId;

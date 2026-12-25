@@ -4,6 +4,7 @@ import { processFinalPhaseExpirations } from "./evaluation-final-expiry.service.
 import { processEvaluationPhaseOpens } from "./evaluation-phase-opens.service.js";
 import { completeResolvedEvaluationCyclesForCompany } from "./evaluation-cycle-completion.service.js";
 import { processEvaluationDeadlineReminders } from "./evaluation-deadline-reminder.service.js";
+import { processAdminGoalsApprovalReminders } from "./evaluation-admin-goals-approval-reminder.service.js";
 
 /**
  * Single cron entry-point per company: open due phases, then apply expirations (no auto-extension).
@@ -47,6 +48,10 @@ export const processEvaluationPhaseSchedule = async (
     companyId,
     now,
   });
+  const adminGoalsApprovalReminders = await processAdminGoalsApprovalReminders(
+    prisma,
+    { companyId, now },
+  );
   const completedCyclesCount = await completeResolvedEvaluationCyclesForCompany(
     prisma,
     { companyId, completedAt: now },
@@ -59,6 +64,7 @@ export const processEvaluationPhaseSchedule = async (
     duringExpired,
     finalExpired,
     deadlineReminders,
+    adminGoalsApprovalReminders,
     completedCyclesCount,
   };
 };

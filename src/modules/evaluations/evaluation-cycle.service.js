@@ -7,6 +7,11 @@ import {
 } from "./evaluation-form-snapshot.service.js";
 import { assertCycleScheduleValid } from "./evaluation-phase-schedule.js";
 import { mapCycle } from "./evaluation.serialization.js";
+import {
+  assertNonEmptyEnabledRelationships,
+  normalizeEnabledRelationships,
+  resolveCycleEnabledRelationships,
+} from "./evaluation-enabled-relationships.service.js";
 import { notifyParticipantsForActivatedCycle } from "./evaluation-participant-notify.service.js";
 
 const cycleInclude = {
@@ -51,6 +56,10 @@ export const createEvaluationCycle = async (prisma, { companyId, body, userId })
           body.formTemplateByRelationship != null
             ? body.formTemplateByRelationship
             : undefined,
+        enabledRelationships:
+          body.enabledRelationships != null
+            ? assertNonEmptyEnabledRelationships(body.enabledRelationships)
+            : ["TOP_DOWN"],
         createdById: userId,
       },
       include: cycleInclude,
@@ -71,11 +80,30 @@ export const createEvaluationCycle = async (prisma, { companyId, body, userId })
   return mapCycle(cycle);
 };
 
-export const listEvaluationCycles = async (prisma, { companyId, status }) => {
+export const listEvaluationCycles = async (prisma, { companyId, status, search }) => {
+  const normalizedSearch = search?.trim() ?? "";
+  const pmoMatch = /^PMO-0*(\d+)$/i.exec(normalizedSearch);
+  const cycleNumberFilter = pmoMatch
+    ? Number(pmoMatch[1])
+    : /^\d+$/.test(normalizedSearch)
+      ? Number(normalizedSearch)
+      : null;
+
   const rows = await prisma.evaluationCycle.findMany({
     where: {
       companyId,
       ...(status ? { status } : {}),
+      ...(normalizedSearch
+        ? {
+            OR: [
+              { name: { contains: normalizedSearch, mode: "insensitive" } },
+              { purpose: { contains: normalizedSearch, mode: "insensitive" } },
+              ...(cycleNumberFilter != null
+                ? [{ cycleNumber: cycleNumberFilter }]
+                : []),
+            ],
+          }
+        : {}),
     },
     include: cycleInclude,
     orderBy: [{ cycleNumber: "desc" }],
@@ -89,7 +117,7 @@ export const getEvaluationCycle = async (prisma, { companyId, cycleId }) => {
     include: cycleInclude,
   });
   if (!row) {
-    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
   return mapCycle(row);
 };
@@ -104,6 +132,7 @@ const editableDraftFields = [
   "duringEndsAt",
   "finalEndsAt",
   "formTemplateByRelationship",
+  "enabledRelationships",
 ];
 
 export const updateEvaluationCycle = async (
@@ -114,7 +143,7 @@ export const updateEvaluationCycle = async (
     where: { id: cycleId, companyId },
   });
   if (!current) {
-    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
   if (current.status !== "DRAFT") {
     throw createError("فقط دوره پیش‌نویس قابل ویرایش است", 409, "CYCLE_NOT_DRAFT");
@@ -136,6 +165,12 @@ export const updateEvaluationCycle = async (
     }
     if (key === "formTemplateByRelationship") {
       data.formTemplateByRelationship = body.formTemplateByRelationship ?? {};
+      continue;
+    }
+    if (key === "enabledRelationships") {
+      data.enabledRelationships = assertNonEmptyEnabledRelationships(
+        body.enabledRelationships,
+      );
       continue;
     }
     data[key] = normalizeCycleDateField(key, body[key]);
@@ -184,7 +219,7 @@ export const deleteEvaluationCycle = async (
     });
     if (!cycle) {
       throw createError(
-        "دوره ارزیابی یافت نشد",
+        "دوره مدیریت عملکرد یافت نشد",
         404,
         "EVALUATION_CYCLE_NOT_FOUND",
       );
@@ -198,6 +233,9 @@ export const deleteEvaluationCycle = async (
     }
 
     const assignments = await tx.evaluationAssignment.deleteMany({
+      where: { companyId, cycleId },
+    });
+    const participants = await tx.evaluationCycleParticipant.deleteMany({
       where: { companyId, cycleId },
     });
     const deleted = await tx.evaluationCycle.deleteMany({
@@ -222,6 +260,7 @@ export const deleteEvaluationCycle = async (
         name: cycle.name,
         status: cycle.status,
         assignmentCount: assignments.count,
+        participantCount: participants.count,
       },
     });
 
@@ -286,7 +325,7 @@ export const activateEvaluationCycle = async (prisma, { companyId, cycleId, user
     },
   });
   if (!current) {
-    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
   if (current.status !== "DRAFT") {
     throw createError("فقط دوره پیش‌نویس قابل فعال‌سازی است", 409, "CYCLE_NOT_DRAFT");
@@ -358,10 +397,11 @@ export const getCycleActivationReadiness = async (prisma, { companyId, cycleId }
       id: true,
       status: true,
       formTemplateByRelationship: true,
+      enabledRelationships: true,
     },
   });
   if (!cycle) {
-    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
 
   const assignments = await prisma.evaluationAssignment.findMany({
@@ -369,12 +409,34 @@ export const getCycleActivationReadiness = async (prisma, { companyId, cycleId }
     select: { relationship: true },
   });
 
-  const relationships = assignments.map((a) => a.relationship);
+  const assignmentRelationships = assignments.map((a) => a.relationship);
+  const enabledRelationships = resolveCycleEnabledRelationships(
+    cycle.enabledRelationships,
+    assignmentRelationships,
+  );
+  const relationshipsForTemplates = [
+    ...new Set([
+      ...enabledRelationships,
+      ...assignmentRelationships.filter(Boolean),
+    ]),
+  ];
   const templateReadiness = await buildTemplateReadinessForRelationships(
     prisma,
     companyId,
-    relationships,
+    relationshipsForTemplates,
     cycle.formTemplateByRelationship,
+  );
+
+  const assignmentCountByRelationship = new Map();
+  for (const rel of assignmentRelationships) {
+    if (!rel) continue;
+    assignmentCountByRelationship.set(
+      rel,
+      (assignmentCountByRelationship.get(rel) ?? 0) + 1,
+    );
+  }
+  const missingEnabledAssignmentRelationships = enabledRelationships.filter(
+    (rel) => (assignmentCountByRelationship.get(rel) ?? 0) === 0,
   );
 
   const missingRelationshipCount = assignments.filter((a) => !a.relationship).length;
@@ -392,6 +454,7 @@ export const getCycleActivationReadiness = async (prisma, { companyId, cycleId }
     assignments.length > 0 &&
     missingRelationshipCount === 0 &&
     missingEvaluatorCount === 0 &&
+    missingEnabledAssignmentRelationships.length === 0 &&
     templateReadiness.canActivate;
 
   return {
@@ -399,6 +462,8 @@ export const getCycleActivationReadiness = async (prisma, { companyId, cycleId }
     assignmentCount: assignments.length,
     missingRelationshipCount,
     missingEvaluatorCount,
+    enabledRelationships,
+    missingEnabledAssignmentRelationships,
     requiredRelationships: templateReadiness.requiredRelationships,
     templatesByRelationship: templateReadiness.templatesByRelationship,
     canActivate,

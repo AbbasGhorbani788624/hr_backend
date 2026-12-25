@@ -1,7 +1,9 @@
 import { createError } from "../../errors/error.js";
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
-import { generateSelfAssessmentFormWithAi } from "./evaluation-self-assessment-ai.service.js";
 import { runSelfAssessmentAnalysis } from "./evaluation-self-assessment-analysis.service.js";
+import { postSelfAssessmentAnalysisChatMessage } from "./evaluation-self-assessment-analysis-chat.service.js";
+import { buildGoalAlignedSelfAssessmentSchema } from "./evaluation-self-assessment-goal-form.service.js";
+import { mapEvaluationGoal } from "./evaluation.serialization.js";
 import { getOrCreateSharedAssignmentAiConversation } from "./evaluation-assignment-ai-conversation.service.js";
 import {
   mapSelfAssessmentForApi,
@@ -95,16 +97,9 @@ const createSelfAssessmentDraft = async (
     );
   }
 
-  const aiResult = await generateSelfAssessmentFormWithAi(prisma, {
-    companyId,
-    assignment,
-    lockedGoals,
-    userId,
-    userPrompt,
-    messageSenderRole,
-    env,
-    fetchImpl,
-  });
+  const mappedGoals = lockedGoals.map(mapEvaluationGoal);
+  const schemaForSnapshot = buildGoalAlignedSelfAssessmentSchema(mappedGoals);
+  const aiRunId = null;
 
   return prisma.$transaction(async (tx) => {
     const snapshot = await tx.evaluationFormSnapshot.create({
@@ -112,10 +107,10 @@ const createSelfAssessmentDraft = async (
         companyId,
         assignmentId,
         kind: "SELF_ASSESSMENT",
-        formSource: "AI_GENERATED",
+        formSource: "GOAL_DERIVED",
         templateId: null,
         templateVersion: null,
-        schema: aiResult.schema,
+        schema: schemaForSnapshot,
       },
     });
 
@@ -124,7 +119,7 @@ const createSelfAssessmentDraft = async (
         companyId,
         assignmentId,
         formSnapshotId: snapshot.id,
-        aiRunId: aiResult.aiRunId,
+        aiRunId,
         status: "DRAFT",
         responses: {},
       },
@@ -137,7 +132,13 @@ const createSelfAssessmentDraft = async (
       action: "EVALUATION_SELF_ASSESSMENT_FORM_GENERATED",
       entityType: "EVALUATION_ASSIGNMENT",
       entityId: assignmentId,
-      newValues: { formSnapshotId: snapshot.id, aiRunId: aiResult.aiRunId },
+      newValues: {
+        formSnapshotId: snapshot.id,
+        formSource: "GOAL_DERIVED",
+        aiRunId,
+        evaluateeNote: userPrompt?.trim() || null,
+        messageSenderRole,
+      },
     });
 
     const conversation = await getOrCreateSharedAssignmentAiConversation(tx, {
@@ -156,7 +157,15 @@ const createSelfAssessmentDraft = async (
 
 export const scheduleSelfAssessmentAnalysis = (
   prisma,
-  { companyId, assignmentId, selfAssessmentId, userId, env, fetchImpl },
+  {
+    companyId,
+    assignmentId,
+    selfAssessmentId,
+    userId,
+    env,
+    fetchImpl,
+    analysisChatContext = null,
+  },
 ) => {
   setImmediate(() => {
     runSelfAssessmentAnalysis(prisma, {
@@ -166,9 +175,29 @@ export const scheduleSelfAssessmentAnalysis = (
       userId,
       env,
       fetchImpl,
-    }).catch(() => {
-      // Errors persisted on row.analysisError; submit must not fail.
-    });
+    })
+      .then(async (row) => {
+        const ctx = analysisChatContext;
+        if (
+          !ctx?.conversationId ||
+          !row?.analysisOutput ||
+          row.status !== "ANALYZED"
+        ) {
+          return;
+        }
+        await postSelfAssessmentAnalysisChatMessage(prisma, {
+          companyId,
+          assignmentId,
+          conversationId: ctx.conversationId,
+          humanMessageId: ctx.humanMessageId ?? null,
+          analysisOutput: row.analysisOutput,
+          formSchema: row.formSnapshot?.schema,
+          responses: row.submittedResponsesSnapshot ?? row.responses,
+        });
+      })
+      .catch(() => {
+        // Errors persisted on row.analysisError; submit must not fail.
+      });
   });
 };
 
@@ -305,6 +334,8 @@ export const submitSelfAssessment = async (
     responses,
     env = process.env,
     fetchImpl = globalThis.fetch,
+    analysisChatContext = null,
+    scheduleAnalysis = true,
   },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
@@ -370,14 +401,17 @@ export const submitSelfAssessment = async (
     return assessment;
   });
 
-  scheduleSelfAssessmentAnalysis(prisma, {
-    companyId,
-    assignmentId,
-    selfAssessmentId: updated.id,
-    userId,
-    env,
-    fetchImpl,
-  });
+  if (scheduleAnalysis) {
+    scheduleSelfAssessmentAnalysis(prisma, {
+      companyId,
+      assignmentId,
+      selfAssessmentId: updated.id,
+      userId,
+      env,
+      fetchImpl,
+      analysisChatContext,
+    });
+  }
 
   return mapSelfAssessmentForApi(updated, { role: "evaluatee" });
 };

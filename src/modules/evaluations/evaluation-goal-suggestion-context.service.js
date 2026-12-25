@@ -297,7 +297,7 @@ export const buildEvaluationGoalSuggestionContext = async (
   }
 
   const asOfDate = new Date();
-  const boundedGoalCount = Math.min(Math.max(Number(goalCount) || 4, 2), 6);
+  const boundedGoalCount = Math.min(Math.max(Number(goalCount) || 4, 2), 20);
 
   const employee = await prisma.employee.findFirst({
     where: { id: assignment.evaluateeEmployeeId, companyId },

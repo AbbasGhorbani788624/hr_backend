@@ -4,6 +4,7 @@ import bcrypt from "bcrypt";
 import { PERMISSION_CATALOG, SYSTEM_ROLE_CODES } from "../src/modules/rbac/permissions.catalog.js";
 import { DEMO_MARKER, date, decimal, demoEmail, fakeNationalCode, getDemoPassword } from "./demo-utils.js";
 import { seedDemoGoalHierarchy } from "./demo-goals.seed.js";
+import { DEFAULT_DEPARTMENT_ORGANIZATIONAL_LEVELS } from "../src/modules/departments/department-organizational-level.defaults.js";
 
 const prisma = new PrismaClient();
 
@@ -101,16 +102,8 @@ async function seed() {
     }
     const companyId = company.id;
 
-    const levelSpecs = [
-      ["BOARD", "هیئت‌مدیره", 1],
-      ["CEO", "مدیرعامل", 2],
-      ["VP", "معاونت", 3],
-      ["MANAGEMENT", "مدیریت", 4],
-      ["SUPERVISION", "سرپرستی", 5],
-      ["SPECIALIST", "کارشناسی", 6],
-    ];
     const levels = {};
-    for (const [code, name, rank] of levelSpecs) {
+    for (const { code, name, rank } of DEFAULT_DEPARTMENT_ORGANIZATIONAL_LEVELS) {
       levels[code] = await tx.departmentOrganizationalLevel.upsert({
         where: { companyId_code: { companyId, code } },
         create: { companyId, code, name, rank, isActive: true, description: `سطح سازمانی ${name}` },
@@ -197,6 +190,7 @@ async function seed() {
       ["ACCOUNTANT", "کارشناس حسابداری", "FINANCE", "L1", "اجرای امور حسابداری", "ثبت و گزارش عملیات مالی", 3],
       ["CTO", "مدیر فناوری", "TECH", "L4", "هدایت فناوری و معماری سازمانی", "توسعه توانمندی‌های فناوری شرکت", 10],
       ["BACKEND-DEVELOPER", "توسعه‌دهنده Backend", "TECH", "L1", "توسعه سرویس‌های سمت سرور", "پیاده‌سازی API و منطق کسب‌وکار", 3],
+      ["SYSTEM-ANALYST", "تحلیلگر سیستم", "TECH", "L2", "تحلیل نیازمندی‌ها و طراحی فرایند", "همکاری با ذی‌نفعان برای شفاف‌سازی نیازها", 4],
       ["FRONTEND-DEVELOPER", "توسعه‌دهنده Frontend", "TECH", "L1", "توسعه رابط‌های کاربری وب", "پیاده‌سازی تجربه کاربری واکنش‌گرا", 3],
       ["QA-SPECIALIST", "کارشناس تضمین کیفیت", "TECH", "L1", "اطمینان از کیفیت نرم‌افزار", "طراحی و اجرای آزمون‌های نرم‌افزار", 3],
       ["SALES-SPECIALIST", "کارشناس فروش", "COMMERCIAL", "L1", "توسعه فروش و روابط مشتریان", "شناسایی نیاز و بستن قراردادهای سازمانی", 3],
@@ -226,6 +220,8 @@ async function seed() {
       ["CTO", "مدیر فناوری", "IT-VP", "CTO", "MANAGERIAL", "TOP", "CTO"],
       ["SOFTWARE-MANAGER", "مدیر توسعه نرم‌افزار", "SOFTWARE-MGMT", "CTO", "MANAGERIAL", "MIDDLE", null],
       ["BACKEND-DEVELOPER", "توسعه‌دهنده Backend", "BACKEND", "BACKEND-DEVELOPER", "EXPERT", "FIRST_LINE", "BACKEND-DEVELOPER"],
+      ["SOFTWARE-DEV-SPECIALIST", "کارشناس توسعه نرم‌افزار", "SOFTWARE-MGMT", "BACKEND-DEVELOPER", "EXPERT", "FIRST_LINE", "BACKEND-DEVELOPER"],
+      ["SOFTWARE-DEV-SUPERVISOR", "سرپرست توسعه نرم‌افزار", "SOFTWARE-MGMT", "CTO", "SUPERVISORY", "FIRST_LINE", null],
       ["FRONTEND-DEVELOPER", "توسعه‌دهنده Frontend", "FRONTEND", "FRONTEND-DEVELOPER", "EXPERT", "FIRST_LINE", "FRONTEND-DEVELOPER"],
       ["QA-SPECIALIST", "کارشناس تست نرم‌افزار", "QA", "QA-SPECIALIST", "EXPERT", "FIRST_LINE", "QA-SPECIALIST"],
       ["SALES-MANAGER", "مدیر فروش", "ENTERPRISE-SALES", "SALES-SPECIALIST", "MANAGERIAL", "MIDDLE", null],
@@ -242,32 +238,18 @@ async function seed() {
           departmentId: departments[deptCode].id,
           positionType, managementLevel,
           isManagerial: positionType === "MANAGERIAL" || positionType === "SUPERVISORY",
-          capacity: code === "BACKEND-DEVELOPER" ? 2 : 1,
+          capacity: 1,
           status: "ACTIVE",
           description: `پست ${title} در واحد ${departments[deptCode].name}`,
         },
         update: {
           title, departmentId: departments[deptCode].id, positionType, managementLevel,
           isManagerial: positionType === "MANAGERIAL" || positionType === "SUPERVISORY",
-          capacity: code === "BACKEND-DEVELOPER" ? 2 : 1,
+          capacity: 1,
           status: "ACTIVE",
           description: `پست ${title} در واحد ${departments[deptCode].name}`,
         },
       });
-      if (jobRequirementCode) {
-        const existing = await tx.positionJobRequirement.findFirst({
-          where: { companyId, positionId: positions[code].id, jobId: jobs[jobRequirementCode].id, validTo: null },
-        });
-        if (!existing) {
-          await tx.positionJobRequirement.create({
-            data: {
-              companyId, positionId: positions[code].id, jobId: jobs[jobRequirementCode].id,
-              isPrimary: true, validFrom: date("2025-01-01"), requiredExperience: jobs[jobRequirementCode].minimumExperience,
-              allocationPercentage: decimal(100), description: `الزامات شغلی معتبر برای پست ${title}`,
-            },
-          });
-        }
-      }
     }
 
     for (const deptCode of ["CEO-OFFICE", "PEOPLE-VP", "HR-MGMT", "FINANCE-MGMT", "IT-VP", "SOFTWARE-MGMT", "SALES-VP", "MARKETING-VP"]) {
@@ -292,7 +274,10 @@ async function seed() {
       ["HR-VP", "HR-MANAGER"], ["HR-MANAGER", "HR-LEAD"], ["HR-LEAD", "HR-SPECIALIST"],
       ["HR-LEAD", "RECRUITER"], ["HR-LEAD", "TRAINER"], ["HR-VP", "VACANT-OD-MANAGER"],
       ["FINANCE-VP", "FINANCE-MANAGER"], ["FINANCE-MANAGER", "ACCOUNTANT"],
-      ["IT-VP", "CTO"], ["CTO", "SOFTWARE-MANAGER"], ["SOFTWARE-MANAGER", "BACKEND-DEVELOPER"],
+      ["IT-VP", "CTO"], ["CTO", "SOFTWARE-MANAGER"],
+      ["SOFTWARE-MANAGER", "SOFTWARE-DEV-SPECIALIST"],
+      ["SOFTWARE-MANAGER", "SOFTWARE-DEV-SUPERVISOR"],
+      ["SOFTWARE-MANAGER", "BACKEND-DEVELOPER"],
       ["SOFTWARE-MANAGER", "FRONTEND-DEVELOPER"], ["SOFTWARE-MANAGER", "QA-SPECIALIST"],
       ["SALES-MANAGER", "SALES-SPECIALIST"],
     ];
@@ -322,7 +307,7 @@ async function seed() {
       ["ratoor.finmgr", "کامران", "نوری", "مدیر مالی", "FINANCE-MANAGER", "FINANCE-MANAGER"],
       ["ratoor.accountant", "مریم", "فتاحی", "کارشناس حسابداری", "ACCOUNTANT", "ACCOUNTANT"],
       ["ratoor.cto", "رضا", "مهرآبادی", "مدیر فناوری", "CTO", "CTO"],
-      ["ratoor.backend", "علیرضا", "جعفری", "توسعه‌دهنده بک‌اند", "BACKEND-DEVELOPER", "BACKEND-DEVELOPER"],
+      ["ratoor.backend", "علیرضا", "جعفری", "توسعه‌دهنده بک‌اند", "SOFTWARE-DEV-SUPERVISOR", "SYSTEM-ANALYST"],
       ["ratoor.frontend", "نگار", "تهرانی", "توسعه‌دهنده فرانت‌اند", "FRONTEND-DEVELOPER", "FRONTEND-DEVELOPER"],
       ["ratoor.qa", "هومن", "خسروی", "کارشناس تست نرم‌افزار", "QA-SPECIALIST", "QA-SPECIALIST"],
       ["ratoor.sales", "فرزاد", "میرزایی", "کارشناس فروش", "SALES-SPECIALIST", "SALES-SPECIALIST"],
@@ -367,29 +352,84 @@ async function seed() {
         });
       }
 
+      const workDepartmentId =
+        username === "ratoor.backend"
+          ? departments["SOFTWARE-MGMT"].id
+          : positions[positionCode].departmentId;
+      const positionStart =
+        username === "ratoor.backend" ? date("2025-09-23") : date("2025-01-01");
       const positionAssignment = await tx.employeePositionAssignment.findFirst({
-        where: { companyId, employeeId: employee.id, positionId: positions[positionCode].id, isPrimary: true, deletedAt: null },
+        where: {
+          companyId,
+          employeeId: employee.id,
+          positionId: positions[positionCode].id,
+          deletedAt: null,
+        },
       });
-      const workDepartmentId = username === "ratoor.backend"
-        ? departments["IT-VP"].id
-        : positions[positionCode].departmentId;
       if (positionAssignment) {
         await tx.employeePositionAssignment.update({
           where: { id: positionAssignment.id },
-          data: { companyId, workDepartmentId, assignmentType: "PRIMARY", isPrimary: true, startDate: date("2025-01-01"), endDate: null, status: "ACTIVE", allocationPercentage: decimal(100), deletedAt: null },
+          data: {
+            companyId,
+            workDepartmentId,
+            assignmentType: "PRIMARY",
+            isPrimary: true,
+            startDate: positionStart,
+            endDate: null,
+            status: "ACTIVE",
+            allocationPercentage: decimal(100),
+            deletedAt: null,
+          },
         });
       } else {
         await tx.employeePositionAssignment.create({
-          data: { companyId, employeeId: employee.id, positionId: positions[positionCode].id, workDepartmentId, assignmentType: "PRIMARY", isPrimary: true, startDate: date("2025-01-01"), status: "ACTIVE", allocationPercentage: decimal(100) },
+          data: {
+            companyId,
+            employeeId: employee.id,
+            positionId: positions[positionCode].id,
+            workDepartmentId,
+            assignmentType: "PRIMARY",
+            isPrimary: true,
+            startDate: positionStart,
+            status: "ACTIVE",
+            allocationPercentage: decimal(100),
+          },
         });
       }
 
+      const jobStart =
+        username === "ratoor.backend" ? date("2025-07-23") : date("2025-01-01");
       const jobAssignment = await tx.employeeJobAssignment.findFirst({
-        where: { companyId, employeeId: employee.id, jobId: jobs[jobCode].id, isPrimary: true, endDate: null },
+        where: {
+          companyId,
+          employeeId: employee.id,
+          jobId: jobs[jobCode].id,
+          endDate: null,
+        },
       });
-      if (!jobAssignment) {
+      if (jobAssignment) {
+        await tx.employeeJobAssignment.update({
+          where: { id: jobAssignment.id },
+          data: {
+            isPrimary: true,
+            proficiencyLevel: index < 5 ? "ADVANCED" : "INTERMEDIATE",
+            startDate: jobStart,
+            status: "ACTIVE",
+            description: `انتساب شغلی ${roleName}`,
+          },
+        });
+      } else {
         await tx.employeeJobAssignment.create({
-          data: { companyId, employeeId: employee.id, jobId: jobs[jobCode].id, isPrimary: true, proficiencyLevel: index < 5 ? "ADVANCED" : "INTERMEDIATE", startDate: date("2025-01-01"), status: "ACTIVE", description: `انتساب شغلی ${roleName}` },
+          data: {
+            companyId,
+            employeeId: employee.id,
+            jobId: jobs[jobCode].id,
+            isPrimary: true,
+            proficiencyLevel: index < 5 ? "ADVANCED" : "INTERMEDIATE",
+            startDate: jobStart,
+            status: "ACTIVE",
+            description: `انتساب شغلی ${roleName}`,
+          },
         });
       }
 
@@ -400,20 +440,53 @@ async function seed() {
       });
     }
 
-    // A valid secondary and a future assignment demonstrate supported assignment scenarios.
-    const specialist = employees["ratoor.specialist"];
-    const specialistSecondary = await tx.employeePositionAssignment.findFirst({
-      where: { companyId, employeeId: specialist.id, positionId: positions["VACANT-OD-MANAGER"].id, isPrimary: false },
+    const ali = employees["ratoor.backend"];
+    const aliEndedPosition = await tx.employeePositionAssignment.findFirst({
+    where: {
+      companyId,
+      employeeId: ali.id,
+      positionId: positions["SOFTWARE-DEV-SPECIALIST"].id,
+    },
+  });
+  if (!aliEndedPosition) {
+    await tx.employeePositionAssignment.create({
+      data: {
+        companyId,
+        employeeId: ali.id,
+        positionId: positions["SOFTWARE-DEV-SPECIALIST"].id,
+        workDepartmentId: departments["SOFTWARE-MGMT"].id,
+        assignmentType: "PRIMARY",
+        isPrimary: false,
+        startDate: date("2023-03-21"),
+        endDate: date("2025-09-22"),
+        status: "ENDED",
+        allocationPercentage: decimal(100),
+      },
     });
-    if (!specialistSecondary) {
-      await tx.employeePositionAssignment.create({
-        data: {
-          companyId, employeeId: specialist.id, positionId: positions["VACANT-OD-MANAGER"].id,
-          workDepartmentId: departments["OD-MGMT"].id, assignmentType: "TEMPORARY", isPrimary: false,
-          startDate: date("2026-02-01"), endDate: date("2026-06-30"), status: "ACTIVE", allocationPercentage: decimal(20),
-        },
-      });
-    }
+  }
+
+  const aliEndedJob = await tx.employeeJobAssignment.findFirst({
+    where: {
+      companyId,
+      employeeId: ali.id,
+      jobId: jobs["BACKEND-DEVELOPER"].id,
+    },
+  });
+  if (!aliEndedJob) {
+    await tx.employeeJobAssignment.create({
+      data: {
+        companyId,
+        employeeId: ali.id,
+        jobId: jobs["BACKEND-DEVELOPER"].id,
+        isPrimary: false,
+        proficiencyLevel: "INTERMEDIATE",
+        startDate: date("2023-03-21"),
+        endDate: date("2025-07-22"),
+        status: "INACTIVE",
+        description: "سابقهٔ برنامه‌نویسی بک‌اند",
+      },
+    });
+  }
 
     // Vacant position and ended/future sample assignments remain visible in data.
     const recruiterPosition = await tx.employeePositionAssignment.findFirst({
@@ -546,6 +619,7 @@ async function seed() {
       }
     }
 
+    const specialist = employees["ratoor.specialist"];
     const specialistPersonCompetency = competencies["HR-ANALYTICS"];
     const specialistExpected = await level("HR-ANALYTICS", 3);
     const existingPersonCompetency = await tx.personCompetency.findFirst({

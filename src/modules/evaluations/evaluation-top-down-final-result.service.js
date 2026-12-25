@@ -8,7 +8,7 @@ import {
   upsertDraftEvaluationResult,
 } from "./evaluation-result.service.js";
 import { loadAssignmentForParticipation } from "./evaluation-participation.authorization.js";
-import { packGenerativeUiResponseBlocks } from "./evaluation-assignment-ai-response-storage.js";
+import { buildFinalGoalEvaluationGenerativePayload } from "./evaluation-goal-analysis-ui.service.js";
 import { EVALUATION_ASSIGNMENT_AI_PROVIDER_ERROR_USER_MESSAGE } from "./evaluation-assignment-ai-provider-error-copy.js";
 
 const formatSynthesisReportForChat = (report) => {
@@ -42,17 +42,17 @@ const formatSynthesisReportForChat = (report) => {
   return lines.join("\n").trim();
 };
 
-const buildChatPayloadFromReport = (report) => {
+const buildChatPayloadFromReport = (report, { schema, responses } = {}) => {
+  const generative = buildFinalGoalEvaluationGenerativePayload({
+    report,
+    schema,
+    responses,
+  });
+  if (generative.responseBlocks) {
+    return generative;
+  }
   const content = formatSynthesisReportForChat(report);
-  return {
-    content,
-    responseBlocks: packGenerativeUiResponseBlocks({
-      wireMessage: {
-        blocks: [{ type: "text", content: { text: content } }],
-      },
-      legacyBlocks: [],
-    }),
-  };
+  return { content, responseBlocks: null };
 };
 
 /**
@@ -81,6 +81,11 @@ export const runTopDownFinalEvaluationSynthesisAndPublish = async (
     );
   }
 
+  const finalFormRow = await prisma.evaluationFormResponse.findFirst({
+    where: { companyId, assignmentId },
+    include: { formSnapshot: true },
+  });
+
   const existing = await getEvaluationResultForAssignment(prisma, {
     companyId,
     assignmentId,
@@ -94,7 +99,14 @@ export const runTopDownFinalEvaluationSynthesisAndPublish = async (
       goalAlignmentNarrative: existing.publishedSnapshot.goalAlignmentNarrative,
       overallNarrative: existing.publishedSnapshot.overallNarrative,
     };
-    return { ...buildChatPayloadFromReport(report), alreadyPublished: true };
+    return {
+      ...buildChatPayloadFromReport(report, {
+        schema: finalFormRow?.formSnapshot?.schema,
+        responses:
+          finalFormRow?.submittedResponsesSnapshot ?? finalFormRow?.responses,
+      }),
+      alreadyPublished: true,
+    };
   }
 
   const inputSnapshot = await buildEvaluationAnalysisInputSnapshot(prisma, {
@@ -158,7 +170,11 @@ export const runTopDownFinalEvaluationSynthesisAndPublish = async (
   });
 
   return {
-    ...buildChatPayloadFromReport(report),
+    ...buildChatPayloadFromReport(report, {
+      schema: finalFormRow?.formSnapshot?.schema,
+      responses:
+        finalFormRow?.submittedResponsesSnapshot ?? finalFormRow?.responses,
+    }),
     alreadyPublished: false,
   };
 };

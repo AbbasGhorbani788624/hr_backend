@@ -11,6 +11,7 @@ import {
   writeAuditEvent,
   writeFailedAuditEvent,
 } from "../audit-logs/audit-log.service.js";
+import { ensureDefaultOrganizationalLevels } from "../../departments/organizational-level.service.js";
 
 const companySelect = {
   id: true,
@@ -368,6 +369,8 @@ export const createCompanyWithAdmin = async (
         data: companyData,
         select: companySelect,
       });
+
+      await ensureDefaultOrganizationalLevels(tx, company.id);
 
       let admin;
       if (adminInput) {

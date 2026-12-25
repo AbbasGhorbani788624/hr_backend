@@ -159,6 +159,23 @@ export const createAdminPositionAssignment = async (
         throw createError("پست انتخاب‌شده پیدا نشد یا فعال نیست", 400, "INVALID_POSITION");
       }
 
+      const conflictingActive = await tx.employeePositionAssignment.findFirst({
+        where: {
+          companyId,
+          employeeId,
+          status: "ACTIVE",
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (conflictingActive) {
+        throw createError(
+          "کارمند هم‌اکنون پست فعال دارد؛ برای تغییر پست از مسیر «تغییر پست» استفاده کنید",
+          409,
+          "POSITION_ASSIGNMENT_USE_CHANGE_ENDPOINT",
+        );
+      }
+
       const isPrimary = input.isPrimary ?? false;
       if (isPrimary) {
         await demoteOverlappingPrimaryPositionAssignments(

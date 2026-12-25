@@ -35,6 +35,11 @@ export const remove = async (request, reply) => {
     request.server.prisma,
     request.auth.companyId,
     request.params.id,
+    { actorUserId: request.auth.userId },
   );
-  return success(reply, result, "نوع شغل حذف شد");
+  const message =
+    result.lifecycle === "deactivated"
+      ? "خانواده شغل غیرفعال شد (سوابق حفظ شد)"
+      : "خانواده شغل به‌صورت دائمی حذف شد";
+  return success(reply, result, message);
 };

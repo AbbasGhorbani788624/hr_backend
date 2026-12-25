@@ -8,10 +8,11 @@ import { assertAssignmentFinalPhaseOpen } from "./evaluation-final-phase.js";
 import {
   assertInternalUserMaySubmitFinalForm,
   getFinalFormSubmitterRole,
+  resolveFinalFormPolicy,
 } from "./evaluation-final-form.rules.js";
-import { generateTopDownFinalFormWithAi } from "./evaluation-final-form-ai.service.js";
-import { createFinalFormDraftFromSnapshot } from "./evaluation-final-bootstrap.service.js";
+import { createGoalDerivedFinalFormSnapshot } from "./evaluation-final-goal-form-create.service.js";
 import {
+  assertActorIsAssignmentEvaluatee,
   assertActorIsAssignmentEvaluator,
   assertInternalEmployeeEvaluator,
   loadAssignmentForParticipation,
@@ -38,9 +39,16 @@ const assertActorIsFinalSubmitter = async (
   assignment,
 ) => {
   assertInternalUserMaySubmitFinalForm(assignment);
+  const submitterRole = getFinalFormSubmitterRole(assignment);
+  if (submitterRole === "EVALUATEE") {
+    await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
+    return;
+  }
   assertInternalEmployeeEvaluator(assignment);
   await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
 };
+
+export { createGoalDerivedFinalFormSnapshot } from "./evaluation-final-goal-form-create.service.js";
 
 export const getFinalFormForAssignment = async (
   prisma,
@@ -55,23 +63,29 @@ export const getFinalFormForAssignment = async (
 
 export const generateTopDownFinalForm = async (
   prisma,
-  { companyId, assignmentId, userId, userPrompt, env, fetchImpl },
+  {
+    companyId,
+    assignmentId,
+    userId,
+    userPrompt,
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+  },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
   assertAssignmentFinalPhaseOpen(assignment);
-  if (assignment.relationship !== "TOP_DOWN") {
+  const policy = resolveFinalFormPolicy(assignment);
+  if (policy.formStrategy !== "GOAL_DERIVED") {
     throw createError(
-      "تولید AI فقط برای TOP_DOWN مجاز است",
+      "تولید فرم مبتنی بر اهداف فقط برای ارزیابی توسط مدیر / تفویض واحد مجاز است",
       422,
       "FINAL_FORM_AI_NOT_APPLICABLE",
     );
   }
-  await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
-  assertInternalUserMaySubmitFinalForm(assignment);
-  assertInternalEmployeeEvaluator(assignment);
+  await assertActorIsFinalSubmitter(prisma, userId, companyId, assignment);
 
   const existing = await loadFinalFormRow(prisma, { companyId, assignmentId });
   if (existing?.status === "SUBMITTED") {
@@ -88,43 +102,13 @@ export const generateTopDownFinalForm = async (
     throw createError("فرم نهایی قبلاً ایجاد شده است", 409, "FINAL_FORM_ALREADY_EXISTS");
   }
 
-  const aiResult = await generateTopDownFinalFormWithAi(prisma, {
+  const created = await createGoalDerivedFinalFormSnapshot(prisma, {
     companyId,
     assignment,
     userId,
     userPrompt,
     env,
     fetchImpl,
-  });
-
-  const created = await prisma.$transaction(async (tx) => {
-    const snapshot = await tx.evaluationFormSnapshot.create({
-      data: {
-        companyId,
-        assignmentId,
-        kind: "FINAL_EVALUATION",
-        formSource: "AI_GENERATED",
-        templateId: null,
-        templateVersion: null,
-        schema: aiResult.schema,
-      },
-    });
-
-    const response = await createFinalFormDraftFromSnapshot(tx, {
-      companyId,
-      assignmentId,
-      snapshotId: snapshot.id,
-      aiRunId: aiResult.aiRunId,
-      userId,
-    });
-
-    return tx.evaluationFormResponse.findFirst({
-      where: { id: response.id },
-      include: {
-        formSnapshot: true,
-        aiRun: { select: { id: true, status: true, kind: true } },
-      },
-    });
   });
 
   return mapFinalFormResponse(created);
@@ -209,7 +193,7 @@ export const submitFinalForm = async (
           requiredErrorCode: "FINAL_FORM_ANSWER_REQUIRED",
         });
 
-  const submitterRole = getFinalFormSubmitterRole(assignment.relationship);
+  const submitterRole = getFinalFormSubmitterRole(assignment);
   const now = new Date();
 
   const updated = await prisma.$transaction(async (tx) => {

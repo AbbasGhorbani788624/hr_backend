@@ -1,7 +1,9 @@
 import { success } from "../../utils/response.js";
 import {
   getPersonBasicProfile,
+  removePersonResume,
   updatePersonBasicProfile,
+  uploadPersonResume,
 } from "./person-basic.service.js";
 
 export const getBasic = async (request, reply) => {
@@ -19,4 +21,22 @@ export const updateBasic = async (request, reply) => {
     request.body,
   );
   return success(reply, result, "اطلاعات پایه با موفقیت ویرایش شد");
+};
+
+export const uploadResume = async (request, reply) => {
+  const file = await request.file();
+  const result = await uploadPersonResume(
+    request.server,
+    request.auth.userId,
+    file,
+  );
+  return success(reply, result, "رزومه با موفقیت بارگذاری شد");
+};
+
+export const deleteResume = async (request, reply) => {
+  const result = await removePersonResume(
+    request.server,
+    request.auth.userId,
+  );
+  return success(reply, result, "رزومه حذف شد");
 };

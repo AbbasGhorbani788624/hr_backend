@@ -37,8 +37,13 @@ const basicProperties = {
     anyOf: [{ type: "string", pattern: "^09[0-9]{9}$" }, { type: "null" }],
   },
 
+  email: {
+    type: "string",
+    format: "email",
+    maxLength: 255,
+  },
+
   description: nullableText(10000),
-  resume: nullableText(10000),
 
   employeeCode: {
     anyOf: [
@@ -125,5 +130,27 @@ export default async function personBasicRoutes(fastify) {
       preHandler: fastify.authenticate,
     },
     controller.updateBasic,
+  );
+
+  fastify.post(
+    "/resume",
+    {
+      schema: {
+        querystring: noQuery,
+      },
+      preHandler: fastify.authenticate,
+    },
+    controller.uploadResume,
+  );
+
+  fastify.delete(
+    "/resume",
+    {
+      schema: {
+        querystring: noQuery,
+      },
+      preHandler: fastify.authenticate,
+    },
+    controller.deleteResume,
   );
 }

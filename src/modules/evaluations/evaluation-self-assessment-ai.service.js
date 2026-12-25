@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { createError } from "../../errors/error.js";
 import { generateEvaluationDomainStructuredOutput } from "./evaluation-domain-ai-generate.service.js";
 import {
   markEvaluationAiRunCompleted,
+  markEvaluationAiRunFailed,
   markEvaluationAiRunFailedWithCode,
 } from "./evaluation-ai-run.helpers.js";
-import { validateQuestionConfig } from "./evaluation-form-question.validation.js";
 import {
   assertSelfAssessmentFormAiContextShape,
   buildSelfAssessmentFormAiContext,
@@ -14,59 +13,28 @@ import {
   logSelfAssessmentFormAiFailure,
   summarizeSelfAssessmentFormProviderResult,
 } from "./evaluation-self-assessment-form-ai-log.js";
+import { buildGoalAlignedSelfAssessmentSchemaFromAiPrompts } from "./evaluation-self-assessment-goal-form.service.js";
 
 const STRUCTURED_OUTPUT_NAME = "submit_self_assessment_form";
-const PROMPT_VERSION = "evaluation-self-assessment-v2";
+const PROMPT_VERSION = "evaluation-self-assessment-v3-goal-prompts";
 const REQUEST_TIMEOUT_MS = 90_000;
-const MAX_OUTPUT_TOKENS = 4096;
+const MAX_OUTPUT_TOKENS = 2048;
 
-const questionTypes = [
-  "TEXT",
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "YES_NO",
-  "RATING_SCALE",
-];
-
-const questionSchema = {
+const buildFormJsonSchema = (goalCount) => ({
   type: "object",
   additionalProperties: false,
-  required: ["questionType", "prompt", "required"],
-  properties: {
-    questionType: { type: "string", enum: questionTypes },
-    prompt: { type: "string", minLength: 1, maxLength: 2000 },
-    required: { type: "boolean" },
-    config: { type: "object" },
-  },
-};
-
-const formJsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["title", "questions"],
+  required: ["title", "goalQuestionPrompts"],
   properties: {
     title: { type: "string", minLength: 1, maxLength: 300 },
-    questions: {
+    goalQuestionPrompts: {
       type: "array",
-      minItems: 3,
-      maxItems: 15,
-      items: questionSchema,
+      minItems: goalCount,
+      maxItems: goalCount,
+      items: { type: "string", minLength: 1, maxLength: 2000 },
     },
+    supplementaryPrompt: { type: "string", minLength: 1, maxLength: 500 },
   },
-};
-
-const normalizeAiQuestions = (rawQuestions) =>
-  rawQuestions.map((q, index) => {
-    const config = validateQuestionConfig(q.questionType, q.config ?? {});
-    return {
-      id: randomUUID(),
-      sortOrder: index,
-      questionType: q.questionType,
-      prompt: String(q.prompt).trim(),
-      required: q.required !== false,
-      config,
-    };
-  });
+});
 
 export const generateSelfAssessmentFormWithAi = async (
   prisma,
@@ -81,6 +49,11 @@ export const generateSelfAssessmentFormWithAi = async (
     fetchImpl = globalThis.fetch,
   },
 ) => {
+  const goals = Array.isArray(lockedGoals) ? lockedGoals : [];
+  if (!goals.length) {
+    throw createError("هدف قفل‌شده وجود ندارد", 422, "GOALS_REQUIRED");
+  }
+
   const inputSnapshot = assertSelfAssessmentFormAiContextShape(
     buildSelfAssessmentFormAiContext({
       lockedGoals,
@@ -102,14 +75,19 @@ export const generateSelfAssessmentFormWithAi = async (
     },
   });
 
-  const systemPrompt = `You design an initial self-assessment form (خودارزیابی اولیه) for a 360 evaluation.
-You receive a single JSON context object. subjectRole is always EVALUATEE: the self-assessment is about that person only.
-Use lockedGoals, org (work unit, position title, job title), and evaluateeNote when present.
-evaluateeNote may include the evaluatee's own chat messages from the shared thread; honor specific requests there.
-If evaluateeNote is null, still produce 4-8 varied questions (text, rating scale, yes/no, choices) aligned with the goals.
-messageSenderRole identifies who requested generation; do not confuse the sender with the subject.
-All user-facing form text in Persian. Return only via ${STRUCTURED_OUTPUT_NAME}.
-Question config contract: TEXT and YES_NO use {} or omit config. SINGLE_CHOICE/MULTIPLE_CHOICE use config.options as Persian strings or {label} objects (at least 2). RATING_SCALE use config.min and config.max integers, or config.levels as {value, label}[] (not options).`;
+  const goalCount = goals.length;
+  const systemPrompt = `You write Persian self-assessment question text (خودارزیابی اولیه) for a 360 evaluation.
+You receive JSON context with lockedGoals (performance goals already agreed and locked). subjectRole is always EVALUATEE.
+Return ONLY via ${STRUCTURED_OUTPUT_NAME}.
+
+Rules:
+- goalQuestionPrompts MUST have exactly ${goalCount} strings, same order as lockedGoals.
+- Each string is the full question prompt for that goal: refer to the goal title and successCriteria naturally; ask the evaluatee to rate their own performance on that goal using the agreed scale (do NOT invent scale labels or options in the text).
+- Do NOT add extra goals or merge goals. One prompt per locked goal.
+- supplementaryPrompt: one optional Persian label for a single optional free-text field at the end (default idea: توضیحات تکمیلی). Keep it short.
+- title: short Persian form title (e.g. خودارزیابی).
+- Use evaluateeNote when present for tone or emphasis only; never change the number of goals.
+- All user-facing text in Persian.`;
 
   const userMessage = JSON.stringify(inputSnapshot, null, 2);
 
@@ -127,8 +105,9 @@ Question config contract: TEXT and YES_NO use {} or omit config. SINGLE_CHOICE/M
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       structuredOutput: {
         name: STRUCTURED_OUTPUT_NAME,
-        description: "Self-assessment form definition for evaluatee.",
-        inputSchema: formJsonSchema,
+        description:
+          "Self-assessment goal question prompts (rating options are applied server-side).",
+        inputSchema: buildFormJsonSchema(goalCount),
       },
     });
   } catch (error) {
@@ -148,7 +127,7 @@ Question config contract: TEXT and YES_NO use {} or omit config. SINGLE_CHOICE/M
   }
 
   const structured = providerResult?.structuredOutput;
-  if (!structured?.questions?.length) {
+  if (!structured?.goalQuestionPrompts?.length) {
     logSelfAssessmentFormAiFailure("empty_structured_output", {
       companyId,
       assignmentId: assignment.id,
@@ -166,11 +145,15 @@ Question config contract: TEXT and YES_NO use {} or omit config. SINGLE_CHOICE/M
     });
   }
 
-  let questions;
+  let schema;
   try {
-    questions = normalizeAiQuestions(structured.questions);
+    schema = buildGoalAlignedSelfAssessmentSchemaFromAiPrompts(goals, {
+      title: structured.title,
+      goalQuestionPrompts: structured.goalQuestionPrompts,
+      supplementaryPrompt: structured.supplementaryPrompt,
+    });
   } catch (error) {
-    logSelfAssessmentFormAiFailure("normalize_questions_failed", {
+    logSelfAssessmentFormAiFailure("merge_goal_prompts_failed", {
       companyId,
       assignmentId: assignment.id,
       aiRunId: aiRun.id,
@@ -183,11 +166,11 @@ Question config contract: TEXT and YES_NO use {} or omit config. SINGLE_CHOICE/M
     await markEvaluationAiRunFailed(prisma, aiRun.id, error);
     throw error;
   }
+
   const frozenSchema = {
-    title: String(structured.title ?? "خودارزیابی اولیه").trim(),
+    ...schema,
     aiRunId: aiRun.id,
     promptVersion: PROMPT_VERSION,
-    questions,
   };
 
   await markEvaluationAiRunCompleted(prisma, aiRun.id, {

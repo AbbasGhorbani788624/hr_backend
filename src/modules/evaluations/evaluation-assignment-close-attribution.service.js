@@ -11,11 +11,13 @@ export const buildAssignmentCloseAttribution = ({
   closeReason,
   evaluateeLabel,
   evaluatorLabel,
+  selfAssessmentSubmitted = false,
 }) => {
   if (closeReason === "INITIAL_GOAL_AGREEMENT_EXPIRED") {
     const submitted = Boolean(assignment?.goalsSubmittedForAgreementAt);
     const evaluateeOk = Boolean(assignment?.evaluateeGoalsApprovedAt);
     const evaluatorOk = Boolean(assignment?.evaluatorGoalsApprovedAt);
+    const adminOk = Boolean(assignment?.companyAdminGoalsApprovedAt);
 
     if (!submitted) {
       return {
@@ -25,29 +27,44 @@ export const buildAssignmentCloseAttribution = ({
           "برای جلوگیری از بسته‌شدن تخصیص، ارزیاب باید پس از پیشنهاد هوش مصنوعی، اهداف را برای توافق ارسال می‌کرد.",
       };
     }
-    if (!evaluateeOk && !evaluatorOk) {
+    if (!evaluatorOk && !adminOk && !evaluateeOk) {
       return {
-        responsiblePartyLine: `مسئول تأخیر: ${roleFa("EVALUATEE")} (${evaluateeLabel ?? "—"}) و ${roleFa("EVALUATOR")} (${evaluatorLabel ?? "—"}) — هیچ‌کدام اهداف را تأیید نکردند.`,
+        responsiblePartyLine: `مسئول تأخیر: ${roleFa("EVALUATEE")} (${evaluateeLabel ?? "—"})، ${roleFa("EVALUATOR")} (${evaluatorLabel ?? "—"}) و مدیرعامل — هیچ‌کدام اهداف را تأیید نکردند.`,
         detailLine:
-          "پس از ارسال اهداف برای توافق، تأیید هر دو طرف تا پایان مهلت مرحله آغاز لازم بود.",
-      };
-    }
-    if (!evaluateeOk) {
-      return {
-        responsiblePartyLine: `مسئول تأخیر: ${roleFa("EVALUATEE")}${evaluateeLabel ? ` (${evaluateeLabel})` : ""} — تأیید اهداف انجام نشد.`,
-        detailLine: "ارزیاب اهداف را ارسال کرده بود؛ تأیید ارزیابی‌شونده تا پایان مهلت انجام نشد.",
+          "پس از ارسال اهداف برای توافق، تأیید ارزیاب، مدیرعامل و ارزیابی‌شونده تا پایان مهلت مرحله آغاز لازم بود.",
       };
     }
     if (!evaluatorOk) {
       return {
         responsiblePartyLine: `مسئول تأخیر: ${roleFa("EVALUATOR")}${evaluatorLabel ? ` (${evaluatorLabel})` : ""} — تأیید اهداف انجام نشد.`,
-        detailLine: "ارزیابی‌شونده تأیید کرده بود؛ تأیید ارزیاب تا پایان مهلت انجام نشد.",
+        detailLine: "اهداف برای توافق ارسال شده بود؛ تأیید ارزیاب تا پایان مهلت انجام نشد.",
+      };
+    }
+    if (!adminOk) {
+      return {
+        responsiblePartyLine: "مسئول تأخیر: مدیر شرکت — تأیید اهداف انجام نشد.",
+        detailLine:
+          "ارزیاب اهداف را تأیید کرده بود؛ تأیید مدیر شرکت تا پایان مهلت مرحله آغاز انجام نشد و تخصیص بسته شد.",
+      };
+    }
+    if (!evaluateeOk) {
+      return {
+        responsiblePartyLine: `مسئول تأخیر: ${roleFa("EVALUATEE")}${evaluateeLabel ? ` (${evaluateeLabel})` : ""} — تأیید اهداف انجام نشد.`,
+        detailLine:
+          "ارزیاب و مدیرعامل تأیید کرده بودند؛ تأیید ارزیابی‌شونده تا پایان مهلت انجام نشد.",
+      };
+    }
+    if (!selfAssessmentSubmitted) {
+      return {
+        responsiblePartyLine: `مسئول تأخیر: ${roleFa("EVALUATEE")}${evaluateeLabel ? ` (${evaluateeLabel})` : ""} — خودارزیابی اجباری ارسال نشد.`,
+        detailLine:
+          "اهداف قفل و توافق سه‌طرفه تکمیل شده بود؛ ارزیابی‌شونده باید تا پایان مهلت مرحله آغاز فرم خودارزیابی را در چت تکمیل و ارسال می‌کرد.",
       };
     }
     return {
       responsiblePartyLine:
         "توافق اهداف تا پایان مهلت مرحله آغاز به‌طور کامل نهایی نشد.",
-      detailLine: "تأییدها ثبت شده بود اما قفل اهداف یا شرایط دوره تکمیل نشد.",
+      detailLine: "تأییدها ثبت شده بود اما شرایط خروج از مرحله اولیه تکمیل نشد.",
     };
   }
 

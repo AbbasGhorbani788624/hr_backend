@@ -11,6 +11,12 @@ export const evaluationNotificationDedupeKey = {
     `eval:goals-approved-by:${assignmentId}:${approverRole}`,
   goalsFullyLocked: (assignmentId, userId) =>
     `eval:goals-locked:${assignmentId}:${userId}`,
+  goalsEvaluateeFinalApprovalPending: (assignmentId, submitBatch) =>
+    `eval:goals-evaluatee-final:${assignmentId}:${submitBatch}`,
+  goalsAdminPendingAfterEvaluator: (assignmentId, submitBatch) =>
+    `eval:goals-admin-after-evaluator:${assignmentId}:${submitBatch}`,
+  goalsAdminApprovalReminder: (assignmentId, daysBefore, deadlineDayIso) =>
+    `eval:goals-admin-reminder:${assignmentId}:${daysBefore}:${deadlineDayIso}`,
   deadlineReminder: (assignmentId, phase, deadlineDayIso) =>
     `eval:deadline-reminder:${assignmentId}:${phase}:${deadlineDayIso}`,
   assignmentExpired: (assignmentId, userId, closeReason) =>

@@ -1,7 +1,7 @@
 import { formatEvaluationCloseReasonNotice } from "./evaluation-close-reason-copy.js";
 import { EVALUATION_ROLE_FA } from "./evaluation-notification-types.js";
 
-const cycleName = (name) => name?.trim() || "دوره ارزیابی";
+const cycleName = (name) => name?.trim() || "دوره مدیریت عملکرد";
 const phaseFa = { INITIAL: "آغاز دوره", DURING: "میانی", FINAL: "پایان دوره" };
 
 export const buildAssignmentCreatedCopy = ({

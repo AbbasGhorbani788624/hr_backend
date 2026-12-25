@@ -138,7 +138,7 @@ export const syncLockedEvaluationGoalsToEvaluateeProfile = async (
         where: { id: section.id },
         data: {
           description: cycleLabel
-            ? `اهداف عملکردی توافق‌شده — دوره ارزیابی: ${cycleLabel}`
+            ? `اهداف عملکردی توافق‌شده — دوره مدیریت عملکرد: ${cycleLabel}`
             : "اهداف عملکردی توافق‌شده در ارزیابی ۳۶۰",
         },
       });

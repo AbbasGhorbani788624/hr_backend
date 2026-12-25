@@ -96,7 +96,7 @@ export const notifyParticipantsForActivatedCycle = async (
   tx,
   { companyId, cycle, assignments },
 ) => {
-  const cycleName = cycle?.name ?? "دوره ارزیابی";
+  const cycleName = cycle?.name ?? "دوره مدیریت عملکرد";
   const userMap = await resolveUserIdsByEmployeeIds(
     tx,
     companyId,
@@ -113,7 +113,7 @@ export const notifyParticipantsForActivatedCycle = async (
       await createEvaluationNotification(tx, {
         companyId,
         userId: evaluateeUserId,
-        title: `شروع دوره ارزیابی «${cycleName}»`,
+        title: `شروع دوره مدیریت عملکرد «${cycleName}»`,
         body: `شما در دوره «${cycleName}» با نقش ${EVALUATION_ROLE_FA.EVALUATEE} ثبت شده‌اید. از کارتابل مشارکت وارد تخصیص خود شوید و مراحل را دنبال کنید.`,
         notificationType: EVALUATION_NOTIFICATION_TYPES.CYCLE_ACTIVATED,
         referenceType: "EVALUATION_ASSIGNMENT",
@@ -129,7 +129,7 @@ export const notifyParticipantsForActivatedCycle = async (
       await createEvaluationNotification(tx, {
         companyId,
         userId: evaluatorUserId,
-        title: `شروع دوره ارزیابی «${cycleName}»`,
+        title: `شروع دوره مدیریت عملکرد «${cycleName}»`,
         body: `شما در دوره «${cycleName}» با نقش ${EVALUATION_ROLE_FA.EVALUATOR} ثبت شده‌اید. از کارتابل مشارکت تخصیص‌های مربوط را ببینید.`,
         notificationType: EVALUATION_NOTIFICATION_TYPES.CYCLE_ACTIVATED,
         referenceType: "EVALUATION_ASSIGNMENT",
@@ -155,7 +155,7 @@ export const notifyParticipantsForAssignmentCompleted = async (
     evaluatorEmployeeId,
   },
 ) => {
-  const name = cycleName ?? "دوره ارزیابی";
+  const name = cycleName ?? "دوره مدیریت عملکرد";
   const userMap = await resolveUserIdsByEmployeeIds(tx, companyId, [
     evaluateeEmployeeId,
     evaluatorEmployeeId,
@@ -260,6 +260,42 @@ export const notifyEvaluateeForGoalsSubmittedForAgreement = async (
   return 1;
 };
 
+/** Evaluatee may approve after evaluator + company admin (deduped per submit batch). */
+export const notifyEvaluateeGoalsReadyForFinalApproval = async (
+  tx,
+  {
+    companyId,
+    assignmentId,
+    evaluateeEmployeeId,
+    cycleName,
+    submitBatch,
+  },
+) => {
+  const userMap = await resolveUserIdsByEmployeeIds(tx, companyId, [
+    evaluateeEmployeeId,
+  ]);
+  const userId = userMap.get(evaluateeEmployeeId);
+  if (!userId) {
+    return 0;
+  }
+  const batch = submitBatch ?? "unknown";
+  const name = cycleName ?? "دوره مدیریت عملکرد";
+  const result = await createDedupedNotification(tx, {
+    companyId,
+    userId,
+    dedupeKey: evaluationNotificationDedupeKey.goalsEvaluateeFinalApprovalPending(
+      assignmentId,
+      batch,
+    ),
+    title: "اهداف آمادهٔ تأیید نهایی شما",
+    body: `ارزیاب و مدیر شرکت اهداف عملکردی شما در دوره «${name}» را تأیید کردند. لطفاً اهداف را بررسی و تأیید کنید.`,
+    notificationType: EVALUATION_NOTIFICATION_TYPES.GOALS_APPROVAL_PENDING,
+    referenceType: "EVALUATION_ASSIGNMENT",
+    referenceId: assignmentId,
+  });
+  return result.created ? 1 : 0;
+};
+
 export const notifyEvaluateeForPublishedResult = async (
   tx,
   {
@@ -277,7 +313,7 @@ export const notifyEvaluateeForPublishedResult = async (
     return 0;
   }
 
-  const name = cycleName ?? "دوره ارزیابی";
+  const name = cycleName ?? "دوره مدیریت عملکرد";
   await createEvaluationNotification(tx, {
     companyId,
     userId,
@@ -739,7 +775,7 @@ export const notifyGoalsFullyLocked = async (
     }
   }
 
-  const adminBody = `اهداف عملکردی تخصیص ارزیابی «${evaluateeLabel ?? "—"}» در دوره «${assignment.cycle?.name ?? "دوره ارزیابی"}» توسط ارزیاب و ارزیابی‌شونده تأیید و قفل شد.`;
+  const adminBody = `اهداف عملکردی تخصیص «${evaluateeLabel ?? "—"}» در دوره «${assignment.cycle?.name ?? "دوره مدیریت عملکرد"}» پس از تأیید ارزیاب، مدیر شرکت و ارزیابی‌شونده قفل شد.`;
   await notifyCompanyAdmins(tx, {
     companyId,
     title: "قفل اهداف عملکردی در ارزیابی",

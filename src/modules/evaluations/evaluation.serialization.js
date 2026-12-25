@@ -21,6 +21,9 @@ export const mapCycle = (row) => ({
     row.formTemplateByRelationship && typeof row.formTemplateByRelationship === "object"
       ? row.formTemplateByRelationship
       : undefined,
+  enabledRelationships: Array.isArray(row.enabledRelationships)
+    ? row.enabledRelationships
+    : undefined,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   assignmentCount: row._count?.assignments ?? undefined,
@@ -35,14 +38,25 @@ export const mapAssignment = (row) => ({
   closeReason: row.closeReason,
   closeReasonDetail: row.closeReasonDetail,
   closedAt: row.closedAt,
+  cycleParticipantId: row.cycleParticipantId,
   evaluateeEmployeeId: row.evaluateeEmployeeId,
   evaluatorEmployeeId: row.evaluatorEmployeeId,
   evaluatorExternalContactId: row.evaluatorExternalContactId,
   orgSnapshot: row.orgSnapshot,
   currentPhase: row.currentPhase,
+  goalsWorkflowStatus: row.goalsWorkflowStatus,
   goalsSubmittedForAgreementAt: row.goalsSubmittedForAgreementAt,
-  evaluateeGoalsApprovedAt: row.evaluateeGoalsApprovedAt,
   evaluatorGoalsApprovedAt: row.evaluatorGoalsApprovedAt,
+  evaluatorGoalsApprovedByUserId: row.evaluatorGoalsApprovedByUserId,
+  companyAdminGoalsApprovedAt: row.companyAdminGoalsApprovedAt,
+  companyAdminGoalsApprovedByUserId: row.companyAdminGoalsApprovedByUserId,
+  evaluateeGoalsApprovedAt: row.evaluateeGoalsApprovedAt,
+  evaluateeGoalsApprovedByUserId: row.evaluateeGoalsApprovedByUserId,
+  evaluateeGoalsApprovalNote: row.evaluateeGoalsApprovalNote,
+  evaluateeGoalsRejectedAt: row.evaluateeGoalsRejectedAt,
+  evaluateeGoalsRejectionReason: row.evaluateeGoalsRejectionReason,
+  goalsLockedAt: row.goalsLockedAt,
+  goalsLockRevisionFingerprint: row.goalsLockRevisionFingerprint,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   evaluatee: row.evaluatee

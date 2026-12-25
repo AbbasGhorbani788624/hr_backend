@@ -19,6 +19,7 @@ const assignmentRow = (overrides = {}) => ({
   currentPhase: "INITIAL",
   evaluateeGoalsApprovedAt: new Date("2026-01-01"),
   evaluatorGoalsApprovedAt: new Date("2026-01-02"),
+  companyAdminGoalsApprovedAt: new Date("2026-01-02"),
   cycle: { id: cycleId, name: "دوره ۱", initialEndsAt: new Date("2026-01-01") },
   ...overrides,
 });
@@ -34,6 +35,13 @@ const attachGoalCounts = (prisma, { unlocked = 0, locked = 1 } = {}) => {
       }
       return 0;
     },
+  };
+  return prisma;
+};
+
+const attachSelfAssessment = (prisma, status = "SUBMITTED") => {
+  prisma.evaluationSelfAssessment = {
+    findFirst: async () => (status ? { status } : null),
   };
   return prisma;
 };
@@ -61,8 +69,11 @@ const basePrisma = (overrides = {}) => {
   return prisma;
 };
 
-test("isInitialGoalsAgreementMet is true when goals locked and both approved (no self-assessment)", async () => {
-  const prisma = attachGoalCounts(basePrisma(), { locked: 2 });
+test("isInitialGoalsAgreementMet is true when goals locked, tri-party approved, self-assessment submitted", async () => {
+  const prisma = attachSelfAssessment(
+    attachGoalCounts(basePrisma(), { locked: 2 }),
+    "SUBMITTED",
+  );
   const met = await isInitialGoalsAgreementMet(prisma, {
     companyId,
     assignmentId,
@@ -71,40 +82,166 @@ test("isInitialGoalsAgreementMet is true when goals locked and both approved (no
   assert.equal(met, true);
 });
 
-test("isInitialGoalsAgreementMet is false without bilateral approval", async () => {
-  const prisma = attachGoalCounts(basePrisma());
+test("isInitialGoalsAgreementMet is false when goals agreed but self-assessment missing", async () => {
+  const prisma = attachSelfAssessment(
+    attachGoalCounts(basePrisma(), { locked: 2 }),
+    null,
+  );
   const met = await isInitialGoalsAgreementMet(prisma, {
     companyId,
     assignmentId,
-    assignment: assignmentRow({ evaluatorGoalsApprovedAt: null }),
+    assignment: assignmentRow(),
   });
   assert.equal(met, false);
 });
 
-test("goals agreed without self-assessment does not imply assignment should close (agreement met)", async () => {
-  const prisma = attachGoalCounts(basePrisma(), { locked: 1 });
+test("isInitialGoalsAgreementMet is false without tri-party approval", async () => {
+  const prisma = attachGoalCounts(basePrisma());
+  const met = await isInitialGoalsAgreementMet(prisma, {
+    companyId,
+    assignmentId,
+    assignment: assignmentRow({ companyAdminGoalsApprovedAt: null }),
+  });
+  assert.equal(met, false);
+});
+
+test("isInitialGoalsAgreementMet is false when only evaluator approved", async () => {
+  const prisma = attachGoalCounts(basePrisma(), { locked: 2 });
+  const met = await isInitialGoalsAgreementMet(prisma, {
+    companyId,
+    assignmentId,
+    assignment: assignmentRow({
+      evaluatorGoalsApprovedAt: new Date("2026-01-02"),
+      companyAdminGoalsApprovedAt: null,
+      evaluateeGoalsApprovedAt: null,
+    }),
+  });
+  assert.equal(met, false);
+});
+
+test("isInitialGoalsAgreementMet is false when only company admin approved", async () => {
+  const prisma = attachGoalCounts(basePrisma(), { locked: 2 });
+  const met = await isInitialGoalsAgreementMet(prisma, {
+    companyId,
+    assignmentId,
+    assignment: assignmentRow({
+      evaluatorGoalsApprovedAt: null,
+      companyAdminGoalsApprovedAt: new Date("2026-01-02"),
+      evaluateeGoalsApprovedAt: null,
+    }),
+  });
+  assert.equal(met, false);
+});
+
+test("isInitialGoalsAgreementMet is false when evaluator and admin approved but evaluatee has not", async () => {
+  const prisma = attachGoalCounts(basePrisma(), { locked: 0, unlocked: 2 });
+  const met = await isInitialGoalsAgreementMet(prisma, {
+    companyId,
+    assignmentId,
+    assignment: assignmentRow({
+      evaluatorGoalsApprovedAt: new Date("2026-01-02"),
+      companyAdminGoalsApprovedAt: new Date("2026-01-02"),
+      evaluateeGoalsApprovedAt: null,
+    }),
+  });
+  assert.equal(met, false);
+});
+
+test("isInitialGoalsAgreementMet is false when tri-party approved but goals not fully locked", async () => {
+  const prisma = attachGoalCounts(basePrisma(), { locked: 1, unlocked: 1 });
   const met = await isInitialGoalsAgreementMet(prisma, {
     companyId,
     assignmentId,
     assignment: assignmentRow(),
   });
-  assert.equal(met, true);
+  assert.equal(met, false);
 });
 
-test("initial expiry: goals agreed, no self-assessment → advance to DURING", async () => {
-  const updates = [];
-  const prisma = attachGoalCounts(
-    basePrisma({
-      evaluationAssignment: {
-        findMany: async () => [assignmentRow()],
-        findFirst: async () => assignmentRow(),
-        update: async ({ data }) => {
-          updates.push(data);
-          return assignmentRow({ ...data });
+test("initial expiry: idempotent second tick does not close or notify again", async () => {
+  const notifications = [];
+  let assignmentStatus = "ACTIVE";
+  const row = () =>
+    assignmentRow({
+      evaluateeGoalsApprovedAt: null,
+      evaluatorGoalsApprovedAt: null,
+      companyAdminGoalsApprovedAt: null,
+    });
+
+  const prisma = attachSelfAssessment(
+    attachGoalCounts(
+      basePrisma({
+        evaluationAssignment: {
+          findMany: async () =>
+            assignmentStatus === "ACTIVE" ? [row()] : [],
+          findFirst: async () =>
+            assignmentStatus === "ACTIVE" ? row() : null,
+          update: async ({ data }) => {
+            if (data.status === "CLOSED") {
+              assignmentStatus = "CLOSED";
+            }
+            return {};
+          },
         },
-      },
-    }),
-    { locked: 1 },
+        notification: {
+          create: async ({ data }) => {
+            notifications.push(data);
+            return data;
+          },
+        },
+      }),
+      { locked: 0, unlocked: 1 },
+    ),
+    null,
+  );
+
+  const first = await processInitialPhaseExpirations(prisma, {
+    companyId,
+    now: new Date("2026-02-01"),
+  });
+  assert.equal(first.processedCount, 1);
+  assert.equal(assignmentStatus, "CLOSED");
+  const notificationCountAfterFirst = notifications.length;
+  assert.ok(notificationCountAfterFirst >= 1);
+
+  const second = await processInitialPhaseExpirations(prisma, {
+    companyId,
+    now: new Date("2026-02-01"),
+  });
+  assert.equal(second.processedCount, 0);
+  assert.equal(second.advancedCount, 0);
+  assert.equal(notifications.length, notificationCountAfterFirst);
+});
+
+test("goals agreed without self-assessment does not satisfy initial gate", async () => {
+  const prisma = attachSelfAssessment(
+    attachGoalCounts(basePrisma(), { locked: 1 }),
+    null,
+  );
+  const met = await isInitialGoalsAgreementMet(prisma, {
+    companyId,
+    assignmentId,
+    assignment: assignmentRow(),
+  });
+  assert.equal(met, false);
+});
+
+test("initial expiry: goals agreed with self-assessment submitted → advance to DURING", async () => {
+  const updates = [];
+  const prisma = attachSelfAssessment(
+    attachGoalCounts(
+      basePrisma({
+        evaluationAssignment: {
+          findMany: async () => [assignmentRow()],
+          findFirst: async () => assignmentRow(),
+          update: async ({ data }) => {
+            updates.push(data);
+            return assignmentRow({ ...data });
+          },
+        },
+      }),
+      { locked: 2 },
+    ),
+    "SUBMITTED",
   );
 
   const result = await processInitialPhaseExpirations(prisma, {
@@ -151,33 +288,36 @@ test("initial expiry: goals agreed with self-assessment submitted → still adva
 test("initial expiry: goals not agreed → close assignment and notify admin", async () => {
   const closedPayloads = [];
   const notifications = [];
-  const prisma = attachGoalCounts(
-    basePrisma({
-      evaluationAssignment: {
-        findMany: async () => [
-          assignmentRow({
-            evaluateeGoalsApprovedAt: null,
-            evaluatorGoalsApprovedAt: null,
-          }),
-        ],
-        findFirst: async () =>
-          assignmentRow({
-            evaluateeGoalsApprovedAt: null,
-            evaluatorGoalsApprovedAt: null,
-          }),
-        update: async ({ data }) => {
-          closedPayloads.push(data);
-          return {};
+  const prisma = attachSelfAssessment(
+    attachGoalCounts(
+      basePrisma({
+        evaluationAssignment: {
+          findMany: async () => [
+            assignmentRow({
+              evaluateeGoalsApprovedAt: null,
+              evaluatorGoalsApprovedAt: null,
+            }),
+          ],
+          findFirst: async () =>
+            assignmentRow({
+              evaluateeGoalsApprovedAt: null,
+              evaluatorGoalsApprovedAt: null,
+            }),
+          update: async ({ data }) => {
+            closedPayloads.push(data);
+            return {};
+          },
         },
-      },
-      notification: {
-        create: async ({ data }) => {
-          notifications.push(data);
-          return data;
+        notification: {
+          create: async ({ data }) => {
+            notifications.push(data);
+            return data;
+          },
         },
-      },
-    }),
-    { locked: 0, unlocked: 2 },
+      }),
+      { locked: 0, unlocked: 2 },
+    ),
+    null,
   );
 
   const result = await processInitialPhaseExpirations(prisma, {

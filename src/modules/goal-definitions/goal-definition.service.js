@@ -20,6 +20,7 @@ import {
   validateGoalDefinitionPayload,
   validateLegacyGoalDefinitionPayload,
 } from "./goal-definition.payload.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
 
 const qualitativeSelect = {
   orderBy: { sortOrder: "asc" },
@@ -246,6 +247,11 @@ export const createGoalDefinition = async (
 
   try {
     return await prisma.$transaction(async (tx) => {
+      let measurementMethod = data.measurementMethod ?? null;
+      if (!isStructured) {
+        measurementMethod = await allocateCompanyCode(tx, companyId, "PG");
+      }
+
       const created = await tx.performanceGoalDefinition.create({
         data: {
           companyId,
@@ -253,7 +259,7 @@ export const createGoalDefinition = async (
           title: data.title,
           description: data.description,
           kpi: data.kpi ?? null,
-          measurementMethod: data.measurementMethod ?? null,
+          measurementMethod,
           measurementType: data.measurementType ?? null,
           baselineValue: data.baselineValue ?? null,
           targetValue: data.targetValue ?? null,

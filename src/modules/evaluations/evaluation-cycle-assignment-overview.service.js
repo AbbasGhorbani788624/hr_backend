@@ -10,7 +10,7 @@ export const getCycleAssignmentOverview = async (
     select: { id: true, name: true, cycleNumber: true, status: true },
   });
   if (!cycle) {
-    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
 
   const assignments = await prisma.evaluationAssignment.findMany({

@@ -1,6 +1,11 @@
 import { createError } from "../../errors/error.js";
 import { formatDate, parseDate } from "../../utils/dates.js";
 import {
+  deleteUploadByKey,
+  savePersonResumeFile,
+} from "../../utils/storage.js";
+import {
+  normalizeEmail,
   normalizeNullableText,
   normalizeText,
 } from "../../utils/text.js";
@@ -16,6 +21,7 @@ const personSelect = {
   phone: true,
   description: true,
   resume: true,
+  resumeFileKey: true,
 };
 
 const employeeSelect = {
@@ -29,7 +35,15 @@ const employeeSelect = {
   contractStartDate: true,
   contractEndDate: true,
   person: {
-    select: personSelect,
+    select: {
+      ...personSelect,
+      user: {
+        select: {
+          id: true,
+          email: true,
+        },
+      },
+    },
   },
 };
 
@@ -41,7 +55,6 @@ const personFields = [
   "birthDate",
   "phone",
   "description",
-  "resume",
 ];
 
 const employeeFields = [
@@ -59,7 +72,6 @@ const nullablePersonFields = new Set([
   "nationalCode",
   "phone",
   "description",
-  "resume",
 ]);
 
 const datePersonFields = new Set(["birthDate"]);
@@ -73,6 +85,7 @@ const dateEmployeeFields = new Set([
 
 const toResponse = (person, employee) => ({
   id: person.id,
+  email: person.user?.email ?? null,
 
   firstName: person.firstName,
   lastName: person.lastName,
@@ -81,7 +94,12 @@ const toResponse = (person, employee) => ({
   birthDate: formatDate(person.birthDate),
   phone: person.phone,
   description: person.description,
-  resume: person.resume,
+  resumeFile: person.resumeFileKey
+    ? {
+        url: `/uploads/${person.resumeFileKey}`,
+        key: person.resumeFileKey,
+      }
+    : null,
 
   employeeCode: employee.employeeCode,
   employmentType: employee.employmentType,
@@ -345,6 +363,84 @@ export const getPersonBasicProfile = async (fastify, userId) => {
   return toResponse(employee.person, employee);
 };
 
+const mapResumeUploadError = (error) => {
+  if (error.code === "FILE_TOO_LARGE") {
+    throw createError(
+      "حجم رزومه نباید بیشتر از ۵ مگابایت باشد",
+      400,
+      "RESUME_FILE_TOO_LARGE",
+    );
+  }
+  if (error.code === "UNSUPPORTED_RESUME_TYPE") {
+    throw createError(
+      "فقط فایل PDF یا Word برای رزومه مجاز است",
+      400,
+      "UNSUPPORTED_RESUME_TYPE",
+    );
+  }
+  throw error;
+};
+
+export const uploadPersonResume = async (fastify, userId, file) => {
+  if (!file) {
+    throw createError("فایل رزومه ارسال نشده است", 400, "RESUME_FILE_REQUIRED");
+  }
+
+  try {
+    const saved = await savePersonResumeFile(file, { userId });
+    const context = await getAuthenticatedEmployee(fastify.prisma, userId);
+
+    const person = await fastify.prisma.person.findUnique({
+      where: { id: context.personId },
+      select: { resumeFileKey: true },
+    });
+
+    if (person?.resumeFileKey) {
+      await deleteUploadByKey(person.resumeFileKey);
+    }
+
+    await fastify.prisma.person.update({
+      where: { id: context.personId },
+      data: {
+        resumeFileKey: saved.key,
+        resume: null,
+      },
+    });
+
+    return {
+      resumeFile: {
+        url: saved.url,
+        key: saved.key,
+        originalFilename: saved.originalFilename,
+        mimeType: saved.mimeType,
+        size: saved.size,
+      },
+    };
+  } catch (error) {
+    mapResumeUploadError(error);
+  }
+};
+
+export const removePersonResume = async (fastify, userId) => {
+  const context = await getAuthenticatedEmployee(fastify.prisma, userId);
+  const person = await fastify.prisma.person.findUnique({
+    where: { id: context.personId },
+    select: { resumeFileKey: true },
+  });
+
+  if (!person?.resumeFileKey) {
+    return { resumeFile: null };
+  }
+
+  await deleteUploadByKey(person.resumeFileKey);
+  await fastify.prisma.person.update({
+    where: { id: context.personId },
+    data: { resumeFileKey: null },
+  });
+
+  return { resumeFile: null };
+};
+
 export const updatePersonBasicProfile = async (fastify, userId, input) => {
   try {
     return await fastify.prisma.$transaction(async (tx) => {
@@ -390,6 +486,17 @@ export const updatePersonBasicProfile = async (fastify, userId, input) => {
             companyId: context.companyId,
           },
           data: employeeData,
+        });
+      }
+
+      if (Object.prototype.hasOwnProperty.call(input, "email")) {
+        const nextEmail = normalizeEmail(normalizeNullableText(input.email));
+        if (!nextEmail) {
+          throw createError("ایمیل معتبر نیست", 400, "INVALID_EMAIL");
+        }
+        await tx.user.update({
+          where: { id: employee.person.user.id },
+          data: { email: nextEmail },
         });
       }
 

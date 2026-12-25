@@ -48,8 +48,16 @@ export default async function departmentRoutes(fastify) {
             pageSize: { type: "integer", minimum: 1, maximum: 100 },
             status: { type: "string", enum: statuses },
             parentId: { anyOf: [{ type: "string", format: "uuid" }, { type: "null" }] },
+            rootOnly: { type: "boolean" },
+            organizationalLevelId: { type: "string", format: "uuid" },
+            isSalesUnit: { type: "boolean" },
+            unitRole: {
+              type: "string",
+              enum: ["OPERATIONAL", "SUPPORT", "REVENUE_CENTER"],
+            },
             search: { type: "string", maxLength: 200 },
             includeResolvedManager: { type: "boolean" },
+            asOfDate: { type: "string", format: "date" },
           },
         },
       },
@@ -85,6 +93,16 @@ export default async function departmentRoutes(fastify) {
             },
             status: { type: "string", enum: statuses },
             isSalesUnit: { type: "boolean" },
+            unitRole: {
+              anyOf: [
+                {
+                  type: "string",
+                  enum: ["OPERATIONAL", "SUPPORT", "REVENUE_CENTER"],
+                },
+                { type: "null" },
+              ],
+            },
+            structuralEffectiveFrom: { type: "string", format: "date" },
           },
         },
       },
@@ -126,6 +144,16 @@ export default async function departmentRoutes(fastify) {
             },
             status: { type: "string", enum: statuses },
             isSalesUnit: { type: "boolean" },
+            unitRole: {
+              anyOf: [
+                {
+                  type: "string",
+                  enum: ["OPERATIONAL", "SUPPORT", "REVENUE_CENTER"],
+                },
+                { type: "null" },
+              ],
+            },
+            structuralEffectiveFrom: { type: "string", format: "date" },
           },
         },
       },
@@ -136,7 +164,19 @@ export default async function departmentRoutes(fastify) {
 
   fastify.post(
     "/departments/:id/deactivate",
-    { schema: { params: departmentIdParams }, preHandler },
+    {
+      schema: {
+        params: departmentIdParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            structuralEffectiveFrom: { type: "string", format: "date" },
+          },
+        },
+      },
+      preHandler,
+    },
     departmentController.deactivate,
   );
 
@@ -158,6 +198,7 @@ export default async function departmentRoutes(fastify) {
             managerPositionId: {
               anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
             },
+            structuralEffectiveFrom: { type: "string", format: "date" },
           },
         },
       },
@@ -217,6 +258,7 @@ export default async function departmentRoutes(fastify) {
             rank: { type: "integer", minimum: 1 },
             description: { anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }] },
             isActive: { type: "boolean" },
+            structuralEffectiveFrom: { type: "string", format: "date" },
           },
         },
       },
@@ -240,6 +282,7 @@ export default async function departmentRoutes(fastify) {
             rank: { type: "integer", minimum: 1 },
             description: { anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }] },
             isActive: { type: "boolean" },
+            structuralEffectiveFrom: { type: "string", format: "date" },
           },
         },
       },

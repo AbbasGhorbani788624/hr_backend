@@ -19,12 +19,44 @@ export const cycleIdParamsSchema = {
   },
 };
 
+export const cycleParticipantIdParamsSchema = {
+  type: "object",
+  required: ["companyId", "participantId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    participantId: uuid,
+  },
+};
+
+export const cycleEvaluateeParamsSchema = {
+  type: "object",
+  required: ["companyId", "cycleId", "evaluateeEmployeeId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    cycleId: uuid,
+    evaluateeEmployeeId: uuid,
+  },
+};
+
 export const assignmentIdParamsSchema = {
   type: "object",
   required: ["companyId", "assignmentId"],
   additionalProperties: false,
   properties: {
     companyId: uuid,
+    assignmentId: uuid,
+  },
+};
+
+export const participantAssignmentParamsSchema = {
+  type: "object",
+  required: ["companyId", "participantId", "assignmentId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    participantId: uuid,
     assignmentId: uuid,
   },
 };
@@ -40,6 +72,14 @@ export const assignmentIdOnlyParamsSchema = {
 
 const dateOnly = { type: "string", format: "date" };
 const dateTime = { type: "string", format: "date-time" };
+
+const relationships = [
+  "TOP_DOWN",
+  "BOTTOM_UP",
+  "PEER",
+  "INTERNAL_CUSTOMER",
+  "EXTERNAL_CUSTOMER",
+];
 
 export const createCycleBodySchema = {
   type: "object",
@@ -66,6 +106,13 @@ export const createCycleBodySchema = {
       type: "object",
       additionalProperties: uuid,
     },
+    enabledRelationships: {
+      type: "array",
+      minItems: 1,
+      maxItems: 5,
+      uniqueItems: true,
+      items: { type: "string", enum: relationships },
+    },
   },
 };
 
@@ -86,16 +133,15 @@ export const updateCycleBodySchema = {
       type: "object",
       additionalProperties: uuid,
     },
+    enabledRelationships: {
+      type: "array",
+      minItems: 1,
+      maxItems: 5,
+      uniqueItems: true,
+      items: { type: "string", enum: relationships },
+    },
   },
 };
-
-const relationships = [
-  "TOP_DOWN",
-  "BOTTOM_UP",
-  "PEER",
-  "INTERNAL_CUSTOMER",
-  "EXTERNAL_CUSTOMER",
-];
 
 const participantSelectionProperties = {
   relationship: { type: "string", enum: relationships },
@@ -112,6 +158,20 @@ const participantSelectionProperties = {
   includeDescendants: { type: "boolean" },
   bottomUpAllEvaluateUnitManager: { type: "boolean" },
   topDownAllEvaluatedByUnitManager: { type: "boolean" },
+  topDownDelegatedEvaluatorEmployeeId: uuid,
+  topDownDepartmentScopes: {
+    type: "array",
+    maxItems: 200,
+    items: {
+      type: "object",
+      required: ["departmentId", "includeDescendants"],
+      additionalProperties: false,
+      properties: {
+        departmentId: uuid,
+        includeDescendants: { type: "boolean" },
+      },
+    },
+  },
 };
 
 export const previewParticipantsBodySchema = {
@@ -137,6 +197,7 @@ const assignmentPairInputSchema = {
         "POSITION_MANAGER",
         "POSITION_HIERARCHY",
         "DEPARTMENT_MANAGER",
+        "UNIT_DELEGATED",
         "MANUAL",
       ],
     },
@@ -331,7 +392,7 @@ export const suggestGoalsBodySchema = {
   additionalProperties: false,
   properties: {
     userPrompt: { type: "string", maxLength: 4000 },
-    goalCount: { type: "integer", minimum: 2, maximum: 6 },
+    goalCount: { type: "integer", minimum: 2, maximum: 20 },
   },
 };
 
@@ -404,6 +465,17 @@ export const assignmentAiMessagesQuerySchema = {
   },
 };
 
+const goalChatContextBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["goalId", "criterionKind"],
+  properties: {
+    goalId: { type: "string", format: "uuid" },
+    criterionKind: { type: "string", enum: ["SUCCESS", "LEVEL"] },
+    levelScore: { type: "integer", minimum: 1, maximum: 5 },
+  },
+};
+
 export const postAssignmentAiMessageBodySchema = {
   type: "object",
   required: ["content"],
@@ -412,6 +484,7 @@ export const postAssignmentAiMessageBodySchema = {
     content: { type: "string", minLength: 1, maxLength: 8000 },
     retryHumanMessageId: { type: "string", minLength: 8, maxLength: 64 },
     replyToAiMessageId: { type: "string", minLength: 8, maxLength: 64 },
+    goalChatContext: goalChatContextBodySchema,
   },
 };
 
@@ -499,9 +572,25 @@ export const replaceGoalsBodySchema = {
     goals: {
       type: "array",
       minItems: 1,
-      maxItems: 12,
+      maxItems: 20,
       items: goalInputSchema,
     },
+  },
+};
+
+export const rejectGoalsBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    reason: { type: "string", maxLength: 2000 },
+  },
+};
+
+export const approveGoalsBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    note: { type: "string", maxLength: 2000 },
   },
 };
 

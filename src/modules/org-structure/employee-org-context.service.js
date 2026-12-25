@@ -8,26 +8,16 @@ import {
 } from "../profile-resolution/assignment-resolution.js";
 import { resolveWorkDepartmentId } from "../departments/work-department.js";
 import { resolveDepartmentManager } from "../departments/department-manager.resolver.js";
+import {
+  isPositionRelationOperational,
+  operationalPositionRelationWhereOnDate,
+  pickPrimaryManagerialParentPositionId,
+} from "../positions/position-relation-interval.js";
 
 const personName = (person) =>
   [person?.firstName, person?.lastName].filter(Boolean).join(" ").trim() || null;
 
 const assignmentTypesOrder = { PRIMARY: 0, TEMPORARY: 1, PROJECT: 2 };
-
-const isManagerialRelationActiveOnDate = (relation, asOfDate) => {
-  const asOf = toDateOnly(asOfDate);
-  const start = toDateOnly(relation.startDate);
-  if (start > asOf) {
-    return false;
-  }
-  if (relation.endDate) {
-    const end = toDateOnly(relation.endDate);
-    if (end < asOf) {
-      return false;
-    }
-  }
-  return true;
-};
 
 export const resolveDirectReportsForPosition = async (
   prisma,
@@ -42,12 +32,13 @@ export const resolveDirectReportsForPosition = async (
       companyId,
       parentPositionId: positionId,
       relationType: "MANAGERIAL",
-      status: "ACTIVE",
+      ...operationalPositionRelationWhereOnDate(asOfDate),
     },
     select: {
       childPositionId: true,
       startDate: true,
       endDate: true,
+      status: true,
       childPosition: { select: { id: true, title: true } },
     },
     orderBy: { childPositionId: "asc" },
@@ -55,7 +46,7 @@ export const resolveDirectReportsForPosition = async (
 
   const reports = [];
   for (const relation of relations) {
-    if (!isManagerialRelationActiveOnDate(relation, asOfDate)) {
+    if (!isPositionRelationOperational(relation, asOfDate)) {
       continue;
     }
 
@@ -115,18 +106,25 @@ export const findPrimaryManagerialParentPositionId = async (
   prisma,
   companyId,
   childPositionId,
+  asOfDate = new Date(),
 ) => {
-  const rel = await prisma.positionRelation.findFirst({
+  const rows = await prisma.positionRelation.findMany({
     where: {
       companyId,
       childPositionId,
-      status: "ACTIVE",
       relationType: "MANAGERIAL",
       isPrimary: true,
     },
-    select: { parentPositionId: true },
+    select: {
+      id: true,
+      parentPositionId: true,
+      startDate: true,
+      endDate: true,
+      status: true,
+    },
+    orderBy: [{ startDate: "desc" }, { id: "asc" }],
   });
-  return rel?.parentPositionId ?? null;
+  return pickPrimaryManagerialParentPositionId(rows, asOfDate);
 };
 
 const pickOccupantFromAssignments = (rows, asOfDate) => {
@@ -161,6 +159,7 @@ export const resolveDirectManagerForPosition = async (
     prisma,
     companyId,
     positionId,
+    asOfDate,
   );
   if (!parentId) {
     return {
@@ -240,6 +239,7 @@ export const buildReportingChain = async (
       prisma,
       companyId,
       currentId,
+      asOfDate,
     );
     if (!parentId) break;
     const parent = await prisma.position.findFirst({
@@ -551,17 +551,33 @@ export const buildOrgContextMapForEmployees = async (
     prisma.positionRelation.findMany({
       where: {
         companyId,
-        status: "ACTIVE",
         relationType: "MANAGERIAL",
         isPrimary: true,
       },
-      select: { childPositionId: true, parentPositionId: true },
+      select: {
+        id: true,
+        childPositionId: true,
+        parentPositionId: true,
+        startDate: true,
+        endDate: true,
+        status: true,
+      },
     }),
   ]);
 
-  const parentByChild = new Map(
-    managerialRelations.map((r) => [r.childPositionId, r.parentPositionId]),
-  );
+  const parentByChild = new Map();
+  const relationsByChild = new Map();
+  for (const row of managerialRelations) {
+    const bucket = relationsByChild.get(row.childPositionId) ?? [];
+    bucket.push(row);
+    relationsByChild.set(row.childPositionId, bucket);
+  }
+  for (const [childId, rows] of relationsByChild) {
+    const parentId = pickPrimaryManagerialParentPositionId(rows, asOfDate);
+    if (parentId) {
+      parentByChild.set(childId, parentId);
+    }
+  }
 
   const positionsByEmployee = new Map();
   for (const row of positionRows) {
@@ -701,7 +717,7 @@ export const listActiveOccupantsForPositions = async (
     where: {
       companyId,
       positionId: { in: ids },
-      status: "ACTIVE",
+      status: { in: ["ACTIVE", "ENDED", "SUSPENDED"] },
       deletedAt: null,
     },
     select: {

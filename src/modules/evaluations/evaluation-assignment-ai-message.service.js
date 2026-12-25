@@ -24,6 +24,12 @@ import {
   trySubmitFinalFormFromChatReply,
 } from "./evaluation-final-form-chat.service.js";
 import {
+  buildSelfAssessmentChatAiPayload,
+  ensureSelfAssessmentChatAiMessage,
+  trySubmitSelfAssessmentFromChatReply,
+} from "./evaluation-self-assessment-chat.service.js";
+import { mapSelfAssessmentForApi } from "./evaluation-self-assessment-display.js";
+import {
   ASSIGNMENT_AI_CHAT_HISTORY_LIMIT,
   buildAssignmentAiSystemPrompt,
   mapStoredMessagesToChatCompletion,
@@ -36,9 +42,15 @@ import {
 } from "./evaluation-assignment-ai-response-storage.js";
 import { loadAssignmentForParticipation } from "./evaluation-participation.authorization.js";
 import {
+  getFinalFormSubmitterRole,
+  resolveFinalFormPolicy,
+} from "./evaluation-final-form.rules.js";
+import {
   generateSelfAssessmentForm,
   getSelfAssessmentForAssignment,
 } from "./evaluation-self-assessment.service.js";
+import { runSelfAssessmentAnalysis } from "./evaluation-self-assessment-analysis.service.js";
+import { formatSelfAssessmentAnalysisChatContent } from "./evaluation-self-assessment-analysis-chat.service.js";
 import { resolveSelfAssessmentDisplayStatus } from "./evaluation-self-assessment-display.js";
 import {
   isEvaluationAssignmentAiDebugEnabled,
@@ -71,6 +83,10 @@ import {
   enrichAssignmentAiMessageWithProviderErrorContext,
   enrichAssignmentAiMessagesWithProviderErrorContext,
 } from "./evaluation-assignment-ai-provider-error-context.service.js";
+import {
+  appendGoalContextToSystemPrompt,
+  assertGoalContextChatMessage,
+} from "./evaluation-assignment-goal-context-chat.service.js";
 
 const ROLE_LABELS = {
   EVALUATEE: "ارزیابی‌شونده",
@@ -96,7 +112,7 @@ const isHiddenFinalFormTriggerMessage = (row) =>
   row.senderRole === "EVALUATOR" && isFinalFormRequest(row.content);
 
 const SELF_ASSESSMENT_FORM_READY_REPLY =
-  "فرم خودارزیابی بر اساس اهداف این تخصیص تولید شد. می‌توانید پاسخ‌ها را در بخش خودارزیابی تکمیل و ارسال کنید.";
+  "فرم خودارزیابی بر اساس اهداف عملکردی قفل‌شده آماده است. برای هر هدف سطح عملکرد خود را انتخاب کنید و در صورت نیاز توضیح تکمیلی بنویسید.";
 
 const SELF_ASSESSMENT_FORM_READY_REPLY_EVALUATOR_VARIANT =
   "فرم خودارزیابی بر اساس اهداف این تخصیص تولید شد. ارزیابی‌شونده می‌تواند پاسخ‌ها را در بخش خودارزیابی تکمیل و ارسال کند.";
@@ -246,6 +262,12 @@ export const listAssignmentAiMessages = async (
       assignmentId,
       conversationId: conversation.id,
     });
+    await ensureSelfAssessmentChatAiMessage(prisma, {
+      companyId,
+      assignmentId,
+      conversationId: conversation.id,
+      assignment,
+    });
     await ensureFinalFormChatAiMessage(prisma, {
       companyId,
       assignmentId,
@@ -336,13 +358,15 @@ async function runSelfAssessmentFormFromMessage(
     assignmentId,
   });
   if (
-    existing &&
-    (existing.status === "SUBMITTED" || existing.status === "ANALYZED")
+    existing?.formSnapshot?.schema &&
+    (existing.status === "SUBMITTED" ||
+      existing.status === "ANALYZED" ||
+      existing.status === "DRAFT")
   ) {
-    return { silent: true };
-  }
-  if (existing?.status === "DRAFT" && existing.formSnapshot) {
-    return { silent: true };
+    return buildSelfAssessmentChatAiPayload({
+      formRow: mapSelfAssessmentForApi(existing, { role: "evaluatee" }),
+      assignmentId,
+    });
   }
 
   const evaluateeChatTexts = conversationId
@@ -369,7 +393,23 @@ async function runSelfAssessmentFormFromMessage(
     env,
     fetchImpl,
   });
-  return { silent: true };
+
+  const row = await getSelfAssessmentForAssignment(prisma, {
+    companyId,
+    assignmentId,
+  });
+  if (!row?.formSnapshot?.schema) {
+    throw createError(
+      "فرم خودارزیابی پس از تولید یافت نشد",
+      500,
+      "SELF_ASSESSMENT_FORM_MISSING",
+    );
+  }
+
+  return buildSelfAssessmentChatAiPayload({
+    formRow: mapSelfAssessmentForApi(row, { role: "evaluatee" }),
+    assignmentId,
+  });
 }
 
 async function invokeAssignmentAiReply(
@@ -380,6 +420,7 @@ async function invokeAssignmentAiReply(
     conversationId,
     humanMessage,
     participants,
+    goalContextMeta,
     env,
     fetchImpl,
   },
@@ -397,11 +438,14 @@ async function invokeAssignmentAiReply(
   const historyRows = toChronologicalModelHistoryRows(historyRowsNewestFirst);
 
   const history = mapStoredMessagesToChatCompletion(historyRows, participants);
-  const systemPromptAppend = buildAssignmentAiSystemPrompt({
-    assignmentId,
-    evaluateeName: participants.evaluatee?.name,
-    evaluatorName: participants.evaluator?.name,
-  });
+  const systemPromptAppend = appendGoalContextToSystemPrompt(
+    buildAssignmentAiSystemPrompt({
+      assignmentId,
+      evaluateeName: participants.evaluatee?.name,
+      evaluatorName: participants.evaluator?.name,
+    }),
+    goalContextMeta,
+  );
 
   logEvaluationAssignmentAi(
     "chat_input",
@@ -467,6 +511,7 @@ export const postAssignmentAiMessage = async (
     assignmentId,
     userId,
     content,
+    goalChatContext,
     retryHumanMessageId,
     replyToAiMessageId,
     env = process.env,
@@ -500,6 +545,16 @@ export const postAssignmentAiMessage = async (
   }
 
   assertCanPostAssignmentAiMessage(assignment);
+
+  const goalContextMeta = await assertGoalContextChatMessage(prisma, {
+    assignment,
+    companyId,
+    assignmentId,
+    content: trimmed,
+    goalChatContext,
+    replyToAiMessageId,
+    retryHumanMessageId: retryId,
+  });
 
   const conversation = await getOrCreateSharedAssignmentAiConversation(prisma, {
     companyId,
@@ -554,6 +609,7 @@ export const postAssignmentAiMessage = async (
       },
     });
   } else {
+    const storedContent = goalContextMeta?.storedContent ?? trimmed;
     humanMessage = await prisma.evaluationAssignmentAiMessage.create({
       data: {
         id: randomUUID(),
@@ -562,7 +618,7 @@ export const postAssignmentAiMessage = async (
         conversationId: conversation.id,
         senderUserId: userId,
         senderRole: participant.role,
-        content: trimmed,
+        content: storedContent,
       },
     });
   }
@@ -572,6 +628,7 @@ export const postAssignmentAiMessage = async (
   let aiPayload;
   let handlerError = null;
   let topDownFinalFormSubmittedViaChat = false;
+  let selfAssessmentSubmittedViaChat = false;
   try {
     if (
       participant.role === "EVALUATEE" &&
@@ -580,7 +637,7 @@ export const postAssignmentAiMessage = async (
       const userPrompt = humanContent
         .replace(SELF_ASSESSMENT_FORM_REQUEST_PREFIX, "")
         .trim();
-      const formOutcome = await runSelfAssessmentFormFromMessage(prisma, {
+      aiPayload = await runSelfAssessmentFormFromMessage(prisma, {
         companyId,
         assignmentId,
         assignment,
@@ -591,12 +648,6 @@ export const postAssignmentAiMessage = async (
         env,
         fetchImpl,
       });
-      aiPayload = formOutcome?.silent
-        ? { silent: true }
-        : {
-            content: String(formOutcome?.content ?? ""),
-            responseBlocks: null,
-          };
 
       const row = await prisma.evaluationSelfAssessment.findFirst({
         where: { companyId, assignmentId },
@@ -607,34 +658,50 @@ export const postAssignmentAiMessage = async (
           data: { conversationId: conversation.id },
         });
       }
-    } else if (
-      participant.role === "EVALUATOR" &&
-      isFinalFormRequest(humanContent)
-    ) {
-      if (assignment.relationship !== "TOP_DOWN") {
+    } else if (isFinalFormRequest(humanContent)) {
+      const finalPolicy = resolveFinalFormPolicy(assignment);
+      const expectedSubmitter = getFinalFormSubmitterRole(assignment);
+      if (
+        !finalPolicy.usesChatFinalForm ||
+        finalPolicy.formStrategy !== "GOAL_DERIVED"
+      ) {
         throw createError(
-          "فرم نهایی این روش ارزیابی از قالب دوره است؛ گفتگو فقط برای ارزیابی توسط مدیر است",
+          "فرم نهایی این روش از قالب دوره است؛ گفتگوی فرم فقط برای ارزیابی مبتنی بر اهداف است",
           422,
-          "FINAL_FORM_CHAT_TOP_DOWN_ONLY",
+          "FINAL_FORM_CHAT_NOT_APPLICABLE",
+        );
+      }
+      if (participant.role !== expectedSubmitter) {
+        throw createError(
+          expectedSubmitter === "EVALUATEE"
+            ? "درخواست فرم نهایی فقط برای ارزیابی‌شونده مجاز است"
+            : "درخواست فرم نهایی فقط برای ارزیاب مجاز است",
+          403,
+          expectedSubmitter === "EVALUATEE"
+            ? "EVALUATEE_REQUIRED"
+            : "EVALUATOR_REQUIRED",
         );
       }
       const rawPrompt = humanContent
         .replace(FINAL_FORM_REQUEST_PREFIX, "")
         .trim();
-      const evaluatorChatTexts = await collectEvaluatorChatTextsForFinalForm(
-        prisma,
-        {
-          companyId,
-          assignmentId,
-          conversationId: conversation.id,
-          isFinalFormRequest,
-          isFormResponseContent: isAssignmentAiFormResponseContent,
-        },
-      );
-      const userPrompt = buildFinalFormEvaluatorNote({
-        explicitPrompt: rawPrompt,
-        evaluatorChatTexts,
-      });
+      let userPrompt = rawPrompt;
+      if (expectedSubmitter === "EVALUATOR") {
+        const evaluatorChatTexts = await collectEvaluatorChatTextsForFinalForm(
+          prisma,
+          {
+            companyId,
+            assignmentId,
+            conversationId: conversation.id,
+            isFinalFormRequest,
+            isFormResponseContent: isAssignmentAiFormResponseContent,
+          },
+        );
+        userPrompt = buildFinalFormEvaluatorNote({
+          explicitPrompt: rawPrompt,
+          evaluatorChatTexts,
+        });
+      }
       aiPayload = await runFinalFormFromChatMessage(prisma, {
         companyId,
         assignmentId,
@@ -647,9 +714,8 @@ export const postAssignmentAiMessage = async (
       });
     } else {
       if (isAssignmentAiFormResponseContent(humanContent) && replyToAiMessageId) {
-        topDownFinalFormSubmittedViaChat = await trySubmitFinalFormFromChatReply(
-          prisma,
-          {
+        selfAssessmentSubmittedViaChat =
+          await trySubmitSelfAssessmentFromChatReply(prisma, {
             companyId,
             assignmentId,
             assignment,
@@ -658,10 +724,65 @@ export const postAssignmentAiMessage = async (
             content: humanContent,
             replyToAiMessageId,
             posterRole: participant.role,
-          },
-        );
+            humanMessageId: humanMessage.id,
+            env,
+            fetchImpl,
+          });
+        if (!selfAssessmentSubmittedViaChat) {
+          topDownFinalFormSubmittedViaChat =
+            await trySubmitFinalFormFromChatReply(prisma, {
+              companyId,
+              assignmentId,
+              assignment,
+              userId,
+              conversationId: conversation.id,
+              content: humanContent,
+              replyToAiMessageId,
+              posterRole: participant.role,
+            });
+        }
       }
-      if (
+      if (selfAssessmentSubmittedViaChat) {
+        const submittedRow = await getSelfAssessmentForAssignment(prisma, {
+          companyId,
+          assignmentId,
+        });
+        try {
+          const analyzed = await runSelfAssessmentAnalysis(prisma, {
+            companyId,
+            assignmentId,
+            selfAssessmentId: submittedRow.id,
+            userId,
+            env,
+            fetchImpl,
+          });
+          const analysisBody = formatSelfAssessmentAnalysisChatContent(
+            analyzed?.analysisOutput,
+          );
+          aiPayload = {
+            content: `تحلیل خودارزیابی\n\n${analysisBody}`,
+            responseBlocks: null,
+          };
+        } catch (analysisError) {
+          logEvaluationAssignmentAi(
+            "self_assessment_analysis_sync_failed",
+            {
+              companyId,
+              assignmentId,
+              message:
+                analysisError instanceof Error
+                  ? analysisError.message
+                  : String(analysisError),
+            },
+            env,
+          );
+          aiPayload = {
+            content:
+              "پاسخ‌های خودارزیابی ثبت شد، اما تحلیل هوش مصنوعی در این لحظه انجام نشد. بعداً از همین گفتگو دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.",
+            responseBlocks: null,
+          };
+        }
+      } else if (
         topDownFinalFormSubmittedViaChat &&
         assignment.relationship === "TOP_DOWN"
       ) {
@@ -679,6 +800,7 @@ export const postAssignmentAiMessage = async (
           conversationId: conversation.id,
           humanMessage,
           participants,
+          goalContextMeta,
           env,
           fetchImpl,
         });
@@ -873,14 +995,18 @@ export const postAssignmentAiMessage = async (
 
   const finalFormCreated =
     participant.role === "EVALUATOR" && isFinalFormRequest(humanContent);
+  const selfAssessmentFormCreated =
+    participant.role === "EVALUATEE" &&
+    isSelfAssessmentFormRequest(humanContent);
 
   return buildAssignmentAiMessageApiResponse({
     humanMessage: mapAssignmentAiMessageForApi(humanMessage, participants),
     aiMessage: mapAssignmentAiMessageForApi(aiMessage, participants),
     providerError: false,
-    outcome: finalFormCreated
-      ? ASSIGNMENT_AI_OUTCOMES.FORM_CREATED
-      : ASSIGNMENT_AI_OUTCOMES.MESSAGE_ONLY,
+    outcome:
+      finalFormCreated || selfAssessmentFormCreated
+        ? ASSIGNMENT_AI_OUTCOMES.FORM_CREATED
+        : ASSIGNMENT_AI_OUTCOMES.MESSAGE_ONLY,
     errorCategory: ASSIGNMENT_AI_ERROR_CATEGORIES.NONE,
   });
 };

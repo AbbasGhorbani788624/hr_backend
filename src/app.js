@@ -10,6 +10,7 @@ import authRoutes from "./modules/auth/auth.route.js";
 import superAdminRoutes from "./modules/super-admin/super-admin.routes.js";
 import companyProfileRoutes from "./modules/company-profile/companyProfile.route.js";
 import employeeRoutes from "./modules/employee/employee.route.js";
+import employeePersonCollectionsRoutes from "./modules/employee/employee-person-collections.routes.js";
 import competencyRoutes from "./modules/competencies/competency.routes.js";
 import competencyCategoryRoutes from "./modules/competency-categories/competency-category.routes.js";
 import competencyLevelRoutes from "./modules/competency-levels/competencyLevel.routes.js";
@@ -27,12 +28,12 @@ import departmentRoutes from "./modules/departments/department.routes.js";
 import roleRoutes from "./modules/rbac/role.routes.js";
 import profileResolutionRoutes from "./modules/profile-resolution/profile-resolution.routes.js";
 import employeeCompetencyRoutes from "./modules/employee-competencies/employee-competency.routes.js";
-import positionJobRequirementRoutes from "./modules/position-job-requirements/position-job-requirement.routes.js";
 import employeeAssignmentAdminRoutes from "./modules/employee-assignments/employee-assignment.admin.routes.js";
 import departmentCompetencyPropagationRoutes from "./modules/competency-propagation/department-competency-propagation.routes.js";
 import competencyEffectiveRoutes from "./modules/competency-effective/competency-effective.routes.js";
 import auditLogRoutes from "./modules/audit-log/audit-log.routes.js";
 import orgStructureRoutes from "./modules/org-structure/org-structure.routes.js";
+import orgStructureVersionRoutes from "./modules/org-structure-version/org-structure-version.routes.js";
 import aiStudioRoutes from "./modules/ai-studio/chat.routes.js";
 import evaluationRoutes from "./modules/evaluations/evaluation.routes.js";
 import notificationRoutes from "./modules/notifications/notification.routes.js";
@@ -169,11 +170,11 @@ await app.register(employeeCompetencyRoutes, {
   prefix: "/api/companies/:companyId/employee-competencies",
 });
 
-await app.register(positionJobRequirementRoutes, {
+await app.register(employeeAssignmentAdminRoutes, {
   prefix: "/api/companies/:companyId",
 });
 
-await app.register(employeeAssignmentAdminRoutes, {
+await app.register(employeePersonCollectionsRoutes, {
   prefix: "/api/companies/:companyId",
 });
 
@@ -186,6 +187,10 @@ await app.register(competencyEffectiveRoutes, {
 });
 
 await app.register(orgStructureRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(orgStructureVersionRoutes, {
   prefix: "/api/companies/:companyId",
 });
 

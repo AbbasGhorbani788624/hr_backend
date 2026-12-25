@@ -16,12 +16,14 @@ const relations = [
     childPositionId: child,
     startDate: new Date("2020-01-01"),
     endDate: null,
+    status: "ACTIVE",
   },
   {
     parentPositionId: child,
     childPositionId: grandchild,
     startDate: new Date("2020-01-01"),
     endDate: null,
+    status: "ACTIVE",
   },
 ];
 
@@ -40,6 +42,24 @@ test("collectSubordinatePositionIds returns transitive children", async () => {
   const tx = makeTx();
   const ids = await collectSubordinatePositionIds(tx, companyId, parent);
   assert.deepEqual([...ids].sort(), [child, grandchild].sort());
+});
+
+test("collectSubordinatePositionIds skips INACTIVE relations", async () => {
+  const tx = {
+    positionRelation: {
+      findMany: async () => [
+        {
+          parentPositionId: parent,
+          childPositionId: child,
+          startDate: new Date("2020-01-01"),
+          endDate: null,
+          status: "INACTIVE",
+        },
+      ],
+    },
+  };
+  const ids = await collectSubordinatePositionIds(tx, companyId, parent);
+  assert.equal(ids.size, 0);
 });
 
 test("isPositionInSubordinateSubtree excludes anchor self", async () => {

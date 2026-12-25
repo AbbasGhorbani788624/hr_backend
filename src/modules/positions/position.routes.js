@@ -71,6 +71,16 @@ const positionProperties = {
   parentPositionId: {
     anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
   },
+
+  hierarchyEffectiveFrom: {
+    type: "string",
+    format: "date",
+  },
+
+  structuralEffectiveFrom: {
+    type: "string",
+    format: "date",
+  },
 };
 
 const createPositionSchema = {
@@ -129,6 +139,16 @@ const listPositionsSchema = {
         minimum: 1,
         maximum: 100,
       },
+
+      departmentId: {
+        type: "string",
+        format: "uuid",
+      },
+
+      positionType: {
+        type: "string",
+        enum: positionTypes,
+      },
     },
   },
 };
@@ -144,6 +164,61 @@ const positionIdSchema = {
         format: "uuid",
       },
     },
+  },
+};
+
+const facetEffectiveFrom = {
+  facetEffectiveFrom: { type: "string", format: "date" },
+};
+
+const responsibilityBody = {
+  type: "object",
+  required: ["title"],
+  additionalProperties: false,
+  properties: {
+    title: nonEmptyString,
+    description: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+    importance: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+    expectedResult: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+    measurementMethod: { anyOf: [{ type: "string", maxLength: 5000 }, { type: "null" }] },
+    weight: { anyOf: [{ type: "number" }, { type: "null" }] },
+    status: { type: "string", enum: statuses },
+    ...facetEffectiveFrom,
+  },
+};
+
+const authorityBody = {
+  type: "object",
+  required: ["title", "authorityType"],
+  additionalProperties: false,
+  properties: {
+    title: nonEmptyString,
+    description: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+    authorityType: {
+      type: "string",
+      enum: ["FINANCIAL", "MANAGERIAL", "TECHNICAL", "ADMINISTRATIVE"],
+    },
+    limitValue: { anyOf: [{ type: "number" }, { type: "null" }] },
+    status: { type: "string", enum: statuses },
+    ...facetEffectiveFrom,
+  },
+};
+
+const conditionBody = {
+  type: "object",
+  required: ["title", "conditionType"],
+  additionalProperties: false,
+  properties: {
+    title: nonEmptyString,
+    conditionType: {
+      type: "string",
+      enum: ["EDUCATION", "EXPERIENCE", "SKILL", "CERTIFICATE"],
+    },
+    description: { anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }] },
+    minimumValue: { anyOf: [{ type: "string", maxLength: 500 }, { type: "null" }] },
+    isMandatory: { type: "boolean" },
+    priority: { anyOf: [{ type: "integer" }, { type: "null" }] },
+    ...facetEffectiveFrom,
   },
 };
 
@@ -197,6 +272,106 @@ export default async function positionRoutes(fastify) {
     requireOrganizationPermission(PERMISSIONS.POSITIONS_WRITE),
   ];
 
+  const facetIdParams = (facetKey) => ({
+    type: "object",
+    required: ["id", facetKey],
+    additionalProperties: false,
+    properties: {
+      id: { type: "string", format: "uuid" },
+      [facetKey]: { type: "string", format: "uuid" },
+    },
+  });
+
+  fastify.get(
+    "/:id/responsibilities",
+    { schema: { params: positionIdSchema.params }, preHandler: readAuth },
+    positionController.listResponsibilities,
+  );
+  fastify.post(
+    "/:id/responsibilities",
+    {
+      schema: { params: positionIdSchema.params, body: responsibilityBody },
+      preHandler: writeAuth,
+    },
+    positionController.createResponsibility,
+  );
+  fastify.patch(
+    "/:id/responsibilities/:responsibilityId",
+    {
+      schema: {
+        params: facetIdParams("responsibilityId"),
+        body: { ...responsibilityBody, required: [] },
+      },
+      preHandler: writeAuth,
+    },
+    positionController.patchResponsibility,
+  );
+
+  fastify.get(
+    "/:id/authorities",
+    { schema: { params: positionIdSchema.params }, preHandler: readAuth },
+    positionController.listAuthorities,
+  );
+  fastify.post(
+    "/:id/authorities",
+    {
+      schema: { params: positionIdSchema.params, body: authorityBody },
+      preHandler: writeAuth,
+    },
+    positionController.createAuthority,
+  );
+  fastify.patch(
+    "/:id/authorities/:authorityId",
+    {
+      schema: {
+        params: facetIdParams("authorityId"),
+        body: { ...authorityBody, required: [] },
+      },
+      preHandler: writeAuth,
+    },
+    positionController.patchAuthority,
+  );
+
+  fastify.get(
+    "/:id/conditions",
+    { schema: { params: positionIdSchema.params }, preHandler: readAuth },
+    positionController.listConditions,
+  );
+  fastify.post(
+    "/:id/conditions",
+    {
+      schema: { params: positionIdSchema.params, body: conditionBody },
+      preHandler: writeAuth,
+    },
+    positionController.createCondition,
+  );
+  fastify.patch(
+    "/:id/conditions/:conditionId",
+    {
+      schema: {
+        params: facetIdParams("conditionId"),
+        body: { ...conditionBody, required: [] },
+      },
+      preHandler: writeAuth,
+    },
+    positionController.patchCondition,
+  );
+  fastify.delete(
+    "/:id/conditions/:conditionId",
+    {
+      schema: {
+        params: facetIdParams("conditionId"),
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: { ...facetEffectiveFrom },
+        },
+      },
+      preHandler: writeAuth,
+    },
+    positionController.removeCondition,
+  );
+
   fastify.get(
     "/:id/competencies",
     {
@@ -218,9 +393,57 @@ export default async function positionRoutes(fastify) {
   fastify.get(
     "/relations",
     {
+      schema: {
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            childPositionId: { type: "string", format: "uuid" },
+            asOfDate: { type: "string", format: "date" },
+            includeHistory: { type: "boolean" },
+          },
+        },
+      },
       preHandler: readAuth,
     },
     positionController.listRelations,
+  );
+
+  fastify.patch(
+    "/relations/:relationId",
+    {
+      schema: {
+        params: {
+          type: "object",
+          required: ["relationId"],
+          additionalProperties: false,
+          properties: {
+            relationId: { type: "string", format: "uuid" },
+          },
+        },
+        body: {
+          type: "object",
+          minProperties: 1,
+          additionalProperties: false,
+          properties: {
+            startDate: { type: "string", format: "date" },
+            endDate: { anyOf: [{ type: "string", format: "date" }, { type: "null" }] },
+            status: { type: "string", enum: statuses },
+          },
+        },
+      },
+      preHandler: writeAuth,
+    },
+    positionController.patchRelation,
+  );
+
+  fastify.get(
+    "/:id/hierarchy-relations",
+    {
+      schema: positionIdSchema,
+      preHandler: readAuth,
+    },
+    positionController.relationHistoryForPosition,
   );
 
   fastify.get(

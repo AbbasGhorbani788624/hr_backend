@@ -1,11 +1,12 @@
 import { createError } from "../../errors/error.js";
-import { findPositionJobRequirementOnDate } from "../position-job-requirements/position-job-requirement-resolution.js";
 import { resolveWorkDepartmentId } from "../departments/work-department.js";
 import { buildEffectiveCompetenciesFromContext } from "../competency-effective/competency-effective-resolution.service.js";
 import {
   resolvePrimaryJobAssignment,
   resolvePrimaryPositionAssignment,
+  toDateOnly,
 } from "./assignment-resolution.js";
+import { assignmentOverlapWindow } from "../org-structure/position-job-assignment-pairs.util.js";
 import { assertProfileResolutionActor } from "./profile-resolution.authorization.js";
 import {
   buildOwnerDescriptors,
@@ -257,14 +258,24 @@ export const resolveEmployeeProfile = async (
   let positionJobRequirementStatus = "NOT_APPLICABLE";
   let positionJobRequirementValid = null;
   if (primaryPosition?.positionId && primaryJob?.jobId) {
-    const link = await findPositionJobRequirementOnDate(prisma, {
-      companyId,
-      positionId: primaryPosition.positionId,
-      jobId: primaryJob.jobId,
-      asOfDate,
-    });
-    positionJobRequirementStatus = link ? "VALID" : "INVALID";
-    positionJobRequirementValid = Boolean(link);
+    const overlap = assignmentOverlapWindow(
+      toDateOnly(primaryPosition.startDate),
+      primaryPosition.endDate ? toDateOnly(primaryPosition.endDate) : null,
+      toDateOnly(primaryJob.startDate),
+      primaryJob.endDate ? toDateOnly(primaryJob.endDate) : null,
+    );
+    const asOfIso = toDateOnly(asOfDate);
+    if (
+      overlap &&
+      asOfIso >= overlap.effectiveFrom &&
+      (!overlap.effectiveTo || asOfIso <= overlap.effectiveTo)
+    ) {
+      positionJobRequirementStatus = "VALID";
+      positionJobRequirementValid = true;
+    } else {
+      positionJobRequirementStatus = "INVALID";
+      positionJobRequirementValid = false;
+    }
   }
 
   const workDepartmentId = primaryPosition

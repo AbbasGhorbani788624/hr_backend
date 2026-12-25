@@ -1,3 +1,7 @@
+/**
+ * @deprecated از allocateCompanyCode در services/company-code-sequence.service.js استفاده کنید.
+ * این تابع فقط برای سازگاری با ابزارهای قدیمی نگه داشته شده و در مسیرهای جدید فراخوانی نشود.
+ */
 import { randomUUID } from "node:crypto";
 
 const CODE_MAX_LENGTH = 50;

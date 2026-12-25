@@ -11,6 +11,7 @@ import {
 } from "./evaluation-default-evaluator.js";
 import { buildPhaseRowsForAssignment } from "./evaluation-phase-schedule.js";
 import { mapAssignment } from "./evaluation.serialization.js";
+import { assignmentPairKey } from "./evaluation-enabled-relationships.service.js";
 import { buildEmployeeOrgContext } from "../org-structure/employee-org-context.service.js";
 import {
   normalizeEmail,
@@ -22,13 +23,17 @@ import { assertEvaluatorEligibleForAssignment } from "./evaluation-eligible-eval
 import { enrichAssignmentParticipationFields } from "./evaluation-participation-phase-display.js";
 import { safeEvaluationNotify } from "./evaluation-notification-dedupe.service.js";
 import { notifyAssignmentCreatedIfActiveCycle } from "./evaluation-participant-notify.service.js";
+import { UNIT_DELEGATED_ASSIGNMENT_SOURCE } from "./evaluation-cycle-participant-primary.js";
 import {
   assertTopDownEvaluateeIsNotCompanyAdmin,
   assertTopDownEvaluateesRemain,
   excludeCompanyAdminEvaluateeIds,
   listCompanyAdminEmployeeIds,
 } from "./evaluation-company-admins.service.js";
-
+import {
+  ensureCycleParticipantForEvaluatee,
+  syncParticipantPrimaryAfterAssignmentChange,
+} from "./evaluation-cycle-participant.service.js";
 const assignmentInclude = {
   evaluatee: {
     select: {
@@ -233,6 +238,26 @@ export const resolveEligibleEmployeeIds = async (
   return [...idSet];
 };
 
+const normalizeTopDownDepartmentScopes = (payload) => {
+  if (
+    Array.isArray(payload.topDownDepartmentScopes) &&
+    payload.topDownDepartmentScopes.length > 0
+  ) {
+    return payload.topDownDepartmentScopes.map((item) => ({
+      departmentId: item.departmentId,
+      includeDescendants: item.includeDescendants === true,
+    }));
+  }
+  const departmentIds = payload.departmentIds ?? [];
+  const includeDescendants =
+    payload.includeDescendants ??
+    (payload.topDownDelegatedEvaluatorEmployeeId ? true : false);
+  return departmentIds.map((departmentId) => ({
+    departmentId,
+    includeDescendants,
+  }));
+};
+
 export const createAssignmentForEvaluatee = async (
   tx,
   {
@@ -292,10 +317,17 @@ export const createAssignmentForEvaluatee = async (
     ? { ...orgSnapshotBase, assignmentSource }
     : orgSnapshotBase;
 
+  const { id: cycleParticipantId } = await ensureCycleParticipantForEvaluatee(tx, {
+    companyId,
+    cycleId: cycle.id,
+    evaluateeEmployeeId,
+  });
+
   const assignment = await tx.evaluationAssignment.create({
     data: {
       companyId,
       cycleId: cycle.id,
+      cycleParticipantId,
       evaluateeEmployeeId,
       relationship,
       evaluatorEmployeeId: evaluatorId,
@@ -306,6 +338,11 @@ export const createAssignmentForEvaluatee = async (
       },
     },
     include: assignmentInclude,
+  });
+
+  await syncParticipantPrimaryAfterAssignmentChange(tx, {
+    companyId,
+    cycleParticipantId,
   });
 
   await writeAuditLog(tx, {
@@ -352,7 +389,7 @@ export const previewCycleParticipants = async (
       where: { id: cycleId, companyId },
     });
     if (!cycle) {
-      throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+      throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
     }
     assertCycleAllowsAssignmentEdits(cycle);
     asOfDate = cycle.startDate;
@@ -406,32 +443,106 @@ export const previewCycleParticipants = async (
   };
 
   if (relationship === "TOP_DOWN") {
-    const rawEvaluateeIds = await resolveEligibleEmployeeIds(
-      prisma,
-      companyId,
-      { ...payload, asOfDate: asOfDate },
-    );
-    const evaluateeIds = await excludeCompanyAdminEvaluateeIds(
-      prisma,
-      companyId,
-      rawEvaluateeIds,
-    );
-    assertTopDownEvaluateesRemain(evaluateeIds);
-    const proposals = await mapWithConcurrency(
-      evaluateeIds,
-      8,
-      getTopDownProposal,
-    );
-    for (const [index, evaluateeEmployeeId] of evaluateeIds.entries()) {
-      const proposal = proposals[index];
-      assignmentPairs.push({
-        evaluateeEmployeeId,
-        evaluatorEmployeeId: proposal?.evaluatorEmployeeId ?? null,
-        source: proposal?.source ?? "MANUAL",
-        warningCode: proposal ? null : "EVALUATOR_REQUIRED",
+    const departmentIds = payload.departmentIds ?? [];
+    const explicitEvaluateeIds = payload.employeeIds ?? [];
+    const delegatedEvaluatorEmployeeId =
+      payload.topDownDelegatedEvaluatorEmployeeId ?? null;
+
+    if (departmentIds.length === 0 && explicitEvaluateeIds.length === 0) {
+      throw createError(
+        "حداقل یک واحد سازمانی یا فرد برای ارزیابی انتخاب کنید",
+        422,
+        "PARTICIPANTS_REQUIRED",
+      );
+    }
+
+    if (delegatedEvaluatorEmployeeId) {
+      const delegated = await prisma.employee.findFirst({
+        where: {
+          id: delegatedEvaluatorEmployeeId,
+          companyId,
+          employmentStatus: "ACTIVE",
+        },
+        select: { id: true },
       });
-      if (!proposal) {
-        skippedNoValidEvaluatorCount += 1;
+      if (!delegated) {
+        throw createError(
+          "ارزیاب انتخاب‌شده فعال نیست یا به این شرکت تعلق ندارد",
+          422,
+          "INVALID_DELEGATED_EVALUATOR",
+        );
+      }
+    }
+
+    const departmentScopes = normalizeTopDownDepartmentScopes(payload);
+
+    const evaluateeIdSet = new Set();
+    if (departmentScopes.length > 0) {
+      for (const scope of departmentScopes) {
+        const fromDepartments = await resolveEligibleEmployeeIds(
+          prisma,
+          companyId,
+          {
+            departmentIds: [scope.departmentId],
+            includeDescendants: scope.includeDescendants,
+            asOfDate,
+          },
+        );
+        for (const id of fromDepartments) {
+          evaluateeIdSet.add(id);
+        }
+      }
+    }
+    if (explicitEvaluateeIds.length > 0) {
+      const fromEmployees = await resolveEligibleEmployeeIds(prisma, companyId, {
+        employeeIds: explicitEvaluateeIds,
+        asOfDate,
+      });
+      for (const id of fromEmployees) {
+        evaluateeIdSet.add(id);
+      }
+    }
+
+    const adminIds = await listCompanyAdminEmployeeIds(prisma, companyId);
+    const evaluateeIds = [...evaluateeIdSet].filter((id) => !adminIds.has(id));
+    assertTopDownEvaluateesRemain(evaluateeIds);
+
+    if (delegatedEvaluatorEmployeeId) {
+      for (const evaluateeEmployeeId of evaluateeIds) {
+        if (evaluateeEmployeeId === delegatedEvaluatorEmployeeId) {
+          skippedNoValidEvaluatorCount += 1;
+          continue;
+        }
+        assignmentPairs.push({
+          evaluateeEmployeeId,
+          evaluatorEmployeeId: delegatedEvaluatorEmployeeId,
+          source: UNIT_DELEGATED_ASSIGNMENT_SOURCE,
+        });
+      }
+    } else {
+      const proposals = await mapWithConcurrency(
+        evaluateeIds,
+        8,
+        getTopDownProposal,
+      );
+      for (let index = 0; index < evaluateeIds.length; index += 1) {
+        const evaluateeEmployeeId = evaluateeIds[index];
+        const proposal = proposals[index];
+        if (!proposal?.evaluatorEmployeeId) {
+          skippedNoValidEvaluatorCount += 1;
+          assignmentPairs.push({
+            evaluateeEmployeeId,
+            evaluatorEmployeeId: null,
+            source: proposal?.source ?? "MANUAL",
+            warningCode: "EVALUATOR_REQUIRED",
+          });
+          continue;
+        }
+        assignmentPairs.push({
+          evaluateeEmployeeId,
+          evaluatorEmployeeId: proposal.evaluatorEmployeeId,
+          source: proposal.source,
+        });
       }
     }
   } else if (relationship === "BOTTOM_UP") {
@@ -741,6 +852,7 @@ export const previewCycleParticipants = async (
         ? null
         : pair.warningCode ?? "EVALUATOR_REQUIRED",
   }));
+
   const evaluateeIds = new Set(
     assignments.map((pair) => pair.evaluateeEmployeeId),
   );
@@ -783,7 +895,7 @@ export const syncCycleParticipants = async (
     where: { id: cycleId, companyId },
   });
   if (!cycle) {
-    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
   assertCycleAllowsAssignmentEdits(cycle);
 
@@ -871,9 +983,17 @@ export const syncCycleParticipants = async (
     });
     participantIds.add(evaluatorEmployeeId);
 
-    const pairKey = `${evaluateeEmployeeId}:${evaluatorEmployeeId}`;
+    const pairKey = assignmentPairKey({
+      relationship,
+      evaluateeEmployeeId,
+      evaluatorEmployeeId,
+    });
     if (seenPairKeys.has(pairKey)) {
-      throw createError("تخصیص تکراری است", 422, "DUPLICATE_ASSIGNMENT");
+      throw createError(
+        "تخصیص تکراری برای این روش ارزیابی است",
+        422,
+        "DUPLICATE_ASSIGNMENT",
+      );
     }
     seenPairKeys.add(pairKey);
     normalizedPairs.push({
@@ -981,7 +1101,9 @@ export const syncCycleParticipants = async (
       item.source !== "MANUAL" &&
       item.source !== "DEPARTMENT_MANAGER";
     const evaluatorMustMatchProposal =
-      relationship === "TOP_DOWN" && item.source !== "MANUAL";
+      relationship === "TOP_DOWN" &&
+      item.source !== "MANUAL" &&
+      item.source !== UNIT_DELEGATED_ASSIGNMENT_SOURCE;
     if (evaluatorMustMatchBottomUpProposal || evaluatorMustMatchProposal) {
       if (evaluatorMustMatchBottomUpProposal) {
         const currentProposal = await getBottomUpEvaluateeProposal(
@@ -1026,7 +1148,8 @@ export const syncCycleParticipants = async (
         relationship === "PEER" ||
         relationship === "INTERNAL_CUSTOMER" ||
         relationship === "EXTERNAL_CUSTOMER") &&
-      item.evaluatorEmployeeId
+      item.evaluatorEmployeeId &&
+      item.source !== UNIT_DELEGATED_ASSIGNMENT_SOURCE
     ) {
       await assertEvaluatorEligibleForAssignment(prisma, {
         companyId,
@@ -1046,6 +1169,7 @@ export const syncCycleParticipants = async (
   const existing = await prisma.evaluationAssignment.findMany({
     where: { companyId, cycleId },
     select: {
+      relationship: true,
       evaluateeEmployeeId: true,
       evaluatorEmployeeId: true,
       evaluatorExternal: { select: { email: true } },
@@ -1053,18 +1177,28 @@ export const syncCycleParticipants = async (
   });
   const existingKeys = new Set(
     existing.map((item) =>
-      item.evaluatorExternal
-        ? `${item.evaluateeEmployeeId}:external:${normalizeEmail(item.evaluatorExternal.email)}`
-        : `${item.evaluateeEmployeeId}:${item.evaluatorEmployeeId}`,
+      assignmentPairKey({
+        relationship: item.relationship,
+        evaluateeEmployeeId: item.evaluateeEmployeeId,
+        evaluatorEmployeeId: item.evaluatorEmployeeId,
+        externalEmail: item.evaluatorExternal
+          ? normalizeEmail(item.evaluatorExternal.email)
+          : null,
+      }),
     ),
   );
   let skippedExistingCount = 0;
   const created = await prisma.$transaction(async (tx) => {
     const results = [];
     for (const item of normalizedPairs) {
-      const pairKey = item.externalInput
-        ? `${item.evaluateeEmployeeId}:external:${item.externalInput.email}`
-        : `${item.evaluateeEmployeeId}:${item.evaluatorEmployeeId}`;
+      const pairKey = assignmentPairKey({
+        relationship,
+        evaluateeEmployeeId: item.evaluateeEmployeeId,
+        evaluatorEmployeeId: item.evaluatorEmployeeId,
+        externalEmail: item.externalInput
+          ? item.externalInput.email
+          : null,
+      });
       if (existingKeys.has(pairKey)) {
         skippedExistingCount += 1;
         continue;
@@ -1106,6 +1240,15 @@ export const syncCycleParticipants = async (
       );
       existingKeys.add(pairKey);
     }
+
+    const participantIds = new Set(results.map((row) => row.cycleParticipantId).filter(Boolean));
+    for (const cycleParticipantId of participantIds) {
+      await syncParticipantPrimaryAfterAssignmentChange(tx, {
+        companyId,
+        cycleParticipantId,
+      });
+    }
+
     return results;
   });
 
@@ -1122,7 +1265,7 @@ export const listAssignmentsForCycle = async (prisma, { companyId, cycleId }) =>
     select: { id: true },
   });
   if (!cycle) {
-    throw createError("دوره ارزیابی یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
+    throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
 
   const rows = await prisma.evaluationAssignment.findMany({

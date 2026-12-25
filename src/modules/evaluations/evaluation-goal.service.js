@@ -2,10 +2,17 @@ import { createError } from "../../errors/error.js";
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { suggestEvaluationGoalsWithAi } from "./evaluation-goal-ai.service.js";
 import {
+  approveGoalsAsCompanyAdmin,
   approveGoalsAsEvaluatee,
   approveGoalsAsEvaluator,
+  rennotifyGoalApprovalsAfterContentChange,
   submitGoalsForAgreement,
 } from "./evaluation-goal-agreement.service.js";
+import {
+  resetAssignmentGoalApprovals,
+  resetGoalApprovalsAfterContentChange,
+} from "./evaluation-goal-agreement-reset.service.js";
+import { GOAL_REJECT_API_POLICY } from "./goal-agreement-reject.policy.js";
 import {
   assignmentHasAiGoalRevision,
   goalInclude,
@@ -18,9 +25,10 @@ import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.servi
 import {
   assertAssignmentActiveInitialPhase,
   assertActorIsAssignmentEvaluator,
-  assertActorIsEvaluateeOrEvaluator,
+  assertCanEditAssignmentGoals,
   assertInternalEmployeeEvaluator,
   loadAssignmentForParticipation,
+  resolveGoalApprovalActorRole,
 } from "./evaluation-participation.authorization.js";
 import { mapEvaluationGoal } from "./evaluation.serialization.js";
 
@@ -69,9 +77,9 @@ const createGoalWithRevision = async (
   return goal;
 };
 
-const appendEvaluatorRevision = async (
+const appendGoalContentRevision = async (
   tx,
-  { companyId, goalId, content, userId },
+  { companyId, goalId, content, userId, source },
 ) => {
   const last = await tx.evaluationGoalRevision.findFirst({
     where: { companyId, goalId },
@@ -85,7 +93,7 @@ const appendEvaluatorRevision = async (
       companyId,
       goalId,
       revisionNo,
-      source: "EVALUATOR_EDIT",
+      source,
       snapshot: goalContentSnapshot(content),
       createdById: userId,
     },
@@ -173,8 +181,8 @@ export const suggestGoalsForAssignment = async (
       where: { id: assignmentId },
       data: {
         goalsSubmittedForAgreementAt: null,
-        evaluateeGoalsApprovedAt: null,
-        evaluatorGoalsApprovedAt: null,
+        goalsWorkflowStatus: "DRAFT",
+        ...resetAssignmentGoalApprovals(),
       },
     });
 
@@ -211,7 +219,25 @@ export const replaceDraftGoalsForAssignment = async (
     assignmentId,
   });
   assertAssignmentActiveInitialPhase(assignment);
-  await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
+  const { role: editorRole } = await assertCanEditAssignmentGoals(
+    prisma,
+    userId,
+    companyId,
+    assignment,
+  );
+  const revisionSource =
+    editorRole === "COMPANY_ADMIN" ? "COMPANY_ADMIN_EDIT" : "EVALUATOR_EDIT";
+
+  if (
+    editorRole === "COMPANY_ADMIN" &&
+    assignment.companyAdminGoalsApprovedAt
+  ) {
+    throw createError(
+      "پس از تأیید شما، ویرایش اهداف عملکردی مجاز نیست",
+      409,
+      "GOALS_ADMIN_ALREADY_APPROVED",
+    );
+  }
 
   const hasAi = await assignmentHasAiGoalRevision(prisma, { companyId, assignmentId });
   if (!hasAi) {
@@ -230,13 +256,8 @@ export const replaceDraftGoalsForAssignment = async (
     where: { companyId, assignmentId },
   });
   assertNoLockedGoalsBeingEdited(existing);
-  if (existing.some((g) => g.status === "PENDING_AGREEMENT")) {
-    throw createError(
-      "در انتظار توافق؛ ویرایش مجاز نیست",
-      409,
-      "GOALS_PENDING_AGREEMENT",
-    );
-  }
+  const editableStatuses = new Set(["DRAFT", "PENDING_AGREEMENT"]);
+  const editableGoals = existing.filter((g) => editableStatuses.has(g.status));
 
   const normalized = goalsInput.map((row, index) => {
     const title = typeof row.title === "string" ? row.title.trim() : "";
@@ -254,15 +275,29 @@ export const replaceDraftGoalsForAssignment = async (
     };
   });
 
+  const wasSubmittedForAgreement = Boolean(assignment.goalsSubmittedForAgreementAt);
+  let contentChanged = false;
+  const SORT_ORDER_REORDER_BASE = 10_000;
+
   await prisma.$transaction(async (tx) => {
-    const draftIds = new Set(
-      existing.filter((g) => g.status === "DRAFT").map((g) => g.id),
-    );
+    const editableIds = new Set(editableGoals.map((g) => g.id));
     const keepIds = new Set(normalized.filter((g) => g.id).map((g) => g.id));
 
-    for (const id of draftIds) {
+    for (const id of editableIds) {
       if (!keepIds.has(id)) {
+        contentChanged = true;
         await tx.evaluationGoal.delete({ where: { id } });
+      }
+    }
+
+    let reorderIndex = 0;
+    for (const row of normalized) {
+      if (row.id && editableIds.has(row.id)) {
+        await tx.evaluationGoal.update({
+          where: { id: row.id },
+          data: { sortOrder: SORT_ORDER_REORDER_BASE + reorderIndex },
+        });
+        reorderIndex += 1;
       }
     }
 
@@ -272,7 +307,7 @@ export const replaceDraftGoalsForAssignment = async (
         successCriteria: row.successCriteria,
         ratingScale: row.ratingScale,
       };
-      if (row.id && draftIds.has(row.id)) {
+      if (row.id && editableIds.has(row.id)) {
         const current = existing.find((g) => g.id === row.id);
         const changed =
           current.title !== row.title ||
@@ -291,20 +326,23 @@ export const replaceDraftGoalsForAssignment = async (
         });
 
         if (changed) {
-          await appendEvaluatorRevision(tx, {
+          contentChanged = true;
+          await appendGoalContentRevision(tx, {
             companyId,
             goalId: row.id,
             content,
             userId,
+            source: revisionSource,
           });
         }
       } else if (!row.id) {
+        contentChanged = true;
         await createGoalWithRevision(tx, {
           companyId,
           assignmentId,
           sortOrder: row.sortOrder,
           content,
-          source: "EVALUATOR_EDIT",
+          source: revisionSource,
           userId,
         });
       } else {
@@ -312,14 +350,19 @@ export const replaceDraftGoalsForAssignment = async (
       }
     }
 
-    await tx.evaluationAssignment.update({
-      where: { id: assignmentId },
-      data: {
-        goalsSubmittedForAgreementAt: null,
-        evaluateeGoalsApprovedAt: null,
-        evaluatorGoalsApprovedAt: null,
-      },
-    });
+    if (contentChanged) {
+      const assignmentPatch = wasSubmittedForAgreement
+        ? resetGoalApprovalsAfterContentChange(editorRole)
+        : {
+            goalsSubmittedForAgreementAt: null,
+            goalsWorkflowStatus: "DRAFT",
+            ...resetAssignmentGoalApprovals(),
+          };
+      await tx.evaluationAssignment.update({
+        where: { id: assignmentId },
+        data: assignmentPatch,
+      });
+    }
 
     await writeAuditLog(tx, {
       companyId,
@@ -327,9 +370,23 @@ export const replaceDraftGoalsForAssignment = async (
       action: "EVALUATION_GOALS_UPDATED",
       entityType: "EVALUATION_ASSIGNMENT",
       entityId: assignmentId,
-      newValues: { goalCount: normalized.length },
+      newValues: {
+        goalCount: normalized.length,
+        approvalsInvalidated: contentChanged,
+      },
     });
   });
+
+  if (contentChanged && wasSubmittedForAgreement) {
+    const batch = new Date().toISOString();
+    await rennotifyGoalApprovalsAfterContentChange(prisma, {
+      companyId,
+      assignmentId,
+      assignment,
+      submitBatch: batch,
+      editorRole,
+    });
+  }
 
   return listAssignmentGoals(prisma, { companyId, assignmentId });
 };
@@ -342,39 +399,59 @@ export const submitAssignmentGoalsForAgreement = async (
     companyId,
     assignmentId,
   });
-  await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
+  await assertCanEditAssignmentGoals(prisma, userId, companyId, assignment);
   return submitGoalsForAgreement(prisma, { companyId, assignmentId, userId });
 };
 
 export const approveAssignmentGoals = async (
   prisma,
-  { companyId, assignmentId, userId },
+  { companyId, assignmentId, userId, evaluateeApprovalNote },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
 
-  const { actorEmployeeId } = await assertActorIsEvaluateeOrEvaluator(
+  const { role } = await resolveGoalApprovalActorRole(
     prisma,
     userId,
     companyId,
     assignment,
   );
 
-  if (actorEmployeeId === assignment.evaluateeEmployeeId) {
+  // ارزیابی‌شونده فقط تأیید نهایی دارد (بدون ویرایش یا رد از API).
+  if (role === "EVALUATEE") {
     return approveGoalsAsEvaluatee(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+      approvalNote: evaluateeApprovalNote,
+    });
+  }
+  if (role === "EVALUATOR") {
+    return approveGoalsAsEvaluator(prisma, {
       companyId,
       assignmentId,
       userId,
     });
   }
-
-  return approveGoalsAsEvaluator(prisma, {
+  return approveGoalsAsCompanyAdmin(prisma, {
     companyId,
     assignmentId,
     userId,
   });
+};
+
+/** @see goal-agreement-reject.policy.js — evaluatee-only reject removed; no role may reject. */
+export const rejectAssignmentGoals = async (
+  _prisma,
+  { companyId: _companyId, assignmentId: _assignmentId, userId: _userId, reason: _reason },
+) => {
+  throw createError(
+    "رد اهداف در جریان توافق پشتیبانی نمی‌شود",
+    GOAL_REJECT_API_POLICY.httpStatus,
+    GOAL_REJECT_API_POLICY.errorCode,
+  );
 };
 
 export const assertGoalNotLockedForPatch = async (prisma, { companyId, goalId }) => {

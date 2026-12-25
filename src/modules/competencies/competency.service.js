@@ -1,7 +1,7 @@
 import { createError } from "../../errors/error.js";
 import { hasOwn } from "../../utils/object.js";
 import { getPaginationMeta } from "../../utils/pagination.js";
-import { generateTitleCode } from "../../utils/titleCode.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
 import {
   normalizeNullableText,
   normalizeText,
@@ -191,14 +191,15 @@ export const createCompetency = async (fastify, input) => {
 
     ...(input.status !== undefined ? { status: input.status } : {}),
   };
-  if (!data.code) {
-    data.code = generateTitleCode("COMP", name);
-  }
-
   try {
-    return await fastify.prisma.competency.create({
-      data,
-      select: competencySelect,
+    return await fastify.prisma.$transaction(async (tx) => {
+      if (!data.code) {
+        data.code = await allocateCompanyCode(tx, companyId, "COMP");
+      }
+      return tx.competency.create({
+        data,
+        select: competencySelect,
+      });
     });
   } catch (error) {
     throwDatabaseError(error);

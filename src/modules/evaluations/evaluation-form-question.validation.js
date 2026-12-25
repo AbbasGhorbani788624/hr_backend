@@ -83,7 +83,7 @@ const ratingScaleFromLevels = (levels) => {
     );
   }
   const sorted = [...parsed].sort((a, b) => a.value - b.value);
-  const out = { min, max };
+  const out = { min, max, levels: sorted };
   const minEntry = sorted.find((item) => item.value === min);
   const maxEntry = sorted.find((item) => item.value === max);
   if (minEntry?.label) {

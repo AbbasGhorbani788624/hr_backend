@@ -12,6 +12,7 @@ const createBody = {
     code: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
     rank: { type: "integer" },
     description: { anyOf: [{ type: "string", maxLength: 2000 }, { type: "null" }] },
+    structuralEffectiveFrom: { type: "string", format: "date" },
   },
 };
 
@@ -32,6 +33,7 @@ const patchBody = {
     code: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
     rank: { type: "integer" },
     description: { anyOf: [{ type: "string", maxLength: 2000 }, { type: "null" }] },
+    structuralEffectiveFrom: { type: "string", format: "date" },
   },
 };
 

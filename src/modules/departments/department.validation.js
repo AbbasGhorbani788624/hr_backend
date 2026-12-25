@@ -146,6 +146,30 @@ export const assertValidWorkDepartment = async (
   }
 };
 
+const DEPARTMENT_UNIT_ROLES = new Set([
+  "OPERATIONAL",
+  "SUPPORT",
+  "REVENUE_CENTER",
+]);
+
+export const normalizeDepartmentUnitRole = (value) => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === null || value === "") {
+    return null;
+  }
+  const role = String(value);
+  if (!DEPARTMENT_UNIT_ROLES.has(role)) {
+    throw createError(
+      "نوع واحد سازمانی نامعتبر است",
+      400,
+      "INVALID_DEPARTMENT_UNIT_ROLE",
+    );
+  }
+  return role;
+};
+
 export const normalizeDepartmentInput = (input) => ({
   name: normalizeText(input.name),
   code:
@@ -170,6 +194,7 @@ export const normalizeDepartmentInput = (input) => ({
   managerPositionId: input.managerPositionId ?? null,
   status: input.status ?? "ACTIVE",
   isSalesUnit: input.isSalesUnit === true,
+  unitRole: normalizeDepartmentUnitRole(input.unitRole ?? null),
 });
 
 export const normalizeLevelInput = (input) => {

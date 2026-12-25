@@ -180,6 +180,9 @@ const personPatchProperties = {
   phone: {
     anyOf: [{ type: "string", pattern: "^09[0-9]{9}$" }, { type: "null" }],
   },
+  description: {
+    anyOf: [{ type: "string", maxLength: 10000 }, { type: "null" }],
+  },
 };
 
 const employeePatchProperties = {

@@ -311,6 +311,54 @@ test("evaluator cannot suggest goals on another evaluators assignment", async ()
   assert.equal(response.json().code, "EVALUATOR_REQUIRED");
 });
 
+test("company admin cannot suggest goals with AI when not assignment evaluator", async () => {
+  const { response } = await injectEval(app, {
+    userId: "admin-a",
+    companyId: COMPANY_A,
+    method: "POST",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/goals/suggest-ai`,
+    payload: { userPrompt: "اهداف", goalCount: 3 },
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.json().code, "EVALUATOR_REQUIRED");
+});
+
+test("evaluatee cannot reject goals via API", async () => {
+  const { response } = await injectEval(app, {
+    userId: "evaluatee-a1",
+    companyId: COMPANY_A,
+    method: "POST",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/goals/reject`,
+    payload: { reason: "test" },
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.json().code, "GOAL_REJECT_NOT_ALLOWED");
+});
+
+test("company admin cannot reject goals via API", async () => {
+  const { response } = await injectEval(app, {
+    userId: "admin-a",
+    companyId: COMPANY_A,
+    method: "POST",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/goals/reject`,
+    payload: {},
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.json().code, "GOAL_REJECT_NOT_ALLOWED");
+});
+
+test("evaluator cannot reject goals via API", async () => {
+  const { response } = await injectEval(app, {
+    userId: "evaluator-a1",
+    companyId: COMPANY_A,
+    method: "POST",
+    url: `/api/companies/${COMPANY_A}/evaluation-assignments/${ASSIGNMENT_A1}/goals/reject`,
+    payload: { reason: "test" },
+  });
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.json().code, "GOAL_REJECT_NOT_ALLOWED");
+});
+
 test("company admin can list assignment ai conversation messages", async () => {
   const { response } = await injectEval(app, {
     userId: "admin-a",

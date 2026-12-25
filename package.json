@@ -7,7 +7,10 @@
     "seed:demo:verify": "node seed/demo-verification.js",
     "db:constraints:goal-alignments": "node scripts/apply-goal-alignment-db-constraints.js",
     "test:matrix-e2e:db": "node --test tests/matrix-e2e.db.test.js",
-    "test:org-structure:db": "node --test tests/org-structure.db.test.js"
+    "test:org-structure:db": "node --test tests/org-structure.db.test.js",
+    "test:org-structure-version:unit": "node --test tests/org-structure-version-compare.util.unit.test.js tests/org-structure-version-facet-compare.unit.test.js tests/org-structure-version-preflight-apply-plan.unit.test.js tests/position-relation-operational.unit.test.js tests/position-relation-list.unit.test.js tests/subordinates-scope.test.js",
+    "test:org-structure-version": "node --test tests/org-structure-version-compare.util.unit.test.js tests/org-structure-version-facet-compare.unit.test.js tests/org-structure-version-preflight-apply-plan.unit.test.js tests/position-relation-operational.unit.test.js tests/position-relation-list.unit.test.js tests/subordinates-scope.test.js tests/org-structure-version.db.test.js",
+    "test:org-structure-version:db": "node --test tests/org-structure-version.db.test.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

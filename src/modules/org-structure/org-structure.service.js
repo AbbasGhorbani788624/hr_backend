@@ -4,6 +4,12 @@ import { assertOrganizationPermission } from "../rbac/organization.authorization
 import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import { listActiveManagerialRelations } from "../positions/position-relation.service.js";
 import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
+import { listDerivedPositionJobLinks } from "./position-job-derived-links.service.js";
+import {
+  buildDepartmentsAsOfView,
+  buildJobsAsOfView,
+  buildPositionsAsOfView,
+} from "../org-structure-temporal/structural-as-of.service.js";
 import {
   buildEmployeeOrgContext,
   listActiveOccupantsForPositions,
@@ -22,39 +28,63 @@ export const getOrgStructureOverview = async (
 
   const asOf = toDateOnly(asOfDate);
 
-  const [departments, positions, relations, jobs] = await Promise.all([
-    prisma.department.findMany({
-      where: { companyId, status: "ACTIVE" },
-      orderBy: [{ name: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        parentId: true,
-        managerPositionId: true,
-        organizationalLevel: { select: { id: true, name: true, rank: true } },
-        managerPosition: { select: { id: true, title: true } },
-        parent: { select: { id: true, name: true } },
-      },
-    }),
-    prisma.position.findMany({
-      where: { companyId, status: "ACTIVE" },
-      orderBy: [{ title: "asc" }],
-      select: {
-        id: true,
-        title: true,
-        positionCode: true,
-        departmentId: true,
-        department: { select: { id: true, name: true } },
-        capacity: true,
-      },
-    }),
-    listActiveManagerialRelations(prisma, companyId),
-    prisma.job.findMany({
-      where: { companyId, status: "ACTIVE" },
-      select: { id: true, title: true },
-    }),
-  ]);
+  const [departmentSnapshots, positionSnapshots, relations, jobSnapshots] =
+    await Promise.all([
+      buildDepartmentsAsOfView(prisma, {
+        companyId,
+        asOfDate: asOf,
+        statusFilter: "ACTIVE",
+      }),
+      buildPositionsAsOfView(prisma, {
+        companyId,
+        asOfDate: asOf,
+        statusFilter: "ACTIVE",
+      }),
+      listActiveManagerialRelations(prisma, companyId, asOf),
+      buildJobsAsOfView(prisma, {
+        companyId,
+        asOfDate: asOf,
+        statusFilter: "ACTIVE",
+      }),
+    ]);
+
+  const departments = departmentSnapshots.map((dept) => ({
+    id: dept.id,
+    name: dept.name,
+    code: null,
+    parentId: dept.parentId,
+    managerPositionId: dept.managerPositionId,
+    organizationalLevel: dept.organizationalLevel
+      ? {
+          id: dept.organizationalLevel.id,
+          name: dept.organizationalLevel.name,
+          rank: null,
+        }
+      : null,
+    managerPosition: null,
+    parent: null,
+  }));
+
+  const parentNameById = new Map(departments.map((d) => [d.id, d.name]));
+  for (const dept of departments) {
+    if (dept.parentId && parentNameById.has(dept.parentId)) {
+      dept.parent = { id: dept.parentId, name: parentNameById.get(dept.parentId) };
+    }
+  }
+
+  const positions = positionSnapshots.map((pos) => ({
+    id: pos.id,
+    title: pos.title,
+    positionCode: pos.positionCode,
+    departmentId: pos.departmentId,
+    department: pos.department,
+    capacity: pos.capacity,
+  }));
+
+  const jobs = jobSnapshots.map((job) => ({
+    id: job.id,
+    title: job.title,
+  }));
 
   const positionIds = positions.map((p) => p.id);
   const occupantsMap = await listActiveOccupantsForPositions(prisma, {
@@ -107,26 +137,25 @@ export const getOrgStructureOverview = async (
     hasStructuralDepartment: Boolean(pos.departmentId),
   }));
 
-  const positionJobLinks = await prisma.positionJobRequirement.findMany({
-    where: { companyId },
-    select: {
-      id: true,
-      positionId: true,
-      jobId: true,
-      validFrom: true,
-      validTo: true,
-      job: { select: { title: true } },
-      position: { select: { title: true } },
-    },
+  const derivedLinkRows = await listDerivedPositionJobLinks(prisma, {
+    companyId,
+    asOfDate: asOf,
   });
 
-  const activeLinks = positionJobLinks.filter((link) => {
-    const from = toDateOnly(link.validFrom);
-    const to = link.validTo ? toDateOnly(link.validTo) : null;
-    if (from > asOf) return false;
-    if (to != null && to < asOf) return false;
-    return true;
-  });
+  const jobTitleById = new Map(jobs.map((j) => [j.id, j.title]));
+  const positionTitleById = new Map(positions.map((p) => [p.id, p.title]));
+
+  const activeLinks = derivedLinkRows.map((link) => ({
+    id: link.id,
+    positionId: link.positionId,
+    jobId: link.jobId,
+    validFrom: link.validFrom,
+    validTo: link.validTo,
+    employeeCount: link.employeeCount,
+    timing: link.timing,
+    job: { title: jobTitleById.get(link.jobId) ?? null },
+    position: { title: positionTitleById.get(link.positionId) ?? null },
+  }));
 
   const positionsWithJobLink = new Set(activeLinks.map((l) => l.positionId));
 
@@ -143,8 +172,10 @@ export const getOrgStructureOverview = async (
       positionsWithoutParent: positions.filter(
         (p) => !relations.some((r) => r.childPositionId === p.id),
       ).length,
-      positionsWithoutJobLink: positions.filter((p) => !positionsWithJobLink.has(p.id))
-        .length,
+      positionsWithoutJobLink: positions.filter((p) => {
+        const hasOccupant = (occupantsMap.get(p.id) ?? []).length > 0;
+        return hasOccupant && !positionsWithJobLink.has(p.id);
+      }).length,
       departmentsWithoutManagerPosition: departments.filter((d) => !d.managerPositionId)
         .length,
       departmentsWithVacantManagerSeat: departmentsEnriched.filter(
@@ -155,6 +186,49 @@ export const getOrgStructureOverview = async (
       ).length,
       vacantPositions: positionsEnriched.filter((p) => p.occupantCount === 0).length,
     },
+  };
+};
+
+export const getDerivedPositionJobLinksForCompany = async (
+  prisma,
+  { companyId, actorUserId, asOfDate = new Date(), includeAllHistory = false },
+) => {
+  await assertOrganizationPermission(
+    prisma,
+    actorUserId,
+    companyId,
+    PERMISSIONS.EMPLOYEES_READ,
+  );
+
+  const asOf = toDateOnly(asOfDate);
+  const titleAsOf = includeAllHistory ? toDateOnly(new Date()) : asOf;
+  const [links, jobSnapshots, positionSnapshots] = await Promise.all([
+    listDerivedPositionJobLinks(prisma, {
+      companyId,
+      asOfDate: includeAllHistory ? null : asOf,
+    }),
+    buildJobsAsOfView(prisma, {
+      companyId,
+      asOfDate: titleAsOf,
+      statusFilter: null,
+    }),
+    buildPositionsAsOfView(prisma, {
+      companyId,
+      asOfDate: titleAsOf,
+      statusFilter: null,
+    }),
+  ]);
+
+  const jobTitleById = new Map(jobSnapshots.map((j) => [j.id, j.title]));
+  const positionTitleById = new Map(positionSnapshots.map((p) => [p.id, p.title]));
+
+  return {
+    asOfDate: includeAllHistory ? null : asOf,
+    links: links.map((link) => ({
+      ...link,
+      position: { title: positionTitleById.get(link.positionId) ?? null },
+      job: { title: jobTitleById.get(link.jobId) ?? null },
+    })),
   };
 };
 

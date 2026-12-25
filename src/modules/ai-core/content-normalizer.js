@@ -77,28 +77,32 @@ const CONTENT_FIELDS = {
 };
 const FORM_FIELD_FIELDS = {
   text: new Set([
-    "fieldType", "name", "label", "required", "placeholder",
+    "fieldType", "name", "label", "required", "placeholder", "description",
     "minLength", "maxLength", "defaultValue", "visibleWhen",
   ]),
   email: new Set([
-    "fieldType", "name", "label", "required", "placeholder",
+    "fieldType", "name", "label", "required", "placeholder", "description",
     "defaultValue", "visibleWhen",
   ]),
   number: new Set([
-    "fieldType", "name", "label", "required", "min", "max", "step",
+    "fieldType", "name", "label", "required", "description", "min", "max", "step",
     "defaultValue", "visibleWhen",
   ]),
   textarea: new Set([
-    "fieldType", "name", "label", "required", "placeholder", "rows",
+    "fieldType", "name", "label", "required", "placeholder", "description", "rows",
     "defaultValue", "visibleWhen",
   ]),
   select: new Set([
-    "fieldType", "name", "label", "required", "options",
+    "fieldType", "name", "label", "required", "description", "options",
     "defaultValue", "visibleWhen",
   ]),
   checkbox: new Set([
-    "fieldType", "name", "label", "required", "defaultValue",
+    "fieldType", "name", "label", "required", "description", "defaultValue",
     "visibleWhen",
+  ]),
+  goal_rating: new Set([
+    "fieldType", "name", "label", "required", "description", "successCriteria",
+    "goalTitle", "levels", "defaultValue", "visibleWhen",
   ]),
 };
 const CUSTOM_COMPONENT_FIELDS = {
@@ -406,40 +410,53 @@ function validateFormField(field, path, issues) {
     issues.push({ path, code: "EXPECTED_OBJECT" });
     return;
   }
-  const supported = new Set(["text", "email", "number", "textarea", "select", "checkbox"]);
+  const supported = new Set([
+    "text",
+    "email",
+    "number",
+    "textarea",
+    "select",
+    "checkbox",
+    "goal_rating",
+  ]);
   if (!supported.has(field.fieldType)) {
     issues.push({ path: [...path, "fieldType"], code: "UNSUPPORTED_FORM_FIELD" });
     return;
   }
   const fieldFields = {
     text: new Set([
-      "fieldType", "name", "label", "required", "placeholder",
+      "fieldType", "name", "label", "required", "placeholder", "description",
       "minLength", "maxLength", "defaultValue", "visibleWhen",
     ]),
     email: new Set([
-      "fieldType", "name", "label", "required", "placeholder",
+      "fieldType", "name", "label", "required", "placeholder", "description",
       "defaultValue", "visibleWhen",
     ]),
     number: new Set([
-      "fieldType", "name", "label", "required", "min", "max", "step",
+      "fieldType", "name", "label", "required", "description", "min", "max", "step",
       "defaultValue", "visibleWhen",
     ]),
     textarea: new Set([
-      "fieldType", "name", "label", "required", "placeholder", "rows",
+      "fieldType", "name", "label", "required", "placeholder", "description", "rows",
       "defaultValue", "visibleWhen",
     ]),
     select: new Set([
-      "fieldType", "name", "label", "required", "options",
+      "fieldType", "name", "label", "required", "description", "options",
       "defaultValue", "visibleWhen",
     ]),
     checkbox: new Set([
-      "fieldType", "name", "label", "required", "defaultValue",
+      "fieldType", "name", "label", "required", "description", "defaultValue",
       "visibleWhen",
+    ]),
+    goal_rating: new Set([
+      "fieldType", "name", "label", "required", "description", "successCriteria",
+      "goalTitle", "levels", "defaultValue", "visibleWhen",
     ]),
   };
   validateAllowedFields(field, fieldFields[field.fieldType], path, issues);
   addStringIssue(field, "name", path, issues, { min: 1, max: 100 });
   addStringIssue(field, "label", path, issues, { min: 1, max: 200 });
+  optionalStringIssue(field, "description", path, issues, 2000);
   if (field.required !== undefined && typeof field.required !== "boolean") {
     issues.push({ path: [...path, "required"], code: "EXPECTED_BOOLEAN" });
   }
@@ -487,6 +504,41 @@ function validateFormField(field, path, issues) {
     }
     if (field.step !== undefined && (!isFiniteNumber(field.step) || field.step <= 0)) {
       issues.push({ path: [...path, "step"], code: "INVALID_NUMBER_STEP" });
+    }
+  }
+  if (field.fieldType === "goal_rating") {
+    optionalStringIssue(field, "successCriteria", path, issues, 2000);
+    optionalStringIssue(field, "goalTitle", path, issues, 200);
+    if (!Array.isArray(field.levels) || field.levels.length < 2 || field.levels.length > 10) {
+      issues.push({ path: [...path, "levels"], code: "INVALID_GOAL_RATING_LEVELS" });
+    } else {
+      field.levels.forEach((level, index) => {
+        if (!isRecord(level)) {
+          issues.push({ path: [...path, "levels", index], code: "EXPECTED_OBJECT" });
+          return;
+        }
+        validateAllowedFields(
+          level,
+          new Set(["value", "label", "description"]),
+          [...path, "levels", index],
+          issues,
+        );
+        addStringIssue(level, "value", [...path, "levels", index], issues, {
+          min: 1,
+          max: 20,
+        });
+        addStringIssue(level, "label", [...path, "levels", index], issues, {
+          min: 1,
+          max: 200,
+        });
+        optionalStringIssue(
+          level,
+          "description",
+          [...path, "levels", index],
+          issues,
+          2000,
+        );
+      });
     }
   }
   if (field.fieldType === "select") {
@@ -1416,11 +1468,16 @@ function normalizeFormField(field, index, changes) {
       : typeof field.question === "string" && field.question.length
         ? field.question.slice(0, 200)
         : name;
+  const description =
+    typeof field.description === "string" && field.description.trim().length
+      ? field.description.trim().slice(0, 2000)
+      : undefined;
   const input = {
     ...field,
     fieldType,
     name,
     label,
+    ...(description ? { description } : {}),
   };
   delete input.type;
   delete input.id;

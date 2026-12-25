@@ -49,6 +49,7 @@ export const update = async (request, reply) => {
     request.auth.companyId,
     request.params.id,
     request.body,
+    { actorUserId: request.auth.userId },
   );
 
   return success(reply, result, "شغل با موفقیت ویرایش شد");
@@ -59,6 +60,7 @@ export const remove = async (request, reply) => {
     request.server,
     request.auth.companyId,
     request.params.id,
+    { actorUserId: request.auth.userId },
   );
 
   return success(reply, result, "شغل به‌صورت دائمی حذف شد");

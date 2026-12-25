@@ -158,14 +158,6 @@ test("Phase 8.3.1 — full five-level matrix via HTTP + Prisma", async (t) => {
   assertOk(jobRes, "job");
   const jobId = parseData(jobRes).id;
 
-  const linkRes = await api(cookies, "POST", `${prefix}/position-job-requirements`, {
-    positionId,
-    jobId,
-    isPrimary: true,
-    validFrom: "2020-01-01",
-  });
-  assert.equal(linkRes.statusCode, 201, linkRes.payload);
-
   const posAssignRes = await api(
     cookies,
     "POST",

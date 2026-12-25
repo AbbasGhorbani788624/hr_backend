@@ -135,6 +135,51 @@ export const assertCanReadAssignmentGoals = async (
   throw createError("دسترسی به اهداف این تخصیص مجاز نیست", 403, "FORBIDDEN");
 };
 
+/** Evaluator of this assignment or COMPANY_ADMIN of the tenant. */
+export const assertCanEditAssignmentGoals = async (
+  tx,
+  userId,
+  companyId,
+  assignment,
+) => {
+  try {
+    await assertActorIsAssignmentEvaluator(tx, userId, companyId, assignment);
+    return { role: "EVALUATOR" };
+  } catch {
+    // fall through
+  }
+  await assertCompanyAdmin(tx, userId, companyId);
+  return { role: "COMPANY_ADMIN" };
+};
+
+export const resolveGoalApprovalActorRole = async (
+  tx,
+  userId,
+  companyId,
+  assignment,
+) => {
+  const actorEmployeeId = await getActorEmployeeId(tx, userId, companyId);
+  if (
+    actorEmployeeId &&
+    actorEmployeeId === assignment.evaluateeEmployeeId
+  ) {
+    return { role: "EVALUATEE", actorEmployeeId };
+  }
+  if (
+    actorEmployeeId &&
+    assignment.evaluatorEmployeeId &&
+    actorEmployeeId === assignment.evaluatorEmployeeId
+  ) {
+    return { role: "EVALUATOR", actorEmployeeId };
+  }
+  try {
+    await assertCompanyAdmin(tx, userId, companyId);
+    return { role: "COMPANY_ADMIN", actorEmployeeId };
+  } catch {
+    throw createError("دسترسی به توافق اهداف مجاز نیست", 403, "FORBIDDEN");
+  }
+};
+
 export const assertCanReadSelfAssessment = async (
   tx,
   userId,

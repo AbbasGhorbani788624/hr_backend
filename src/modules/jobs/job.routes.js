@@ -40,23 +40,16 @@ const jobProperties = {
 
   purpose: nullableText(5000),
   supplementaryDescription: nullableText(10000),
-
-  employmentCategory: nullableText(100),
-
-  minimumExperience: {
-    anyOf: [
-      {
-        type: "integer",
-        minimum: -99999999.99,
-        maximum: 100,
-      },
-      { type: "null" },
-    ],
-  },
+  qualificationConditions: nullableText(10000),
 
   status: {
     type: "string",
     enum: statuses,
+  },
+
+  structuralEffectiveFrom: {
+    type: "string",
+    format: "date",
   },
 };
 
@@ -119,6 +112,16 @@ const listJobsSchema = {
         type: "integer",
         minimum: 1,
         maximum: 100,
+      },
+
+      jobFamilyId: {
+        type: "string",
+        format: "uuid",
+      },
+
+      parentJobId: {
+        type: "string",
+        format: "uuid",
       },
     },
   },

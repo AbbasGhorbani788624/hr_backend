@@ -60,6 +60,7 @@ export const deactivate = async (request, reply) => {
     companyId: request.params.companyId,
     id: request.params.id,
     actorUserId: actorUserId(request),
+    structuralEffectiveFrom: request.body?.structuralEffectiveFrom ?? null,
   });
   return success(reply, result, "واحد سازمانی غیرفعال شد");
 };
@@ -79,6 +80,7 @@ export const setManager = async (request, reply) => {
     id: request.params.id,
     managerPositionId: request.body.managerPositionId ?? null,
     actorUserId: actorUserId(request),
+    structuralEffectiveFrom: request.body.structuralEffectiveFrom ?? null,
   });
   return success(reply, result, "پست مدیریتی واحد به‌روزرسانی شد");
 };

@@ -20,9 +20,10 @@ export const assertSnapshotIsSelfAssessment = (snapshot) => {
       "INVALID_SNAPSHOT_KIND",
     );
   }
-  if (snapshot.formSource !== "AI_GENERATED") {
+  const allowedSources = new Set(["AI_GENERATED", "GOAL_DERIVED"]);
+  if (!allowedSources.has(snapshot.formSource)) {
     throw createError(
-      "فرم خودارزیابی باید AI_GENERATED باشد",
+      "منبع فرم خودارزیابی نامعتبر است",
       422,
       "INVALID_SNAPSHOT_SOURCE",
     );

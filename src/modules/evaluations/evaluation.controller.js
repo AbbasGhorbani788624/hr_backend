@@ -2,6 +2,7 @@ import { createError } from "../../errors/error.js";
 import { getEvaluationModuleHealth } from "./evaluation.service.js";
 import * as cycleService from "./evaluation-cycle.service.js";
 import * as assignmentService from "./evaluation-assignment.service.js";
+import * as cycleParticipantService from "./evaluation-cycle-participant.service.js";
 import { listCompanyAdminEmployees } from "./evaluation-company-admins.service.js";
 import { listEligibleEvaluators as fetchEligibleEvaluators } from "./evaluation-eligible-evaluators.service.js";
 import * as formTemplateService from "./evaluation-form-template.service.js";
@@ -57,6 +58,17 @@ import {
   assertActorIsAssignmentEvaluator,
   loadAssignmentForParticipation,
 } from "./evaluation-participation.authorization.js";
+import { assertAssignmentBelongsToCycleParticipant } from "./evaluation-participant-assignment.scope.js";
+
+const withParticipantScopedAssignmentParams = async (request) => {
+  const { companyId, participantId, assignmentId } = request.params;
+  await assertAssignmentBelongsToCycleParticipant(request.server.prisma, {
+    companyId,
+    participantId,
+    assignmentId,
+  });
+  request.params = { companyId, assignmentId };
+};
 import { assertAssignmentFinalPhaseOpen } from "./evaluation-final-phase.js";
 import {
   assertCanReadAssignment,
@@ -104,6 +116,7 @@ export const listCycles = async (request, reply) => {
   const data = await cycleService.listEvaluationCycles(request.server.prisma, {
     companyId: request.params.companyId,
     status: request.query?.status,
+    search: request.query?.search,
   });
   return reply.send({ success: true, data });
 };
@@ -118,6 +131,50 @@ export const getCycle = async (request, reply) => {
     companyId: request.params.companyId,
     cycleId: request.params.cycleId,
   });
+  return reply.send({ success: true, data });
+};
+
+export const listCycleParticipants = async (request, reply) => {
+  await assertEvaluationCyclesRead(
+    request.server.prisma,
+    request.auth.userId,
+    request.params.companyId,
+  );
+  const data = await cycleParticipantService.listCycleParticipants(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      cycleId: request.params.cycleId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const getCycleParticipant = async (request, reply) => {
+  const { companyId, participantId } = request.params;
+  await assertEvaluationCyclesRead(
+    request.server.prisma,
+    request.auth.userId,
+    companyId,
+  );
+  const data = await cycleParticipantService.getCycleParticipantById(
+    request.server.prisma,
+    { companyId, participantId },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const getCycleParticipantByEvaluatee = async (request, reply) => {
+  const { companyId, cycleId, evaluateeEmployeeId } = request.params;
+  await assertEvaluationCyclesRead(
+    request.server.prisma,
+    request.auth.userId,
+    companyId,
+  );
+  const data = await cycleParticipantService.getCycleParticipantForEvaluatee(
+    request.server.prisma,
+    { companyId, cycleId, evaluateeEmployeeId },
+  );
   return reply.send({ success: true, data });
 };
 
@@ -566,12 +623,67 @@ export const submitAssignmentGoalsAgreement = async (request, reply) => {
 };
 
 export const approveAssignmentGoals = async (request, reply) => {
+  const rawNote = request.body?.note;
+  const note =
+    typeof rawNote === "string" && rawNote.trim() ? rawNote.trim() : undefined;
   const data = await goalService.approveAssignmentGoals(request.server.prisma, {
     companyId: request.params.companyId,
     assignmentId: request.params.assignmentId,
     userId: request.auth.userId,
+    evaluateeApprovalNote: note,
   });
   return reply.send({ success: true, data });
+};
+
+export const rejectAssignmentGoals = async (request, reply) => {
+  const data = await goalService.rejectAssignmentGoals(request.server.prisma, {
+    companyId: request.params.companyId,
+    assignmentId: request.params.assignmentId,
+    userId: request.auth.userId,
+    reason: request.body?.reason,
+  });
+  return reply.send({ success: true, data });
+};
+
+export const listParticipantAssignmentGoals = async (request, reply) => {
+  await withParticipantScopedAssignmentParams(request);
+  return listAssignmentGoals(request, reply);
+};
+
+export const getParticipantAssignmentGoalsAgreementStatus = async (
+  request,
+  reply,
+) => {
+  await withParticipantScopedAssignmentParams(request);
+  return getAssignmentGoalsAgreementStatus(request, reply);
+};
+
+export const suggestParticipantAssignmentGoalsAi = async (request, reply) => {
+  await withParticipantScopedAssignmentParams(request);
+  return suggestAssignmentGoalsAi(request, reply);
+};
+
+export const replaceParticipantAssignmentGoals = async (request, reply) => {
+  await withParticipantScopedAssignmentParams(request);
+  return replaceAssignmentGoals(request, reply);
+};
+
+export const submitParticipantAssignmentGoalsAgreement = async (
+  request,
+  reply,
+) => {
+  await withParticipantScopedAssignmentParams(request);
+  return submitAssignmentGoalsAgreement(request, reply);
+};
+
+export const approveParticipantAssignmentGoals = async (request, reply) => {
+  await withParticipantScopedAssignmentParams(request);
+  return approveAssignmentGoals(request, reply);
+};
+
+export const rejectParticipantAssignmentGoals = async (request, reply) => {
+  await withParticipantScopedAssignmentParams(request);
+  return rejectAssignmentGoals(request, reply);
 };
 
 export const listMyParticipationAssignments = async (request, reply) => {
@@ -784,6 +896,7 @@ export const createAssignmentAiConversationMessage = async (request, reply) => {
     assignmentId,
     userId: request.auth.userId,
     content: request.body.content,
+    goalChatContext: request.body.goalChatContext,
     retryHumanMessageId: request.body.retryHumanMessageId,
     replyToAiMessageId: request.body.replyToAiMessageId,
     env,

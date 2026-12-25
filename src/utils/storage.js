@@ -20,6 +20,14 @@ const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 
 export { ALLOWED_IMAGE_TYPES, ALLOWED_VIDEO_TYPES };
 
+export const ALLOWED_RESUME_MIME_TYPES = [
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+];
+
+export const MAX_RESUME_BYTES = 5 * 1024 * 1024;
+
 const getFileType = (mimeType) => {
   if (ALLOWED_IMAGE_TYPES.includes(mimeType)) {
     return "image";
@@ -272,5 +280,69 @@ export const saveUploadBuffer = async (
     size: buffer.length,
     mimeType: mimetype,
     type: getMediaType(fileType),
+  };
+};
+
+export const deleteUploadByKey = async (key) => {
+  if (!key) {
+    return;
+  }
+  const filepath = path.join(uploadDir, ...key.split("/"));
+  await fs.rm(filepath, { force: true });
+};
+
+export const savePersonResumeFile = async (file, { userId }) => {
+  if (!userId) {
+    throw new Error("userId is required for resume upload");
+  }
+  if (!ALLOWED_RESUME_MIME_TYPES.includes(file.mimetype)) {
+    const error = new Error(
+      "فقط فایل PDF یا Word برای رزومه مجاز است",
+    );
+    error.code = "UNSUPPORTED_RESUME_TYPE";
+    throw error;
+  }
+
+  const directory = path.join(uploadDir, "users", userId, "resume");
+  await fs.mkdir(directory, { recursive: true });
+
+  const ext = path.extname(file.filename || "").toLowerCase() || ".pdf";
+  const filename = `${crypto.randomUUID()}${ext}`;
+  const filepath = path.join(directory, filename);
+
+  let totalSize = 0;
+  const sizeLimitStream = async function* () {
+    for await (const chunk of file.file) {
+      totalSize += chunk.length;
+      if (totalSize > MAX_RESUME_BYTES) {
+        const error = new Error("حجم رزومه نباید بیشتر از ۵ مگابایت باشد");
+        error.code = "FILE_TOO_LARGE";
+        throw error;
+      }
+      yield chunk;
+    }
+  };
+
+  try {
+    await pipeline(sizeLimitStream(), createWriteStream(filepath));
+  } catch (error) {
+    await fs.rm(filepath, { force: true });
+    throw error;
+  }
+
+  if (file.file.truncated) {
+    await fs.rm(filepath, { force: true });
+    const error = new Error("حجم رزومه نباید بیشتر از ۵ مگابایت باشد");
+    error.code = "FILE_TOO_LARGE";
+    throw error;
+  }
+
+  const key = path.relative(uploadDir, filepath).split(path.sep).join("/");
+  return {
+    key,
+    url: `/uploads/${key}`,
+    size: totalSize,
+    mimeType: file.mimetype,
+    originalFilename: file.filename ?? filename,
   };
 };

@@ -10,6 +10,7 @@ import {
   normalizeNullableText,
   normalizeText,
 } from "../../utils/text.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
 import { assertValidWorkDepartment } from "../departments/department.validation.js";
 import {
   demoteOverlappingPrimaryJobAssignments,
@@ -70,6 +71,7 @@ const employeeDetailSelect = {
       nationalCode: true,
       birthDate: true,
       phone: true,
+      description: true,
       user: {
         select: {
           id: true,
@@ -130,6 +132,7 @@ const mapEmployeeDetail = (row) => ({
     nationalCode: row.person.nationalCode,
     birthDate: formatDate(row.person.birthDate),
     phone: row.person.phone,
+    description: row.person.description,
     user: row.person.user,
   },
 });
@@ -579,6 +582,9 @@ export const updateCompanyEmployee = async (
       }
       if (hasOwn(personInput, "phone")) {
         personData.phone = normalizeNullableText(personInput.phone);
+      }
+      if (hasOwn(personInput, "description")) {
+        personData.description = normalizeNullableText(personInput.description);
       }
 
       const employeeData = {};
@@ -1137,7 +1143,7 @@ export const createEmployee = async (
 
   const phone = normalizeNullableText(personInput.phone);
 
-  const employeeCode = normalizeNullableText(employeeInput.employeeCode);
+  const employeeCodeInput = normalizeNullableText(employeeInput.employeeCode);
 
   const workEmail = normalizeEmail(
     normalizeNullableText(employeeInput.workEmail),
@@ -1278,6 +1284,10 @@ export const createEmployee = async (
       });
 
       // 12. Create employee
+
+      const employeeCode =
+        employeeCodeInput ??
+        (await allocateCompanyCode(tx, companyId, "EMP"));
 
       const employee = await tx.employee.create({
         data: {

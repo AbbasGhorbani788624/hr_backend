@@ -9,6 +9,7 @@ import {
   loadProfilesEffectiveOnDate,
 } from "../profile-resolution/profile-resolution.shared.js";
 import { ownerIdForScope } from "../profile-resolution/profile-resolution.shared.js";
+import { operationalPositionRelationWhereOnDate } from "../positions/position-relation-interval.js";
 
 const competencyModelByScope = {
   DEPARTMENT: "departmentCompetency",
@@ -161,11 +162,9 @@ const loadDepartmentReadOnlyView = async (
       : await prisma.positionRelation.findMany({
           where: {
             companyId,
-            status: "ACTIVE",
             parentPositionId: { in: positionIds },
             childPositionId: { in: positionIds },
-            startDate: { lte: asOf },
-            OR: [{ endDate: null }, { endDate: { gte: asOf } }],
+            ...operationalPositionRelationWhereOnDate(asOfDate),
           },
           select: {
             id: true,

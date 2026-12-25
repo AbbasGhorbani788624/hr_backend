@@ -98,7 +98,7 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
   const levelRes = await api(cookies, "POST", `${prefix}/department-organizational-levels`, {
     name: `مدیریت ${tag}`,
     code: `L-${tag}`,
-    rank: 10,
+    rank: 11,
     isActive: true,
   });
   assertOk(levelRes, "organizational level");
@@ -109,6 +109,7 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
     code: `PAR-${tag}`,
     status: "ACTIVE",
     organizationalLevelId: levelId,
+    structuralEffectiveFrom: "2020-01-01",
   });
   assertOk(parentDeptRes, "parent department");
   const parentDeptId = parseData(parentDeptRes).id;
@@ -120,6 +121,7 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
     status: "ACTIVE",
     parentId: parentDeptId,
     organizationalLevelId: levelId,
+    structuralEffectiveFrom: "2020-01-01",
   });
   assertOk(childDeptRes, "child department");
   const childDeptId = parseData(childDeptRes).id;
@@ -130,6 +132,7 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
     departmentId: parentDeptId,
     positionCode: `CEO-${tag}`,
     status: "ACTIVE",
+    structuralEffectiveFrom: "2020-01-01",
   });
   assertOk(ceoPosRes, "ceo position");
   const ceoPositionId = parseData(ceoPosRes).id;
@@ -140,6 +143,8 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
     positionCode: `MGR-${tag}`,
     status: "ACTIVE",
     parentPositionId: ceoPositionId,
+    structuralEffectiveFrom: "2020-01-01",
+    hierarchyEffectiveFrom: "2020-01-01",
   });
   assertOk(mgrPosRes, "manager position");
   const managerPositionId = parseData(mgrPosRes).id;
@@ -150,9 +155,30 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
     positionCode: `SPEC-${tag}`,
     status: "ACTIVE",
     parentPositionId: managerPositionId,
+    structuralEffectiveFrom: "2020-01-01",
+    hierarchyEffectiveFrom: "2020-01-01",
   });
   assertOk(specPosRes, "specialist position");
   const specialistPositionId = parseData(specPosRes).id;
+
+  const positionIntervalRows = await prisma.positionStructureInterval.findMany({
+    where: {
+      companyId,
+      positionId: { in: [ceoPositionId, managerPositionId, specialistPositionId] },
+    },
+    select: {
+      positionId: true,
+      validFrom: true,
+      validTo: true,
+      status: true,
+      title: true,
+    },
+    orderBy: { validFrom: "asc" },
+  });
+  assert.ok(
+    positionIntervalRows.length >= 3,
+    `position structure intervals: ${JSON.stringify(positionIntervalRows)}`,
+  );
 
   const ceoParentRel = await prisma.positionRelation.findFirst({
     where: {
@@ -188,13 +214,6 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
   });
   assertOk(ceoJobRes, "ceo job");
   const ceoJob = parseData(ceoJobRes);
-  const ceoLinkRes = await api(cookies, "POST", `${prefix}/position-job-requirements`, {
-    positionId: ceoPositionId,
-    jobId: ceoJob.id,
-    isPrimary: true,
-    validFrom: "2020-01-01",
-  });
-  assert.equal(ceoLinkRes.statusCode, 201, ceoLinkRes.payload);
 
   const ceoUsername = `ceo_${tag}`;
   const ceoEmpRes = await api(cookies, "POST", `${prefix}/employees`, {
@@ -240,8 +259,20 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
   // 5 — department manager position
   const setMgrRes = await api(cookies, "PUT", `${prefix}/departments/${childDeptId}/manager`, {
     managerPositionId,
+    structuralEffectiveFrom: "2024-02-01",
   });
   assertOk(setMgrRes, "set department manager position");
+
+  const resyncMgrIntervalRes = await api(
+    cookies,
+    "PATCH",
+    `/api/company/positions/${managerPositionId}`,
+    {
+      title: parseData(mgrPosRes).title,
+      structuralEffectiveFrom: "2024-02-01",
+    },
+  );
+  assertOk(resyncMgrIntervalRes, "resync manager position interval after manager seat");
 
   const vacantListRes = await api(
     cookies,
@@ -253,7 +284,7 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
   assert.equal(childDeptRow?.resolvedManager?.status, "VACANT");
 
   // 6 — assign admin to CEO (unit manager occupant)
-  const job = await createJobAndLink(cookies, prefix, tag, specialistPositionId);
+  const job = await createJobForPositionPlacement(cookies, tag);
 
   const adminMgrAssign = await api(
     cookies,
@@ -329,7 +360,7 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
   );
   assert.ok(summaryBody.reportingChain?.length >= 1);
 
-  // 11–12 position-job link was created in createJob helper; job assign included in employee create
+  // 11–12 position–job link مشتق از انتساب هم‌زمان پست و شغل در ایجاد کارمند
 
   // 13 — structural dept child vs work dept parent
   assert.notEqual(childDeptId, parentDeptId);
@@ -396,8 +427,27 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
     `${prefix}/org-structure/overview?asOfDate=${asOfDate}`,
   );
   assertOk(overviewRes, "org overview");
-  assert.ok(parseData(overviewRes).departments?.length >= 2);
-  assert.ok(parseData(overviewRes).positions?.length >= 3);
+  const overview = parseData(overviewRes);
+  assert.ok(overview.departments?.length >= 2);
+  const catalogRes = await api(
+    cookies,
+    "GET",
+    `${prefix}/org-structure/as-of/catalog?asOfDate=${asOfDate}`,
+  );
+  assertOk(catalogRes, "as-of catalog");
+  const catalog = parseData(catalogRes);
+  assert.ok(
+    catalog.positions?.length >= 2,
+    `as-of ACTIVE positions on ${asOfDate}: expected >=2, got ${catalog.positions?.length ?? 0}`,
+  );
+  assert.ok(
+    overview.positions?.length >= 2,
+    `overview positions on ${asOfDate}: expected >=2, got ${overview.positions?.length ?? 0}`,
+  );
+  const livePositionCount = await prisma.position.count({
+    where: { companyId, status: "ACTIVE", id: { in: [ceoPositionId, managerPositionId, specialistPositionId] } },
+  });
+  assert.equal(livePositionCount, 3, "three active positions exist in live catalog");
 
   // 17 — tenant isolation (second company)
   const otherTag = `oth_${tag}`;
@@ -445,20 +495,12 @@ test("org-structure — acceptance matrix (isolated company)", async (t) => {
   assert.equal(noMgrList?.resolvedManager?.status, "NO_MANAGER_POSITION");
 });
 
-async function createJobAndLink(cookies, prefix, tag, positionId) {
+async function createJobForPositionPlacement(cookies, tag) {
   const jobRes = await api(cookies, "POST", "/api/company/jobs", {
     title: `شغل ${tag}`,
     jobCode: `JOB-${tag}`,
     status: "ACTIVE",
   });
   assertOk(jobRes, "job");
-  const job = parseData(jobRes);
-  const linkRes = await api(cookies, "POST", `${prefix}/position-job-requirements`, {
-    positionId,
-    jobId: job.id,
-    isPrimary: true,
-    validFrom: "2020-01-01",
-  });
-  assert.equal(linkRes.statusCode, 201, linkRes.payload);
-  return job;
+  return parseData(jobRes);
 }

@@ -14,7 +14,14 @@ import {
 } from "./evaluation-assignment-ai-form-ownership.service.js";
 import { wireMessageFromStored } from "./evaluation-assignment-ai-response-storage.js";
 import { parseAssignmentAiFormResponseAnswers } from "./evaluation-assignment-ai-form-response-parse.js";
-import { assertActorIsAssignmentEvaluator } from "./evaluation-participation.authorization.js";
+import {
+  assertActorIsAssignmentEvaluatee,
+  assertActorIsAssignmentEvaluator,
+} from "./evaluation-participation.authorization.js";
+import {
+  getFinalFormSubmitterRole,
+  resolveFinalFormPolicy,
+} from "./evaluation-final-form.rules.js";
 import { generateTopDownFinalForm } from "./evaluation-final-form.service.js";
 import { getFinalFormForAssignment, submitFinalForm } from "./evaluation-final-form.service.js";
 import { bootstrapFinalFormForAssignment } from "./evaluation-final-bootstrap.service.js";
@@ -27,6 +34,8 @@ import {
   previewText,
   summarizeFinalFormDto,
 } from "./evaluation-final-form-io.debug.js";
+import { STANDARD_EVALUATION_RATING_LABELS } from "./evaluation-goal-scale.validation.js";
+import { buildGoalRatingWireField } from "./evaluation-goal-form-wire.service.js";
 
 export { FINAL_FORM_REQUEST_PREFIX };
 
@@ -54,7 +63,8 @@ const readFormPurposeFromAiRow = (aiRow) => {
 export const isFinalEvaluationFormAiMessage = (aiRow) =>
   readFormPurposeFromAiRow(aiRow) === FINAL_EVALUATION_FORM_PURPOSE;
 
-const WIRE_FIELD_LABEL_MAX = 60;
+const WIRE_FIELD_LABEL_MAX = 200;
+const WIRE_FIELD_DESCRIPTION_MAX = 2000;
 const WIRE_OPTION_LABEL_MAX = 200;
 const WIRE_PLACEHOLDER_MAX = 500;
 const WIRE_FORM_DESCRIPTION_MAX = 2000;
@@ -67,7 +77,24 @@ export const truncateForGenerativeUiString = (text, max) => {
   return `${trimmed.slice(0, Math.max(0, max - 1))}…`;
 };
 
-export const shortWireFieldLabel = (prompt, questionIndex) => {
+export const extractGoalTitleFromPrompt = (prompt) => {
+  const trimmed = String(prompt ?? "").trim();
+  const match = /^هدف:\s*(.+)$/m.exec(trimmed);
+  if (!match?.[1]) {
+    return "";
+  }
+  return truncateForGenerativeUiString(match[1].trim(), WIRE_FIELD_LABEL_MAX);
+};
+
+export const shortWireFieldLabel = (prompt, questionIndex, question = null) => {
+  const metaTitle = String(question?.metadata?.goalTitle ?? "").trim();
+  if (metaTitle) {
+    return truncateForGenerativeUiString(metaTitle, WIRE_FIELD_LABEL_MAX);
+  }
+  const goalTitle = extractGoalTitleFromPrompt(prompt);
+  if (goalTitle) {
+    return goalTitle;
+  }
   const trimmed = String(prompt ?? "").trim();
   if (!trimmed) {
     return "";
@@ -75,7 +102,25 @@ export const shortWireFieldLabel = (prompt, questionIndex) => {
   if (trimmed.length <= WIRE_FIELD_LABEL_MAX) {
     return trimmed;
   }
+  const firstLine = trimmed.split(/\n/)[0]?.trim() ?? "";
+  if (firstLine) {
+    return truncateForGenerativeUiString(firstLine, WIRE_FIELD_LABEL_MAX);
+  }
   return `سؤال ${questionIndex + 1}`;
+};
+
+const withFieldPromptDescription = (field, prompt, label) => {
+  const trimmed = String(prompt ?? "").trim();
+  if (!trimmed || trimmed === label) {
+    return field;
+  }
+  return {
+    ...field,
+    description: truncateForGenerativeUiString(
+      trimmed,
+      WIRE_FIELD_DESCRIPTION_MAX,
+    ),
+  };
 };
 
 const mapSelectOptions = (options) =>
@@ -84,41 +129,70 @@ const mapSelectOptions = (options) =>
     label: truncateForGenerativeUiString(String(opt.label ?? ""), WIRE_OPTION_LABEL_MAX),
   }));
 
+const ratingScaleOptionText = (numericValue, textLabel, config, min, max) => {
+  const trimmed = String(textLabel ?? "").trim();
+  if (trimmed) {
+    return truncateForGenerativeUiString(
+      `${numericValue} — ${trimmed}`,
+      WIRE_OPTION_LABEL_MAX,
+    );
+  }
+  if (numericValue === min && config.minLabel) {
+    return truncateForGenerativeUiString(
+      `${numericValue} — ${String(config.minLabel).trim()}`,
+      WIRE_OPTION_LABEL_MAX,
+    );
+  }
+  if (numericValue === max && config.maxLabel) {
+    return truncateForGenerativeUiString(
+      `${numericValue} — ${String(config.maxLabel).trim()}`,
+      WIRE_OPTION_LABEL_MAX,
+    );
+  }
+  const standard = STANDARD_EVALUATION_RATING_LABELS[numericValue];
+  if (standard) {
+    return truncateForGenerativeUiString(
+      `${numericValue} — ${standard}`,
+      WIRE_OPTION_LABEL_MAX,
+    );
+  }
+  return String(numericValue);
+};
+
 const ratingScaleSelectOptions = (config = {}) => {
   const levels = Array.isArray(config.levels) ? config.levels : null;
+  const min = Number(config.min ?? 1);
+  const max = Number(config.max ?? 5);
+
   if (levels && levels.length >= 2) {
     return levels
       .map((level) => {
         const rawValue = level?.value ?? level?.score;
-        const value = rawValue === undefined || rawValue === null ? "" : String(rawValue);
-        if (!value) {
+        const numericValue = Number(rawValue);
+        if (!Number.isInteger(numericValue)) {
           return null;
         }
-        const label = truncateForGenerativeUiString(
-          String(level?.label ?? value),
-          WIRE_OPTION_LABEL_MAX,
+        const value = String(numericValue);
+        const label = ratingScaleOptionText(
+          numericValue,
+          level?.label,
+          config,
+          min,
+          max,
         );
         return { value, label };
       })
       .filter(Boolean);
   }
 
-  const min = Number(config.min ?? 1);
-  const max = Number(config.max ?? 5);
   if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
     return [];
   }
   const options = [];
   for (let value = min; value <= max; value += 1) {
-    const endLabel =
-      value === min && config.minLabel
-        ? `${value} — ${truncateForGenerativeUiString(config.minLabel, WIRE_OPTION_LABEL_MAX - 4)}`
-        : value === max && config.maxLabel
-          ? `${value} — ${truncateForGenerativeUiString(config.maxLabel, WIRE_OPTION_LABEL_MAX - 4)}`
-          : String(value);
     options.push({
       value: String(value),
-      label: truncateForGenerativeUiString(endLabel, WIRE_OPTION_LABEL_MAX),
+      label: ratingScaleOptionText(value, "", config, min, max),
     });
   }
   return options;
@@ -141,7 +215,7 @@ const withPromptPlaceholder = (field, prompt, shortLabel) => {
 export const evaluationQuestionToWireField = (question, questionIndex = 0) => {
   const name = String(question.id ?? "").trim();
   const prompt = String(question.prompt ?? "").trim();
-  const label = shortWireFieldLabel(prompt, questionIndex);
+  const label = shortWireFieldLabel(prompt, questionIndex, question);
   const required = question.required !== false;
   const config = question.config ?? {};
 
@@ -151,64 +225,94 @@ export const evaluationQuestionToWireField = (question, questionIndex = 0) => {
 
   switch (question.questionType) {
     case "TEXT":
-      return withPromptPlaceholder(
-        { fieldType: "textarea", name, label, required },
+      return withFieldPromptDescription(
+        withPromptPlaceholder(
+          { fieldType: "textarea", name, label, required },
+          prompt,
+          label,
+        ),
         prompt,
         label,
       );
     case "YES_NO":
-      return withPromptPlaceholder(
-        {
-          fieldType: "select",
-          name,
+      return withFieldPromptDescription(
+        withPromptPlaceholder(
+          {
+            fieldType: "select",
+            name,
+            label,
+            required,
+            options: [
+              { value: "yes", label: "بله" },
+              { value: "no", label: "خیر" },
+            ],
+          },
+          prompt,
           label,
-          required,
-          options: [
-            { value: "yes", label: "بله" },
-            { value: "no", label: "خیر" },
-          ],
-        },
+        ),
         prompt,
         label,
       );
     case "SINGLE_CHOICE":
-      return withPromptPlaceholder(
-        {
-          fieldType: "select",
-          name,
+      return withFieldPromptDescription(
+        withPromptPlaceholder(
+          {
+            fieldType: "select",
+            name,
+            label,
+            required,
+            options: mapSelectOptions(config.options),
+          },
+          prompt,
           label,
-          required,
-          options: mapSelectOptions(config.options),
-        },
+        ),
         prompt,
         label,
       );
     case "MULTIPLE_CHOICE":
-      return withPromptPlaceholder(
-        {
-          fieldType: "select",
-          name,
+      return withFieldPromptDescription(
+        withPromptPlaceholder(
+          {
+            fieldType: "select",
+            name,
+            label,
+            required,
+            options: mapSelectOptions(config.options),
+          },
+          prompt,
           label,
-          required,
-          options: mapSelectOptions(config.options),
-        },
+        ),
         prompt,
         label,
       );
     case "RATING_SCALE": {
+      if (String(question.metadata?.goalId ?? "").trim()) {
+        const goalField = buildGoalRatingWireField(question, questionIndex);
+        if (goalField) {
+          return goalField;
+        }
+      }
       const options = ratingScaleSelectOptions(config);
       if (!options.length) {
         return null;
       }
-      return withPromptPlaceholder(
-        { fieldType: "select", name, label, required, options },
+      return withFieldPromptDescription(
+        withPromptPlaceholder(
+          { fieldType: "select", name, label, required, options },
+          prompt,
+          label,
+        ),
         prompt,
         label,
       );
     }
     default:
-      return withPromptPlaceholder(
-        { fieldType: "text", name, label, required },
+      return withFieldPromptDescription(
+        withPromptPlaceholder(
+          { fieldType: "text", name, label, required },
+          prompt,
+          label,
+        ),
         prompt,
         label,
       );
@@ -228,6 +332,7 @@ export const buildFinalFormChatAiPayload = ({
   formRow,
   evaluateeName,
   assignmentId,
+  ownerRole = "EVALUATOR",
 }) => {
   const schema = formRow?.formSchema;
   const questions = Array.isArray(schema?.questions) ? schema.questions : [];
@@ -247,8 +352,13 @@ export const buildFinalFormChatAiPayload = ({
   );
   const formDescription = truncateForGenerativeUiString(
     [
-      `سؤالات دربارهٔ ${evaluateeLabel} است؛ شما به‌عنوان ارزیاب پاسخ می‌دهید.`,
+      ownerRole === "EVALUATEE"
+        ? "برای هر هدف عملکردی قفل‌شده، سطح عملکرد خود را با همان مقیاس توافق‌شده انتخاب کنید."
+        : `سؤالات دربارهٔ ${evaluateeLabel} است؛ شما به‌عنوان ارزیاب پاسخ می‌دهید.`,
       "متن کامل هر سؤال در بلوک متنی بالای فرم آمده است.",
+      ownerRole === "EVALUATEE"
+        ? "فیلد توضیح تکمیلی در پایان فرم بخشی از همین ارزیابی نهایی است و اختیاری است."
+        : null,
       hasMultipleChoice
         ? "برای سؤالات چندگزینه‌ای، مهم‌ترین گزینه را انتخاب کنید."
         : null,
@@ -263,7 +373,7 @@ export const buildFinalFormChatAiPayload = ({
   const questionsOutline = buildFinalFormQuestionsOutlineText(questions);
   const evaluationFormMetadata = {
     formPurpose: FINAL_EVALUATION_FORM_PURPOSE,
-    ownerRole: "EVALUATOR",
+    ownerRole,
     formResponseId: formRow.id,
     assignmentId,
     submitted,
@@ -283,7 +393,14 @@ export const buildFinalFormChatAiPayload = ({
       type: "form",
       title,
       description: formDescription,
-      ...(submitted ? {} : { submitLabel: "ارسال ارزیابی نهایی" }),
+      ...(submitted
+        ? {}
+        : {
+            submitLabel:
+              ownerRole === "EVALUATEE"
+                ? "ارسال ارزیابی نهایی"
+                : "ارسال ارزیابی نهایی",
+          }),
       fields,
     },
   ];
@@ -346,7 +463,20 @@ export const runFinalFormFromChatMessage = async (
   },
 ) => {
   assertAssignmentFinalPhaseOpen(assignment);
-  await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
+  const policy = resolveFinalFormPolicy(assignment);
+  if (!policy.usesChatFinalForm || policy.formStrategy !== "GOAL_DERIVED") {
+    throw createError(
+      "فرم نهایی این تخصیص از گفتگو پشتیبانی نمی‌کند",
+      422,
+      "FINAL_FORM_CHAT_NOT_APPLICABLE",
+    );
+  }
+  const submitterRole = getFinalFormSubmitterRole(assignment);
+  if (submitterRole === "EVALUATEE") {
+    await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
+  } else {
+    await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
+  }
 
   logEvaluationFinalFormIo(
     "runFinalFormFromChatMessage input",
@@ -369,11 +499,12 @@ export const runFinalFormFromChatMessage = async (
       formRow,
       evaluateeName,
       assignmentId,
+      ownerRole: submitterRole,
     });
   }
 
   if (!formRow) {
-    if (assignment.relationship === "TOP_DOWN") {
+    if (policy.formStrategy === "GOAL_DERIVED") {
       await generateTopDownFinalForm(prisma, {
         companyId,
         assignmentId,
@@ -415,6 +546,7 @@ export const runFinalFormFromChatMessage = async (
     formRow,
     evaluateeName,
     assignmentId,
+    ownerRole: submitterRole,
   });
 
   logEvaluationFinalFormIo(
@@ -474,11 +606,18 @@ export const trySubmitFinalFormFromChatReply = async (
   });
   const humanById = new Map(humanRows.map((row) => [row.id, row]));
   const ownerRole = readOwnerRoleFromAiMessageRow(aiRow, humanById);
-  if (ownerRole !== posterRole || ownerRole !== "EVALUATOR") {
+  const expectedSubmitter = getFinalFormSubmitterRole(assignment);
+  if (
+    ownerRole !== posterRole ||
+    ownerRole !== expectedSubmitter ||
+    (posterRole !== "EVALUATEE" && posterRole !== "EVALUATOR")
+  ) {
     throw createError(
-      "ارسال ارزیابی نهایی فقط برای ارزیاب مجاز است",
+      expectedSubmitter === "EVALUATEE"
+        ? "ارسال ارزیابی نهایی فقط برای ارزیابی‌شونده مجاز است"
+        : "ارسال ارزیابی نهایی فقط برای ارزیاب مجاز است",
       403,
-      "EVALUATOR_REQUIRED",
+      expectedSubmitter === "EVALUATEE" ? "EVALUATEE_REQUIRED" : "EVALUATOR_REQUIRED",
     );
   }
 
@@ -546,7 +685,8 @@ export async function ensureFinalFormChatAiMessage(
     userId,
   },
 ) {
-  if (assignment.currentPhase !== "FINAL" || assignment.relationship !== "TOP_DOWN") {
+  const policy = resolveFinalFormPolicy(assignment);
+  if (assignment.currentPhase !== "FINAL" || !policy.usesChatFinalForm) {
     return;
   }
 
@@ -577,6 +717,7 @@ export async function ensureFinalFormChatAiMessage(
     formRow,
     evaluateeName,
     assignmentId,
+    ownerRole: getFinalFormSubmitterRole(assignment),
   });
 
   await prisma.evaluationAssignmentAiMessage.create({

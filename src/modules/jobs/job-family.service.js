@@ -1,5 +1,9 @@
 import { createError } from "../../errors/error.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
 import { normalizeNullableText, normalizeText } from "../../utils/text.js";
+import { syncJobFamilyStructureInterval } from "../org-structure-temporal/structure-intervals.service.js";
+import { hardDeleteJobFamilyInTx } from "../org-structure-lifecycle/hard-delete.policy.js";
+import { auditOrgStructureLifecycle } from "../org-structure-lifecycle/org-structure-audit.js";
 
 export const listJobFamilies = async (prisma, companyId) =>
   prisma.jobFamily.findMany({
@@ -17,7 +21,13 @@ export const listJobFamilies = async (prisma, companyId) =>
 export const createJobFamily = async (
   prisma,
   companyId,
-  { name, code = null, description = null, parentId = null },
+  {
+    name,
+    code = null,
+    description = null,
+    parentId = null,
+    structuralEffectiveFrom = null,
+  },
 ) => {
   const normalizedName = normalizeText(name);
   if (!normalizedName) {
@@ -35,22 +45,35 @@ export const createJobFamily = async (
   }
 
   try {
-    return await prisma.jobFamily.create({
-      data: {
+    return await prisma.$transaction(async (tx) => {
+      const resolvedCode = code
+        ? normalizeText(code)
+        : await allocateCompanyCode(tx, companyId, "JF");
+
+      const created = await tx.jobFamily.create({
+        data: {
+          companyId,
+          name: normalizedName,
+          code: resolvedCode,
+          description: normalizeNullableText(description),
+          parentId,
+          status: "ACTIVE",
+        },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          description: true,
+          parentId: true,
+          status: true,
+        },
+      });
+      await syncJobFamilyStructureInterval(tx, {
         companyId,
-        name: normalizedName,
-        code: code ? normalizeText(code) : null,
-        description: normalizeNullableText(description),
-        parentId,
-        status: "ACTIVE",
-      },
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        description: true,
-        parentId: true,
-      },
+        jobFamily: created,
+        effectiveFrom: structuralEffectiveFrom,
+      });
+      return created;
     });
   } catch (error) {
     if (error?.code === "P2002") {
@@ -68,7 +91,7 @@ export const updateJobFamily = async (
   prisma,
   companyId,
   id,
-  { name, code, description, parentId },
+  { name, code, description, parentId, structuralEffectiveFrom = null },
 ) => {
   const current = await prisma.jobFamily.findFirst({
     where: { id, companyId, status: "ACTIVE" },
@@ -113,16 +136,25 @@ export const updateJobFamily = async (
   }
 
   try {
-    return await prisma.jobFamily.update({
-      where: { id_companyId: { id, companyId } },
-      data,
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        description: true,
-        parentId: true,
-      },
+    return await prisma.$transaction(async (tx) => {
+      const updated = await tx.jobFamily.update({
+        where: { id_companyId: { id, companyId } },
+        data,
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          description: true,
+          parentId: true,
+          status: true,
+        },
+      });
+      await syncJobFamilyStructureInterval(tx, {
+        companyId,
+        jobFamily: updated,
+        effectiveFrom: structuralEffectiveFrom,
+      });
+      return updated;
     });
   } catch (error) {
     if (error?.code === "P2002") {
@@ -136,40 +168,84 @@ export const updateJobFamily = async (
   }
 };
 
-export const deleteJobFamily = async (prisma, companyId, id) => {
+export const deleteJobFamily = async (
+  prisma,
+  companyId,
+  id,
+  { actorUserId = null, structuralEffectiveFrom = null } = {},
+) => {
   const current = await prisma.jobFamily.findFirst({
-    where: { id, companyId, status: "ACTIVE" },
+    where: { id, companyId },
     select: {
       id: true,
-      _count: { select: { jobs: true } },
+      name: true,
+      status: true,
+      _count: { select: { jobs: true, children: true } },
     },
   });
   if (!current) {
     throw createError("نوع شغل پیدا نشد", 404, "JOB_FAMILY_NOT_FOUND");
   }
 
-  const activeChildCount = await prisma.jobFamily.count({
-    where: { parentId: id, companyId, status: "ACTIVE" },
-  });
+  const mustDeactivate =
+    current._count.jobs > 0 || current._count.children > 0;
 
-  if (activeChildCount > 0) {
-    throw createError(
-      "این نوع شغل زیرمجموعه دارد؛ ابتدا زیرمجموعه‌ها را حذف یا ویرایش کنید.",
-      409,
-      "JOB_FAMILY_HAS_CHILDREN",
-    );
-  }
-
-  if (current._count.jobs > 0) {
-    return prisma.jobFamily.update({
-      where: { id_companyId: { id, companyId } },
-      data: { status: "INACTIVE" },
-      select: { id: true, name: true },
+  if (mustDeactivate) {
+    if (current.status === "INACTIVE") {
+      throw createError(
+        "خانواده شغل قبلاً غیرفعال شده و هنوز در سوابق شغل‌ها یا زیرمجموعه‌ها استفاده می‌شود",
+        409,
+        "JOB_FAMILY_ALREADY_INACTIVE",
+      );
+    }
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.jobFamily.update({
+        where: { id_companyId: { id, companyId } },
+        data: { status: "INACTIVE" },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          parentId: true,
+          status: true,
+        },
+      });
+      await syncJobFamilyStructureInterval(tx, {
+        companyId,
+        jobFamily: updated,
+        effectiveFrom: structuralEffectiveFrom,
+      });
+      if (actorUserId) {
+        await auditOrgStructureLifecycle(tx, {
+          companyId,
+          userId: actorUserId,
+          action: "JOB_FAMILY_DEACTIVATED",
+          entityType: "JOB_FAMILY",
+          entityId: id,
+          oldValues: { status: "ACTIVE", name: current.name },
+          newValues: {
+            status: "INACTIVE",
+            structuralEffectiveFrom: structuralEffectiveFrom ?? null,
+          },
+        });
+      }
+      return { id: updated.id, name: updated.name, lifecycle: "deactivated" };
     });
   }
 
-  return prisma.jobFamily.delete({
-    where: { id_companyId: { id, companyId } },
-    select: { id: true, name: true },
+  return prisma.$transaction(async (tx) => {
+    const deleted = await hardDeleteJobFamilyInTx(tx, companyId, id);
+    if (actorUserId) {
+      await auditOrgStructureLifecycle(tx, {
+        companyId,
+        userId: actorUserId,
+        action: "JOB_FAMILY_HARD_DELETED",
+        entityType: "JOB_FAMILY",
+        entityId: id,
+        oldValues: { name: deleted.name },
+        newValues: null,
+      });
+    }
+    return { ...deleted, lifecycle: "hard_deleted" };
   });
 };

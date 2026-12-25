@@ -11,8 +11,7 @@ const LONG_PROMPT =
   "با توجه به هدف «انجام به‌موقع و مستند فرآیندهای سرپرستی منابع انسانی»، سطح تحقق عملکرد ارزیابی‌شونده در طول دوره ارزیابی را نسبت به معیارهای توافق‌شده، شامل انجام کامل، به‌موقع و مستند فرآیندها، عدم ثبت تأخیرهای غیرموجه و خطاهای تکراری، و تهیه و ارائه گزارش پیشرفت دوره‌ای مطابق برنامه‌های ابلاغی، چگونه ارزیابی می‌کنید؟";
 
 describe("evaluation final form chat wire mapping", () => {
-  it("uses short wire labels for long prompts", () => {
-    assert.equal(shortWireFieldLabel(LONG_PROMPT, 0), "سؤال 1");
+  it("keeps full prompt in description for long rating-scale questions", () => {
     const field = evaluationQuestionToWireField(
       {
         id: "q-1",
@@ -23,10 +22,36 @@ describe("evaluation final form chat wire mapping", () => {
       },
       0,
     );
-    assert.equal(field.label, "سؤال 1");
-    assert.equal(field.description, undefined);
+    assert.ok(field.label.length <= 200);
+    assert.equal(field.description, LONG_PROMPT);
     assert.equal(field.options.length, 5);
     assert.equal(field.options[0].value, "1");
+    assert.match(field.options[0].label, /بسیار کمتر از حد انتظار/);
+    assert.match(field.options[2].label, /در حد انتظار/);
+    assert.match(field.options[4].label, /بسیار فراتر از حد انتظار/);
+  });
+
+  it("uses full goal title up to label max", () => {
+    const title =
+      "مدیریت و اجرای بهینه فرآیندهای منابع انسانی در نقش سرپرست منابع انسانی با تمرکز بر انطباق، به‌روزرسانی و مستندسازی";
+    const field = evaluationQuestionToWireField(
+      {
+        id: "g1",
+        questionType: "RATING_SCALE",
+        prompt: `هدف: ${title}\nمعیار موفقیت: تست`,
+        required: true,
+        metadata: { goalTitle: title },
+        config: {
+          levels: [
+            { value: 1, label: "۱" },
+            { value: 5, label: "۵" },
+          ],
+        },
+      },
+      0,
+    );
+    assert.equal(field.label, title.slice(0, 200));
+    assert.ok(field.description?.includes("معیار موفقیت"));
   });
 
   it("omits description on MULTIPLE_CHOICE select fields", () => {
@@ -112,7 +137,7 @@ describe("evaluation final form chat wire mapping", () => {
     assert.ok(form);
     assert.equal(form.metadata?.evaluationForm?.formPurpose, "FINAL_EVALUATION");
     assert.equal(form.content.fields.length, 4);
-    assert.equal(form.content.fields[0].label, "سؤال 1");
+    assert.ok(form.content.fields[0].description?.length > 0);
     assert.ok(
       !Object.prototype.hasOwnProperty.call(form.content.fields[2], "description"),
     );

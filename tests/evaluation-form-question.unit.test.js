@@ -55,6 +55,10 @@ test("RATING_SCALE derives min max from levels (AI shape)", () => {
     max: 5,
     minLabel: "ضعیف",
     maxLabel: "عالی",
+    levels: [
+      { value: 1, label: "ضعیف" },
+      { value: 5, label: "عالی" },
+    ],
   });
 });
 

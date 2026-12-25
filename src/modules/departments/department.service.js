@@ -1,5 +1,5 @@
 import { createError } from "../../errors/error.js";
-import { generateTitleCode } from "../../utils/titleCode.js";
+import { allocateCompanyCode } from "../../services/company-code-sequence.service.js";
 import { hardDeleteDepartmentInTx } from "../shared/catalog-hard-delete.js";
 import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
 import {
@@ -12,8 +12,16 @@ import {
   assertValidOrganizationalLevel,
   assertValidParentDepartment,
   normalizeDepartmentInput,
+  normalizeDepartmentUnitRole,
 } from "./department.validation.js";
 import { normalizeNullableText } from "../../utils/text.js";
+import { buildDepartmentsAsOfView } from "../org-structure-temporal/structural-as-of.service.js";
+import {
+  syncDepartmentStructureInterval,
+  syncPositionStructureInterval,
+} from "../org-structure-temporal/structure-intervals.service.js";
+import { auditOrgStructureLifecycle } from "../org-structure-lifecycle/org-structure-audit.js";
+import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
 
 const departmentSelect = {
   id: true,
@@ -28,6 +36,7 @@ const departmentSelect = {
   supplementaryDescription: true,
   managerPositionId: true,
   isSalesUnit: true,
+  unitRole: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -91,8 +100,13 @@ export const listDepartments = async (
     pageSize = 20,
     status,
     parentId,
+    rootOnly = false,
+    organizationalLevelId,
+    isSalesUnit,
+    unitRole,
     search,
     includeResolvedManager = false,
+    asOfDate = null,
   },
 ) => {
   await assertDepartmentActor(prisma, {
@@ -101,12 +115,105 @@ export const listDepartments = async (
     action: DEPARTMENT_ACTIONS.READ,
   });
 
+  if (asOfDate) {
+    const asOfIso = toDateOnly(asOfDate);
+    let rows = await buildDepartmentsAsOfView(prisma, {
+      companyId,
+      asOfDate: asOfIso,
+      statusFilter: status ?? null,
+    });
+    if (rootOnly) {
+      rows = rows.filter((row) => row.parentId == null);
+    } else if (parentId !== undefined) {
+      rows = rows.filter((row) => row.parentId === parentId);
+    }
+    if (organizationalLevelId) {
+      rows = rows.filter(
+        (row) => row.organizationalLevelId === organizationalLevelId,
+      );
+    }
+    if (isSalesUnit === true || isSalesUnit === false) {
+      rows = rows.filter((row) => Boolean(row.isSalesUnit) === isSalesUnit);
+    }
+    if (unitRole) {
+      rows = rows.filter((row) => row.unitRole === unitRole);
+    }
+    if (search) {
+      const term = search.trim().toLowerCase();
+      rows = rows.filter(
+        (row) =>
+          row.name.toLowerCase().includes(term) ||
+          (row.code?.toLowerCase().includes(term) ?? false),
+      );
+    }
+    const total = rows.length;
+    const { skip, take } = getPagination(page, pageSize);
+    const pageItems = rows.slice(skip, skip + take);
+  const mapped = pageItems.map((row) => ({
+      ...row,
+      code: null,
+      description: null,
+      mission: null,
+      process: null,
+      supplementaryDescription: null,
+      createdAt: null,
+      updatedAt: null,
+      organizationalLevel: row.organizationalLevel,
+    }));
+    if (includeResolvedManager) {
+      const enriched = await Promise.all(
+        mapped.map(async (row) => {
+          if (!row.managerPositionId) {
+            return {
+              ...row,
+              resolvedManager: {
+                managerEmployee: null,
+                ambiguous: false,
+                status: "NO_MANAGER_POSITION",
+              },
+            };
+          }
+          const resolved = await resolveDepartmentManager(prisma, {
+            companyId,
+            departmentId: row.id,
+            managerPositionId: row.managerPositionId,
+            asOfDate: asOfIso,
+          });
+          let managerStatus = "OK";
+          if (resolved.ambiguous) managerStatus = "AMBIGUOUS";
+          else if (!resolved.managerEmployee) managerStatus = "VACANT";
+          return {
+            ...row,
+            resolvedManager: {
+              managerEmployee: resolved.managerEmployee,
+              ambiguous: Boolean(resolved.ambiguous),
+              status: managerStatus,
+            },
+          };
+        }),
+      );
+      return {
+        items: enriched,
+        meta: getPaginationMeta(total, page, pageSize),
+        asOfDate: asOfIso,
+      };
+    }
+    return {
+      items: mapped,
+      meta: getPaginationMeta(total, page, pageSize),
+      asOfDate: asOfIso,
+    };
+  }
+
   const { skip, take } = getPagination(page, pageSize);
 
   const where = {
     companyId,
     ...(status ? { status } : {}),
-    ...(parentId !== undefined ? { parentId } : {}),
+    ...(rootOnly ? { parentId: null } : parentId !== undefined ? { parentId } : {}),
+    ...(organizationalLevelId ? { organizationalLevelId } : {}),
+    ...(isSalesUnit === true || isSalesUnit === false ? { isSalesUnit } : {}),
+    ...(unitRole ? { unitRole } : {}),
     ...(search
       ? {
           OR: [
@@ -209,11 +316,11 @@ export const createDepartment = async (
   });
 
   const data = normalizeDepartmentInput(input);
-  if (!data.code) {
-    data.code = generateTitleCode("DEPT", data.name);
-  }
 
   return prisma.$transaction(async (tx) => {
+    if (!data.code) {
+      data.code = await allocateCompanyCode(tx, companyId, "UNIT");
+    }
     await assertValidParentDepartment(tx, companyId, null, data.parentId);
     await assertValidOrganizationalLevel(
       tx,
@@ -258,6 +365,12 @@ export const createDepartment = async (
         }
       }
 
+      await syncDepartmentStructureInterval(tx, {
+        companyId,
+        department: created,
+        effectiveFrom: input.structuralEffectiveFrom,
+      });
+
       return mapDepartment(created);
     } catch (error) {
       throwDepartmentDbError(error);
@@ -282,6 +395,8 @@ export const updateDepartment = async (
   if (!existing) {
     throw createError("واحد سازمانی پیدا نشد", 404, "DEPARTMENT_NOT_FOUND");
   }
+
+  const structuralEffectiveFrom = patch.structuralEffectiveFrom;
 
   return prisma.$transaction(async (tx) => {
     const data = {};
@@ -342,6 +457,9 @@ export const updateDepartment = async (
         await clearOtherSalesUnits(tx, companyId, id);
       }
     }
+    if (patch.unitRole !== undefined) {
+      data.unitRole = normalizeDepartmentUnitRole(patch.unitRole);
+    }
 
     try {
       const updated = await tx.department.update({
@@ -349,6 +467,15 @@ export const updateDepartment = async (
         data,
         select: departmentSelect,
       });
+
+      if (Object.keys(data).length > 0) {
+        await syncDepartmentStructureInterval(tx, {
+          companyId,
+          department: updated,
+          effectiveFrom: structuralEffectiveFrom,
+        });
+      }
+
       return mapDepartment(updated);
     } catch (error) {
       throwDepartmentDbError(error);
@@ -361,7 +488,7 @@ const positionActiveDependencyCount = (position) =>
 
 export const deactivateDepartment = async (
   prisma,
-  { companyId, id, actorUserId },
+  { companyId, id, actorUserId, structuralEffectiveFrom = null },
 ) => {
   await assertDepartmentActor(prisma, {
     userId: actorUserId,
@@ -432,11 +559,54 @@ export const deactivateDepartment = async (
           where: { id: { in: deactivatePositionIds }, companyId },
           data: { status: "INACTIVE" },
         });
+        const deactivatedPositions = await tx.position.findMany({
+          where: { id: { in: deactivatePositionIds }, companyId },
+          select: {
+            id: true,
+            companyId: true,
+            departmentId: true,
+            positionCode: true,
+            title: true,
+            purpose: true,
+            description: true,
+            positionType: true,
+            managementLevel: true,
+            capacity: true,
+            isManagerial: true,
+            status: true,
+          },
+        });
+        for (const position of deactivatedPositions) {
+          await syncPositionStructureInterval(tx, {
+            companyId,
+            position,
+            effectiveFrom: structuralEffectiveFrom,
+          });
+        }
       }
 
-      await tx.department.update({
+      const deactivated = await tx.department.update({
         where: { id },
         data: { status: "INACTIVE" },
+        select: departmentSelect,
+      });
+      await syncDepartmentStructureInterval(tx, {
+        companyId,
+        department: deactivated,
+        effectiveFrom: structuralEffectiveFrom,
+      });
+      await auditOrgStructureLifecycle(tx, {
+        companyId,
+        userId: actorUserId,
+        action: "DEPARTMENT_DEACTIVATED",
+        entityType: "DEPARTMENT",
+        entityId: id,
+        oldValues: { status: "ACTIVE" },
+        newValues: {
+          status: "INACTIVE",
+          structuralEffectiveFrom: structuralEffectiveFrom ?? null,
+          deactivatedPositionCount: deactivatePositionIds.length,
+        },
       });
       return { id, deactivatedPositionCount: deactivatePositionIds.length };
     });
@@ -459,9 +629,19 @@ export const hardDeleteDepartment = async (
   });
 
   try {
-    return await prisma.$transaction(async (tx) =>
-      hardDeleteDepartmentInTx(tx, companyId, id),
-    );
+    return await prisma.$transaction(async (tx) => {
+      const result = await hardDeleteDepartmentInTx(tx, companyId, id);
+      await auditOrgStructureLifecycle(tx, {
+        companyId,
+        userId: actorUserId,
+        action: "DEPARTMENT_HARD_DELETED",
+        entityType: "DEPARTMENT",
+        entityId: id,
+        oldValues: { name: result.name },
+        newValues: null,
+      });
+      return result;
+    });
   } catch (error) {
     if (error?.statusCode) {
       throw error;
@@ -475,7 +655,7 @@ export const deleteDepartment = deactivateDepartment;
 
 export const setDepartmentManager = async (
   prisma,
-  { companyId, id, managerPositionId, actorUserId },
+  { companyId, id, managerPositionId, actorUserId, structuralEffectiveFrom = null },
 ) => {
   await assertDepartmentActor(prisma, {
     userId: actorUserId,
@@ -504,6 +684,12 @@ export const setDepartmentManager = async (
       where: { id },
       data: { managerPositionId: managerPositionId ?? null },
       select: departmentSelect,
+    });
+
+    await syncDepartmentStructureInterval(tx, {
+      companyId,
+      department: updated,
+      effectiveFrom: structuralEffectiveFrom,
     });
 
     return mapDepartment(updated);

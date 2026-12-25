@@ -187,7 +187,7 @@ test("TOP_DOWN preview excludes company-admin evaluatee", async () => {
         }
         return [{ id: employeeA }, { id: employeeB }];
       },
-      findFirst: async () => null,
+      findFirst: async () => ({ id: employeeB }),
     },
     employeePositionAssignment: { findMany: async () => [] },
     employeeJobAssignment: { findMany: async () => [] },
@@ -213,6 +213,74 @@ test("TOP_DOWN preview excludes company-admin evaluatee", async () => {
   );
 });
 
+test("TOP_DOWN preview assigns UNIT_DELEGATED evaluator to scoped employees", async () => {
+  const cycleId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const delegatedEvaluator = employeeA;
+  const prisma = {
+    evaluationCycle: {
+      findFirst: async () => ({
+        id: cycleId,
+        companyId,
+        status: "DRAFT",
+        startDate: new Date("2026-01-01T00:00:00.000Z"),
+      }),
+    },
+    department: {
+      findMany: async () => [{ id: "department-root" }],
+    },
+    employee: {
+      findMany: async ({ where, select }) => {
+        if (where?.person?.user?.companyRoles) {
+          return [{ id: employeeA }];
+        }
+        if (select?.person) {
+          const rows = [
+            {
+              id: employeeA,
+              employeeCode: "E-1",
+              person: { firstName: "Delegate", lastName: "Evaluator" },
+            },
+            {
+              id: employeeB,
+              employeeCode: "E-2",
+              person: { firstName: "Staff", lastName: "Two" },
+            },
+          ];
+          const ids = where?.id?.in;
+          if (!ids) {
+            return rows;
+          }
+          const allowed = new Set(ids);
+          return rows.filter((row) => allowed.has(row.id));
+        }
+        return [{ id: employeeA }, { id: employeeB }];
+      },
+      findFirst: async ({ where }) =>
+        where?.id === delegatedEvaluator ? { id: delegatedEvaluator } : null,
+    },
+    employeePositionAssignment: { findMany: async () => [] },
+    employeeJobAssignment: { findMany: async () => [] },
+    positionRelation: { findMany: async () => [] },
+    position: { findFirst: async () => null, findMany: async () => [] },
+  };
+
+  const result = await previewCycleParticipants(prisma, {
+    companyId,
+    cycleId,
+    payload: {
+      relationship: "TOP_DOWN",
+      departmentIds: ["department-root"],
+      includeDescendants: false,
+      topDownDelegatedEvaluatorEmployeeId: delegatedEvaluator,
+    },
+  });
+
+  assert.equal(result.assignments.length, 1);
+  assert.equal(result.assignments[0].evaluateeEmployeeId, employeeB);
+  assert.equal(result.assignments[0].evaluatorEmployeeId, delegatedEvaluator);
+  assert.equal(result.assignments[0].source, "UNIT_DELEGATED");
+});
+
 test("TOP_DOWN preview errors when only company-admin remains", async () => {
   const cycleId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
   const prisma = {
@@ -234,7 +302,12 @@ test("TOP_DOWN preview errors when only company-admin remains", async () => {
         }
         return [{ id: employeeA }];
       },
+      findFirst: async () => null,
     },
+    employeePositionAssignment: { findMany: async () => [] },
+    employeeJobAssignment: { findMany: async () => [] },
+    positionRelation: { findMany: async () => [] },
+    position: { findFirst: async () => null, findMany: async () => [] },
   };
 
   await assert.rejects(

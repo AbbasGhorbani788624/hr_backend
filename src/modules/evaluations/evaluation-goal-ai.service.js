@@ -18,7 +18,7 @@ import {
 
 const STRUCTURED_OUTPUT_NAME = "submit_evaluation_cycle_goals";
 const PROMPT_VERSION = "evaluation-goals-v3";
-const MAX_GOALS = 6;
+const MAX_GOALS = 20;
 const REQUEST_TIMEOUT_MS = 90_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
 

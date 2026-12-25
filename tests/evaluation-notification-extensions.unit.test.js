@@ -109,6 +109,7 @@ test("close attribution names evaluatee when approval missing", () => {
       goalsSubmittedForAgreementAt: new Date(),
       evaluateeGoalsApprovedAt: null,
       evaluatorGoalsApprovedAt: new Date(),
+      companyAdminGoalsApprovedAt: new Date(),
     },
     closeReason: "INITIAL_GOAL_AGREEMENT_EXPIRED",
     evaluateeLabel: "مهسا",
