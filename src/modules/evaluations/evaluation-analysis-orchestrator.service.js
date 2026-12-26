@@ -6,9 +6,13 @@ import {
   upsertDraftEvaluationResult,
 } from "./evaluation-result.service.js";
 import { mapAgentReport } from "./evaluation.serialization.js";
+import {
+  deliverFinalEvaluationAnalysisFailureToChat,
+  deliverFinalEvaluationAnalysisToChat,
+} from "./evaluation-final-result-chat.service.js";
+import { getEvaluationResultForAssignment } from "./evaluation-result.service.js";
 
-const REVIEW_KINDS = ["FAIRNESS_REVIEW", "COMPLETENESS_REVIEW", "REALISM_REVIEW"];
-
+/** تحلیل نهایی: یک فراخوانی AI (SYNTHESIS_REPORT) برای همهٔ روش‌های ارزیابی. */
 export const runAssignmentAnalysisPipeline = async (
   prisma,
   { companyId, assignmentId, userId, forceRetry = false, env, fetchImpl },
@@ -18,34 +22,12 @@ export const runAssignmentAnalysisPipeline = async (
     assignmentId,
   });
 
-  const reviewOutputs = {};
-
-  for (const kind of REVIEW_KINDS) {
-    const { aiRun, report, cached } = await runEvaluationAnalysisAgent(prisma, {
-      companyId,
-      assignmentId,
-      kind,
-      inputSnapshot,
-      userId,
-      forceRetry,
-      env,
-      fetchImpl,
-    });
-    reviewOutputs[kind] = { aiRunId: aiRun.id, report: report.report, cached };
-  }
-
-  const priorReports = {
-    fairness: reviewOutputs.FAIRNESS_REVIEW.report,
-    completeness: reviewOutputs.COMPLETENESS_REVIEW.report,
-    realism: reviewOutputs.REALISM_REVIEW.report,
-  };
-
   const synthesis = await runEvaluationAnalysisAgent(prisma, {
     companyId,
     assignmentId,
     kind: "SYNTHESIS_REPORT",
     inputSnapshot,
-    priorReports,
+    priorReports: {},
     userId,
     forceRetry,
     env,
@@ -54,7 +36,7 @@ export const runAssignmentAnalysisPipeline = async (
 
   const draftSnapshot = {
     inputCapturedAt: inputSnapshot.capturedAt,
-    reviews: reviewOutputs,
+    reviews: {},
     synthesis: {
       aiRunId: synthesis.aiRun.id,
       report: synthesis.report.report,
@@ -80,6 +62,7 @@ export const runAssignmentAnalysisPipeline = async (
       newValues: {
         resultId: result.id,
         synthesisAiRunId: synthesis.aiRun.id,
+        mode: "SINGLE_SYNTHESIS",
       },
     });
   });
@@ -87,7 +70,6 @@ export const runAssignmentAnalysisPipeline = async (
   return {
     assignmentId,
     resultId: result.id,
-    reviews: reviewOutputs,
     synthesis: draftSnapshot.synthesis,
   };
 };
@@ -107,11 +89,72 @@ export const runAndPublishAssignmentAnalysis = async (prisma, params) => {
 
 /** After final-form submit: publish into evaluatee workbench only when analysis succeeds. */
 export const scheduleAssignmentAnalysisPipeline = (prisma, params) => {
-  setImmediate(() => {
-    runAndPublishAssignmentAnalysis(prisma, params).catch(() => {
-      // Do not publish a partial/failed analysis.
-    });
+  setImmediate(async () => {
+    try {
+      await runAndPublishAssignmentAnalysis(prisma, params);
+      await deliverFinalEvaluationAnalysisToChat(prisma, {
+        companyId: params.companyId,
+        assignmentId: params.assignmentId,
+        userId: params.userId,
+      });
+    } catch {
+      try {
+        await deliverFinalEvaluationAnalysisFailureToChat(prisma, {
+          companyId: params.companyId,
+          assignmentId: params.assignmentId,
+          userId: params.userId,
+        });
+      } catch {
+        // Submit already succeeded; chat delivery is best-effort.
+      }
+    }
   });
+};
+
+/** همان pipeline تحلیل + چت برای همهٔ روش‌ها (جایگزین مسیر جداگانه TOP_DOWN). */
+export const scheduleFinalEvaluationAnalysisAndPublish = scheduleAssignmentAnalysisPipeline;
+
+/** اگر نتیجه منتشر شده ولی پیام چت نیامده (مثلاً پس از باگ قدیمی)، یک‌بار تحویل می‌دهد. */
+export const ensureFinalEvaluationAnalysisChatDelivered = async (
+  prisma,
+  { companyId, assignmentId, userId },
+) => {
+  const published = await getEvaluationResultForAssignment(prisma, {
+    companyId,
+    assignmentId,
+  });
+  if (published?.status === "PUBLISHED") {
+    const row = await deliverFinalEvaluationAnalysisToChat(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+    });
+    return { phase: "delivered", messageId: row?.id ?? null };
+  }
+
+  const submittedForm = await prisma.evaluationFormResponse.findFirst({
+    where: { companyId, assignmentId, status: "SUBMITTED" },
+    select: { id: true },
+  });
+  if (!submittedForm) {
+    return { phase: "no_submitted_form" };
+  }
+
+  const agents = await getAssignmentAnalysisStatus(prisma, {
+    companyId,
+    assignmentId,
+  });
+  const synthesis = agents.agents?.SYNTHESIS_REPORT;
+  if (synthesis?.status === "FAILED") {
+    const row = await deliverFinalEvaluationAnalysisFailureToChat(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+    });
+    return { phase: "failure_notified", messageId: row?.id ?? null };
+  }
+
+  return { phase: "pending" };
 };
 
 export const getAssignmentAnalysisStatus = async (prisma, { companyId, assignmentId }) => {
@@ -119,39 +162,40 @@ export const getAssignmentAnalysisStatus = async (prisma, { companyId, assignmen
     where: {
       companyId,
       assignmentId,
-      kind: {
-        in: [
-          "FAIRNESS_REVIEW",
-          "COMPLETENESS_REVIEW",
-          "REALISM_REVIEW",
-          "SYNTHESIS_REPORT",
-        ],
-      },
+      kind: "SYNTHESIS_REPORT",
     },
     orderBy: { createdAt: "desc" },
+    take: 1,
     include: { agentReport: true },
   });
 
-  const byKind = {};
-  for (const kind of [...REVIEW_KINDS, "SYNTHESIS_REPORT"]) {
-    const latest = runs.find((run) => run.kind === kind);
-    byKind[kind] = latest
-      ? {
-          aiRunId: latest.id,
-          status: latest.status,
-          error: latest.error,
-          hasReport: Boolean(latest.agentReport),
-          createdAt: latest.createdAt,
-        }
-      : null;
-  }
+  const latest = runs[0] ?? null;
+  const synthesis = latest
+    ? {
+        aiRunId: latest.id,
+        status: latest.status,
+        error: latest.error,
+        hasReport: Boolean(latest.agentReport),
+        createdAt: latest.createdAt,
+      }
+    : null;
 
-  return { assignmentId, agents: byKind };
+  return {
+    assignmentId,
+    mode: "SINGLE_SYNTHESIS",
+    agents: {
+      SYNTHESIS_REPORT: synthesis,
+    },
+  };
 };
 
 export const listAssignmentAgentReports = async (prisma, { companyId, assignmentId }) => {
   const rows = await prisma.evaluationAgentReport.findMany({
-    where: { companyId, assignmentId },
+    where: {
+      companyId,
+      assignmentId,
+      agentKind: "SYNTHESIS_REPORT",
+    },
     orderBy: { createdAt: "desc" },
     include: {
       aiRun: { select: { id: true, status: true, kind: true, error: true } },

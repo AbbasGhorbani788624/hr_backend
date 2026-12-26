@@ -67,13 +67,26 @@ export const mapSelfAssessmentForApi = (row, { role }) => {
     analysisError: null,
     analysis: null,
     analysisPending: false,
+    analysisChatPending: false,
+    analysisChatPostError: null,
+    analysisChatPostedAt: row.analysisChatPostedAt ?? null,
   };
 
   if (row.status === "SUBMITTED" && !row.analysisOutput && !row.analysisError) {
     base.analysisPending = true;
   }
+  if (
+    row.status === "ANALYZED" &&
+    row.analysisOutput &&
+    !row.analysisChatPostedAt
+  ) {
+    base.analysisChatPending = true;
+  }
   if (row.analysisError) {
     base.analysisError = row.analysisError;
+  }
+  if (row.analysisChatPostError) {
+    base.analysisChatPostError = row.analysisChatPostError;
   }
 
   if (

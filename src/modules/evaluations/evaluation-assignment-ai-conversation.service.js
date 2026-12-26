@@ -4,6 +4,8 @@ import { ChatServiceError } from "../ai-core/generative-ui-engine.service.js";
 import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
 import { isDuringPhaseOpen } from "./evaluation-during-phase.js";
 import { isFinalPhaseOpenForAi } from "./evaluation-final-phase.js";
+import { resolveFinalFormPolicy } from "./evaluation-final-form.rules.js";
+import { isInitialPhaseOpenByClosesAt } from "./evaluation-participation.authorization.js";
 
 const getActorEmployeeId = async (tx, userId, companyId) => {
   const user = await tx.user.findUnique({
@@ -207,16 +209,8 @@ export const assertSharedAssignmentAiConversationAccess = async (
   return { conversation, assignment };
 };
 
-const isInitialPhaseOpenForAi = (assignment, now = new Date()) => {
-  if (assignment.currentPhase !== "INITIAL") {
-    return false;
-  }
-  const initialPhase = assignment.phases?.find((p) => p.phase === "INITIAL");
-  if (!initialPhase || initialPhase.status === "CLOSED") {
-    return false;
-  }
-  return new Date(initialPhase.closesAt) >= now;
-};
+const isInitialPhaseOpenForAi = (assignment, now = new Date()) =>
+  isInitialPhaseOpenByClosesAt(assignment, now);
 
 export const assertCanPostAssignmentAiMessage = (assignment, now = new Date()) => {
   if (assignment.status !== "ACTIVE") {
@@ -232,11 +226,11 @@ export const assertCanPostAssignmentAiMessage = (assignment, now = new Date()) =
   if (isDuringPhaseOpen(assignment, now)) {
     return;
   }
-  if (
-    isFinalPhaseOpenForAi(assignment, now) &&
-    assignment.relationship === "TOP_DOWN"
-  ) {
-    return;
+  if (isFinalPhaseOpenForAi(assignment, now)) {
+    const policy = resolveFinalFormPolicy(assignment);
+    if (policy.usesChatFinalForm) {
+      return;
+    }
   }
 
   if (assignment.currentPhase === "DURING") {
@@ -249,9 +243,7 @@ export const assertCanPostAssignmentAiMessage = (assignment, now = new Date()) =
 
   if (assignment.currentPhase === "FINAL") {
     throw createError(
-      assignment.relationship === "TOP_DOWN"
-        ? "مهلت مرحله پایان دوره به پایان رسیده است"
-        : "در این روش ارزیابی، گفتگو در مرحله پایان دوره فعال نیست",
+      "مهلت مرحله پایان دوره به پایان رسیده است یا گفتگوی نهایی برای این روش فعال نیست",
       409,
       "FINAL_PHASE_CLOSED",
     );

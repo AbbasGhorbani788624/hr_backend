@@ -17,6 +17,40 @@ const shortenGoalLabel = (title, index) => {
   return `هدف ${index + 1}`;
 };
 
+const formatSnapshotAnswer = (question, value) => {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item)).join("، ");
+  }
+  return String(value);
+};
+
+/** سوال–پاسخ فرم نهایی (قالب دوره / غیر هدف‌محور) برای جدول چت. */
+export const extractFinalFormQuestionAnswerRows = (schema, responses) => {
+  const questions = Array.isArray(schema?.questions) ? schema.questions : [];
+  const answers =
+    responses && typeof responses === "object" ? responses : {};
+
+  return questions
+    .filter((q) => !String(q?.metadata?.goalId ?? "").trim())
+    .map((question) => {
+      const prompt = String(question.prompt ?? question.id ?? "").trim();
+      if (!prompt) {
+        return null;
+      }
+      return {
+        question: truncateForGenerativeUiString(prompt, 220),
+        answer: truncateForGenerativeUiString(
+          formatSnapshotAnswer(question, answers[question.id]),
+          600,
+        ),
+      };
+    })
+    .filter(Boolean);
+};
+
 export const extractGoalRatingRowsFromSchema = (schema, responses) => {
   const questions = Array.isArray(schema?.questions) ? schema.questions : [];
   const answers =
@@ -141,6 +175,7 @@ export const buildFinalGoalEvaluationGenerativePayload = ({
 
   const prose = lines.join("\n").trim();
   const ratingRows = extractGoalRatingRowsFromSchema(schema, responses);
+  const formAnswerRows = extractFinalFormQuestionAnswerRows(schema, responses);
 
   const blocks = [{ type: "text", content: prose }];
 
@@ -152,6 +187,44 @@ export const buildFinalGoalEvaluationGenerativePayload = ({
       data: ratingRows,
       xKey: "goal",
       yKey: "score",
+    });
+  }
+
+  if (formAnswerRows.length) {
+    blocks.push({
+      type: "table",
+      title: "پاسخ‌های فرم ارزیابی نهایی",
+      columns: [
+        { key: "question", label: "سؤال", type: "string" },
+        { key: "answer", label: "پاسخ", type: "string" },
+      ],
+      rows: formAnswerRows,
+    });
+  }
+
+  const highlights = report?.reviewHighlights;
+  if (
+    highlights &&
+    (highlights.fairness || highlights.completeness || highlights.realism)
+  ) {
+    blocks.push({
+      type: "table",
+      title: "جمع‌بندی کیفی تحلیل",
+      columns: [
+        { key: "dimension", label: "بعد", type: "string" },
+        { key: "note", label: "نکته", type: "string" },
+      ],
+      rows: [
+        highlights.fairness
+          ? { dimension: "عدالت", note: String(highlights.fairness) }
+          : null,
+        highlights.completeness
+          ? { dimension: "کامل بودن", note: String(highlights.completeness) }
+          : null,
+        highlights.realism
+          ? { dimension: "واقع‌بینانه بودن", note: String(highlights.realism) }
+          : null,
+      ].filter(Boolean),
     });
   }
 

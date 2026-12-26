@@ -122,7 +122,15 @@ const createReadPrisma = ({
       update: denyWrite,
       updateMany: denyWrite,
     },
-    evaluationFormResponse: { findFirst: denyWrite },
+    evaluationGoal: {
+      groupBy: async () => [],
+      findMany: async () => [],
+    },
+    evaluationFormResponse: {
+      findFirst: denyWrite,
+      findMany: async () => [],
+    },
+    evaluationResult: { findMany: async () => [] },
     notification: { create: denyWrite },
     $transaction: denyWrite,
   };
@@ -155,13 +163,20 @@ test("GET participation workbench does not run the scheduler", async () => {
   assert.equal(data.assignments[0].phaseOverdue, true);
 });
 
-test("GET assignment detail does not run the scheduler", async () => {
+test("GET assignment detail does not run the scheduler when no catch-up is needed", async () => {
   const { prisma, writes } = createReadPrisma();
+  let catchUpInvoked = false;
   const data = await getAssignmentById(prisma, {
     companyId,
     assignmentId: overdueAssignment.id,
+    now,
+    runScheduleCatchUp: async () => {
+      catchUpInvoked = true;
+      return { status: "completed" };
+    },
   });
   assert.equal(writes.count, 0);
+  assert.equal(catchUpInvoked, false);
   assert.equal(data.id, overdueAssignment.id);
   assert.equal(data.currentPhase, "FINAL");
   assert.equal(data.phaseOverdue, true);

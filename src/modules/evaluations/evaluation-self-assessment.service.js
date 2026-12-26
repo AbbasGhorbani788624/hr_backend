@@ -1,7 +1,8 @@
 import { createError } from "../../errors/error.js";
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { runSelfAssessmentAnalysis } from "./evaluation-self-assessment-analysis.service.js";
-import { postSelfAssessmentAnalysisChatMessage } from "./evaluation-self-assessment-analysis-chat.service.js";
+import { deliverSelfAssessmentAnalysisToChat } from "./evaluation-self-assessment-analysis-chat.service.js";
+import { SELF_ASSESSMENT_ANALYSIS_IN_PROGRESS_CODE } from "./evaluation-self-assessment-analysis.service.js";
 import { buildGoalAlignedSelfAssessmentSchema } from "./evaluation-self-assessment-goal-form.service.js";
 import { mapEvaluationGoal } from "./evaluation.serialization.js";
 import { getOrCreateSharedAssignmentAiConversation } from "./evaluation-assignment-ai-conversation.service.js";
@@ -15,7 +16,7 @@ import {
 } from "./evaluation-self-assessment-response.validation.js";
 import {
   assertActorIsAssignmentEvaluatee,
-  assertAssignmentActiveInitialPhase,
+  assertInitialPhaseOpenForWritableOperations,
   loadAssignmentForParticipation,
 } from "./evaluation-participation.authorization.js";
 
@@ -175,28 +176,41 @@ export const scheduleSelfAssessmentAnalysis = (
       userId,
       env,
       fetchImpl,
+      inProgressPolicy: "skip",
     })
       .then(async (row) => {
-        const ctx = analysisChatContext;
-        if (
-          !ctx?.conversationId ||
-          !row?.analysisOutput ||
-          row.status !== "ANALYZED"
-        ) {
+        if (row?.status !== "ANALYZED" || !row?.analysisOutput) {
           return;
         }
-        await postSelfAssessmentAnalysisChatMessage(prisma, {
-          companyId,
-          assignmentId,
-          conversationId: ctx.conversationId,
-          humanMessageId: ctx.humanMessageId ?? null,
-          analysisOutput: row.analysisOutput,
-          formSchema: row.formSnapshot?.schema,
-          responses: row.submittedResponsesSnapshot ?? row.responses,
-        });
+        if (row.analysisChatPostedAt) {
+          return;
+        }
+        try {
+          await deliverSelfAssessmentAnalysisToChat(prisma, {
+            companyId,
+            assignmentId,
+            userId,
+            analyzedRow: row,
+            analysisChatContext,
+          });
+        } catch (deliveryError) {
+          // eslint-disable-next-line no-console -- operator visibility for chat delivery
+          console.error("[evaluation] self-assessment analysis chat delivery failed", {
+            companyId,
+            assignmentId,
+            selfAssessmentId: row.id,
+            message:
+              deliveryError instanceof Error
+                ? deliveryError.message
+                : String(deliveryError),
+          });
+        }
       })
-      .catch(() => {
-        // Errors persisted on row.analysisError; submit must not fail.
+      .catch((error) => {
+        if (error?.code === SELF_ASSESSMENT_ANALYSIS_IN_PROGRESS_CODE) {
+          return;
+        }
+        // AI errors persisted on row.analysisError; submit must not fail.
       });
   });
 };
@@ -208,13 +222,13 @@ export const getSelfAssessmentForAssignment = async (
 
 export const startSelfAssessmentSession = async (
   prisma,
-  { companyId, assignmentId, userId, userPrompt, env, fetchImpl },
+  { companyId, assignmentId, userId, userPrompt, env, fetchImpl, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
-  assertAssignmentActiveInitialPhase(assignment);
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
 
   let row = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
@@ -263,6 +277,7 @@ export const generateSelfAssessmentForm = async (
     messageSenderRole = "EVALUATEE",
     env,
     fetchImpl,
+    now = new Date(),
   },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
@@ -278,6 +293,9 @@ export const generateSelfAssessmentForm = async (
   }
 
   assertCanCreateSelfAssessmentForm(assignment);
+  if (assignment.currentPhase === "INITIAL") {
+    assertInitialPhaseOpenForWritableOperations(assignment, now);
+  }
 
   const created = await createSelfAssessmentDraft(prisma, {
     companyId,
@@ -295,13 +313,13 @@ export const generateSelfAssessmentForm = async (
 
 export const updateSelfAssessmentResponses = async (
   prisma,
-  { companyId, assignmentId, userId, responses },
+  { companyId, assignmentId, userId, responses, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
-  assertAssignmentActiveInitialPhase(assignment);
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
 
   const row = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
@@ -336,13 +354,14 @@ export const submitSelfAssessment = async (
     fetchImpl = globalThis.fetch,
     analysisChatContext = null,
     scheduleAnalysis = true,
+    now = new Date(),
   },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
-  assertAssignmentActiveInitialPhase(assignment);
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
 
   const row = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
@@ -373,7 +392,7 @@ export const submitSelfAssessment = async (
     responses: mergedResponses,
   });
 
-  const now = new Date();
+  const submittedAt = now;
 
   const updated = await prisma.$transaction(async (tx) => {
     const assessment = await tx.evaluationSelfAssessment.update({
@@ -382,9 +401,11 @@ export const submitSelfAssessment = async (
         responses: mergedResponses,
         submittedResponsesSnapshot: mergedResponses,
         status: "SUBMITTED",
-        submittedAt: now,
+        submittedAt,
         analysisError: null,
         analysisOutput: null,
+        analysisChatPostedAt: null,
+        analysisChatPostError: null,
       },
       include: includeSelfAssessment,
     });
@@ -395,7 +416,7 @@ export const submitSelfAssessment = async (
       action: "EVALUATION_SELF_ASSESSMENT_SUBMITTED",
       entityType: "EVALUATION_SELF_ASSESSMENT",
       entityId: assessment.id,
-      newValues: { submittedAt: now.toISOString() },
+      newValues: { submittedAt: submittedAt.toISOString() },
     });
 
     return assessment;
@@ -438,7 +459,19 @@ export const retrySelfAssessmentAnalysis = async (
     );
   }
   if (row.status === "ANALYZED" && row.analysisOutput) {
-    return mapSelfAssessmentForApi(row, { role: "evaluatee" });
+    if (!row.analysisChatPostedAt) {
+      await deliverSelfAssessmentAnalysisToChat(prisma, {
+        companyId,
+        assignmentId,
+        userId,
+        analyzedRow: row,
+      });
+    }
+    const fresh = await loadSelfAssessmentRow(prisma, {
+      companyId,
+      assignmentId,
+    });
+    return mapSelfAssessmentForApi(fresh, { role: "evaluatee" });
   }
 
   const analyzed = await runSelfAssessmentAnalysis(prisma, {
@@ -448,7 +481,18 @@ export const retrySelfAssessmentAnalysis = async (
     userId,
     env,
     fetchImpl,
+    inProgressPolicy: "throw",
   });
 
-  return mapSelfAssessmentForApi(analyzed, { role: "evaluatee" });
+  if (analyzed?.status === "ANALYZED" && analyzed.analysisOutput && !analyzed.analysisChatPostedAt) {
+    await deliverSelfAssessmentAnalysisToChat(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+      analyzedRow: analyzed,
+    });
+  }
+
+  const fresh = await loadSelfAssessmentRow(prisma, { companyId, assignmentId });
+  return mapSelfAssessmentForApi(fresh, { role: "evaluatee" });
 };

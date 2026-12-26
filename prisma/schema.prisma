@@ -2314,6 +2314,7 @@ model EvaluationAssignmentAiMessage {
   responseBlocks Json?                             @map("response_blocks")
   humanMessageId String?                           @map("human_message_id") @db.Uuid
   evaluationAiRunId String?                        @map("evaluation_ai_run_id") @db.Uuid
+  selfAssessmentId String?                         @map("self_assessment_id") @db.Uuid
   createdAt      DateTime                          @default(now()) @map("created_at")
 
   company      Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -2322,7 +2323,9 @@ model EvaluationAssignmentAiMessage {
   senderUser   User?                @relation("EvaluationAssignmentAiMessageSender", fields: [senderUserId], references: [id], onDelete: SetNull)
   humanMessage EvaluationAssignmentAiMessage? @relation("EvaluationAssignmentAiReply", fields: [humanMessageId], references: [id], onDelete: SetNull)
   aiReplies    EvaluationAssignmentAiMessage[] @relation("EvaluationAssignmentAiReply")
+  selfAssessment EvaluationSelfAssessment? @relation("SelfAssessmentAnalysisChatMessage", fields: [selfAssessmentId, companyId], references: [id, companyId], onDelete: SetNull, onUpdate: Restrict)
 
+  @@unique([selfAssessmentId, companyId])
   @@index([conversationId, createdAt])
   @@index([assignmentId, companyId, createdAt])
   @@map("evaluation_assignment_ai_messages")
@@ -3225,6 +3228,8 @@ model EvaluationSelfAssessment {
   submittedResponsesSnapshot Json?                          @map("submitted_responses_snapshot")
   analysisOutput             Json?                          @map("analysis_output")
   analysisError              String?                        @map("analysis_error") @db.Text
+  analysisChatPostedAt       DateTime?                      @map("analysis_chat_posted_at")
+  analysisChatPostError      String?                        @map("analysis_chat_post_error") @db.Text
   submittedAt                DateTime?                      @map("submitted_at")
   createdAt                  DateTime                       @default(now()) @map("created_at")
   updatedAt                  DateTime                       @updatedAt @map("updated_at")
@@ -3235,6 +3240,7 @@ model EvaluationSelfAssessment {
   aiRun        EvaluationAiRun?       @relation(fields: [aiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   conversation AiStudioConversation?  @relation(fields: [conversationId], references: [id], onDelete: Restrict)
   analysisAiRun EvaluationAiRun?      @relation("SelfAssessmentAnalysisRun", fields: [analysisAiRunId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  analysisChatMessage        EvaluationAssignmentAiMessage? @relation("SelfAssessmentAnalysisChatMessage")
 
   @@unique([id, companyId])
   @@unique([assignmentId, companyId])

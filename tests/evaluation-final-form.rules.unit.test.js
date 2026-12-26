@@ -45,5 +45,14 @@ test("PEER final form uses admin template and evaluator submitter", () => {
     evaluatorEmployeeId: "ev-1",
   });
   assert.equal(policy.formStrategy, "ADMIN_TEMPLATE");
+  assert.equal(policy.usesChatFinalForm, true);
+});
+
+test("external-only evaluator does not use unified final chat", () => {
+  const policy = resolveFinalFormPolicy({
+    relationship: "PEER",
+    evaluatorExternalContactId: "ext-1",
+    evaluatorEmployeeId: null,
+  });
   assert.equal(policy.usesChatFinalForm, false);
 });

@@ -10,7 +10,6 @@ import {
   generateChatCompletion,
 } from "../ai-core/index.js";
 import {
-  assertCanPostAssignmentAiMessage,
   getOrCreateSharedAssignmentAiConversation,
   loadAssignmentParticipantProfiles,
   resolveAssignmentParticipantContext,
@@ -50,7 +49,7 @@ import {
   getSelfAssessmentForAssignment,
 } from "./evaluation-self-assessment.service.js";
 import { runSelfAssessmentAnalysis } from "./evaluation-self-assessment-analysis.service.js";
-import { formatSelfAssessmentAnalysisChatContent } from "./evaluation-self-assessment-analysis-chat.service.js";
+import { deliverSelfAssessmentAnalysisToChat } from "./evaluation-self-assessment-analysis-chat.service.js";
 import { resolveSelfAssessmentDisplayStatus } from "./evaluation-self-assessment-display.js";
 import {
   isEvaluationAssignmentAiDebugEnabled,
@@ -75,10 +74,9 @@ import {
 } from "./evaluation-final-form-chat-note.service.js";
 import { resolveFinalFormFailureMeta } from "./evaluation-final-form-generation-status.service.js";
 import { getFinalFormForAssignment } from "./evaluation-final-form.service.js";
-import {
-  buildTopDownFinalAnalysisFailureChatPayload,
-  runTopDownFinalEvaluationSynthesisAndPublish,
-} from "./evaluation-top-down-final-result.service.js";
+import { scheduleFinalEvaluationAnalysisAndPublish } from "./evaluation-analysis-orchestrator.service.js";
+import { assertAssignmentAiMessagingForPhase } from "./evaluation-final-interaction-guard.service.js";
+import { buildTopDownFinalAnalysisFailureChatPayload } from "./evaluation-top-down-final-result.service.js";
 import {
   enrichAssignmentAiMessageWithProviderErrorContext,
   enrichAssignmentAiMessagesWithProviderErrorContext,
@@ -544,7 +542,12 @@ export const postAssignmentAiMessage = async (
     );
   }
 
-  assertCanPostAssignmentAiMessage(assignment);
+  await assertAssignmentAiMessagingForPhase(prisma, {
+    companyId,
+    assignmentId,
+    assignment,
+    participant,
+  });
 
   const goalContextMeta = await assertGoalContextChatMessage(prisma, {
     assignment,
@@ -627,7 +630,7 @@ export const postAssignmentAiMessage = async (
 
   let aiPayload;
   let handlerError = null;
-  let topDownFinalFormSubmittedViaChat = false;
+  let finalFormSubmittedViaChat = false;
   let selfAssessmentSubmittedViaChat = false;
   try {
     if (
@@ -661,12 +664,9 @@ export const postAssignmentAiMessage = async (
     } else if (isFinalFormRequest(humanContent)) {
       const finalPolicy = resolveFinalFormPolicy(assignment);
       const expectedSubmitter = getFinalFormSubmitterRole(assignment);
-      if (
-        !finalPolicy.usesChatFinalForm ||
-        finalPolicy.formStrategy !== "GOAL_DERIVED"
-      ) {
+      if (!finalPolicy.usesChatFinalForm) {
         throw createError(
-          "فرم نهایی این روش از قالب دوره است؛ گفتگوی فرم فقط برای ارزیابی مبتنی بر اهداف است",
+          "فرم نهایی این تخصیص از گفتگو پشتیبانی نمی‌کند",
           422,
           "FINAL_FORM_CHAT_NOT_APPLICABLE",
         );
@@ -729,7 +729,7 @@ export const postAssignmentAiMessage = async (
             fetchImpl,
           });
         if (!selfAssessmentSubmittedViaChat) {
-          topDownFinalFormSubmittedViaChat =
+          finalFormSubmittedViaChat =
             await trySubmitFinalFormFromChatReply(prisma, {
               companyId,
               assignmentId,
@@ -756,13 +756,31 @@ export const postAssignmentAiMessage = async (
             env,
             fetchImpl,
           });
-          const analysisBody = formatSelfAssessmentAnalysisChatContent(
-            analyzed?.analysisOutput,
+          const analysisChatRow = await deliverSelfAssessmentAnalysisToChat(
+            prisma,
+            {
+              companyId,
+              assignmentId,
+              userId,
+              analyzedRow: analyzed,
+              analysisChatContext: {
+                conversationId: conversation.id,
+                humanMessageId: humanMessage.id,
+              },
+            },
           );
-          aiPayload = {
-            content: `تحلیل خودارزیابی\n\n${analysisBody}`,
-            responseBlocks: null,
-          };
+          return buildAssignmentAiMessageApiResponse({
+            humanMessage: mapAssignmentAiMessageForApi(
+              humanMessage,
+              participants,
+            ),
+            aiMessage: analysisChatRow
+              ? mapAssignmentAiMessageForApi(analysisChatRow, participants)
+              : null,
+            providerError: false,
+            outcome: ASSIGNMENT_AI_OUTCOMES.MESSAGE_ONLY,
+            errorCategory: ASSIGNMENT_AI_ERROR_CATEGORIES.NONE,
+          });
         } catch (analysisError) {
           logEvaluationAssignmentAi(
             "self_assessment_analysis_sync_failed",
@@ -782,17 +800,17 @@ export const postAssignmentAiMessage = async (
             responseBlocks: null,
           };
         }
-      } else if (
-        topDownFinalFormSubmittedViaChat &&
-        assignment.relationship === "TOP_DOWN"
-      ) {
-        aiPayload = await runTopDownFinalEvaluationSynthesisAndPublish(prisma, {
+      } else if (finalFormSubmittedViaChat) {
+        scheduleFinalEvaluationAnalysisAndPublish(prisma, {
           companyId,
           assignmentId,
           userId,
-          env,
-          fetchImpl,
         });
+        aiPayload = {
+          content:
+            "ارزیابی نهایی ثبت شد؛ دستیار در حال تهیه تحلیل نهایی است. نتیجه به‌محض آماده شدن در همین گفتگو نمایش داده می‌شود.",
+          responseBlocks: null,
+        };
       } else {
         aiPayload = await invokeAssignmentAiReply(prisma, {
           companyId,
@@ -845,9 +863,9 @@ export const postAssignmentAiMessage = async (
         throw error;
       }
     }
-    if (topDownFinalFormSubmittedViaChat && assignment.relationship === "TOP_DOWN") {
+    if (finalFormSubmittedViaChat) {
       logEvaluationAssignmentAi(
-        "top_down_final_result_publish_failed",
+        "final_result_publish_failed",
         { ...errorPayload, finalFormSubmitted: true },
         env,
       );

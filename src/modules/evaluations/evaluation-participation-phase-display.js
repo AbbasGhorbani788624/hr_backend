@@ -46,6 +46,7 @@ export const buildAssignmentPhaseTimeline = (assignment, now = new Date()) => {
         closesAt: null,
         closedAt: null,
         remainingMs: null,
+        awaitingSchedule: false,
         expiredReason: null,
       };
     }
@@ -64,11 +65,23 @@ export const buildAssignmentPhaseTimeline = (assignment, now = new Date()) => {
       status = "COMPLETED";
     }
 
+    const opensAtMs = phase.opensAt ? new Date(phase.opensAt).getTime() : null;
     const closesAtMs = phase.closesAt ? new Date(phase.closesAt).getTime() : null;
     const remainingMs =
       phase.status === "OPEN" && closesAtMs != null
         ? Math.max(0, closesAtMs - nowMs)
         : null;
+
+    const currentIdx = assignment.currentPhase
+      ? PHASE_KINDS.indexOf(assignment.currentPhase)
+      : -1;
+    const kindIdx = PHASE_KINDS.indexOf(kind);
+    const awaitingSchedule =
+      assignment.status === "ACTIVE" &&
+      phase.status === "UPCOMING" &&
+      opensAtMs != null &&
+      opensAtMs <= nowMs &&
+      kindIdx === currentIdx + 1;
 
     return {
       id: phase.id,
@@ -79,6 +92,7 @@ export const buildAssignmentPhaseTimeline = (assignment, now = new Date()) => {
       closesAt: phase.closesAt,
       closedAt: phase.closedAt,
       remainingMs,
+      awaitingSchedule,
       expiredReason:
         status === "EXPIRED" ? assignment.closeReasonDetail ?? null : null,
     };

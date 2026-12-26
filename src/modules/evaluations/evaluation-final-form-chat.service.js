@@ -464,7 +464,7 @@ export const runFinalFormFromChatMessage = async (
 ) => {
   assertAssignmentFinalPhaseOpen(assignment);
   const policy = resolveFinalFormPolicy(assignment);
-  if (!policy.usesChatFinalForm || policy.formStrategy !== "GOAL_DERIVED") {
+  if (!policy.usesChatFinalForm) {
     throw createError(
       "فرم نهایی این تخصیص از گفتگو پشتیبانی نمی‌کند",
       422,

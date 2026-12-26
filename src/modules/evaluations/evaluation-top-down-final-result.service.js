@@ -10,6 +10,7 @@ import {
 import { loadAssignmentForParticipation } from "./evaluation-participation.authorization.js";
 import { buildFinalGoalEvaluationGenerativePayload } from "./evaluation-goal-analysis-ui.service.js";
 import { EVALUATION_ASSIGNMENT_AI_PROVIDER_ERROR_USER_MESSAGE } from "./evaluation-assignment-ai-provider-error-copy.js";
+import { deliverFinalEvaluationAnalysisToChat } from "./evaluation-final-result-chat.service.js";
 
 const formatSynthesisReportForChat = (report) => {
   const title = report?.title ?? "نتیجه ارزیابی نهایی";
@@ -179,16 +180,7 @@ export const runTopDownFinalEvaluationSynthesisAndPublish = async (
   };
 };
 
-export const scheduleTopDownFinalEvaluationSynthesisAndPublish = (
-  prisma,
-  params,
-) => {
-  setImmediate(() => {
-    runTopDownFinalEvaluationSynthesisAndPublish(prisma, params).catch(() => {
-      // Submit must succeed even if analysis/publish fails.
-    });
-  });
-};
+export { scheduleFinalEvaluationAnalysisAndPublish as scheduleTopDownFinalEvaluationSynthesisAndPublish } from "./evaluation-analysis-orchestrator.service.js";
 
 export const buildTopDownFinalAnalysisFailureChatPayload = () => ({
   content: EVALUATION_ASSIGNMENT_AI_PROVIDER_ERROR_USER_MESSAGE,

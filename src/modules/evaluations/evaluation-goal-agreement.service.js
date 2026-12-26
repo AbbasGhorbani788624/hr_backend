@@ -3,7 +3,7 @@ import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { assignmentHasAiGoalRevision, goalInclude } from "./evaluation-goal.helpers.js";
 import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
 import {
-  assertAssignmentActiveInitialPhase,
+  assertInitialPhaseOpenForWritableOperations,
   assertActorIsAssignmentEvaluator,
   assertActorIsAssignmentEvaluatee,
   assertCanEditAssignmentGoals,
@@ -28,13 +28,13 @@ import {
 
 export const submitGoalsForAgreement = async (
   prisma,
-  { companyId, assignmentId, userId },
+  { companyId, assignmentId, userId, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
-  assertAssignmentActiveInitialPhase(assignment);
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
 
   const hasAi = await assignmentHasAiGoalRevision(prisma, { companyId, assignmentId });
   if (!hasAi) {
@@ -58,8 +58,6 @@ export const submitGoalsForAgreement = async (
     companyId,
     assignment,
   );
-
-  const now = new Date();
 
   await prisma.$transaction(async (tx) => {
     await tx.evaluationGoal.updateMany({
@@ -243,12 +241,13 @@ const notifyTriPartyProgressAfterApproval = async (
 
 export const approveGoalsAsEvaluatee = async (
   prisma,
-  { companyId, assignmentId, userId, approvalNote },
+  { companyId, assignmentId, userId, approvalNote, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   await assertActorIsAssignmentEvaluatee(prisma, userId, companyId, assignment);
   if (!assignment.goalsSubmittedForAgreementAt) {
     throw createError("اهداف برای توافق ارسال نشده‌اند", 409, "GOALS_NOT_SUBMITTED");
@@ -274,7 +273,6 @@ export const approveGoalsAsEvaluatee = async (
     throw createError("هدفی در انتظار توافق نیست", 409, "GOALS_NOT_PENDING");
   }
 
-  const now = new Date();
   let locked = false;
 
   await prisma.$transaction(async (tx) => {
@@ -328,12 +326,13 @@ export const approveGoalsAsEvaluatee = async (
 
 export const approveGoalsAsEvaluator = async (
   prisma,
-  { companyId, assignmentId, userId },
+  { companyId, assignmentId, userId, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
   if (!assignment.goalsSubmittedForAgreementAt) {
     throw createError("اهداف برای توافق ارسال نشده‌اند", 409, "GOALS_NOT_SUBMITTED");
@@ -349,7 +348,6 @@ export const approveGoalsAsEvaluator = async (
     throw createError("هدفی در انتظار توافق نیست", 409, "GOALS_NOT_PENDING");
   }
 
-  const now = new Date();
   let locked = false;
 
   await prisma.$transaction(async (tx) => {
@@ -390,12 +388,13 @@ export const approveGoalsAsEvaluator = async (
 
 export const approveGoalsAsCompanyAdmin = async (
   prisma,
-  { companyId, assignmentId, userId },
+  { companyId, assignmentId, userId, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   await assertCompanyAdmin(prisma, userId, companyId);
   if (!assignment.goalsSubmittedForAgreementAt) {
     throw createError("اهداف برای توافق ارسال نشده‌اند", 409, "GOALS_NOT_SUBMITTED");
@@ -411,7 +410,6 @@ export const approveGoalsAsCompanyAdmin = async (
     throw createError("هدفی در انتظار توافق نیست", 409, "GOALS_NOT_PENDING");
   }
 
-  const now = new Date();
   let locked = false;
 
   await prisma.$transaction(async (tx) => {

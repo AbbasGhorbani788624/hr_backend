@@ -48,6 +48,44 @@ export const assertAssignmentActiveInitialPhase = (assignment) => {
   }
 };
 
+/** Same window as assignment AI messaging for INITIAL (closesAt on phase row). */
+export const isInitialPhaseOpenByClosesAt = (assignment, now = new Date()) => {
+  if (assignment.currentPhase !== "INITIAL") {
+    return false;
+  }
+  const initialPhase = assignment.phases?.find((p) => p.phase === "INITIAL");
+  if (!initialPhase || initialPhase.status === "CLOSED") {
+    return false;
+  }
+  if (!initialPhase.closesAt) {
+    return false;
+  }
+  const closesAtMs = new Date(initialPhase.closesAt).getTime();
+  if (Number.isNaN(closesAtMs)) {
+    return false;
+  }
+  return closesAtMs > now.getTime();
+};
+
+/** ACTIVE + INITIAL + now strictly before initialPhase.closesAt */
+export const assertInitialPhaseOpenForWritableOperations = (
+  assignment,
+  now = new Date(),
+) => {
+  assertAssignmentActiveInitialPhase(assignment);
+  if (!isInitialPhaseOpenByClosesAt(assignment, now)) {
+    throw createError(
+      "مهلت مرحله اولیه به پایان رسیده است",
+      409,
+      "INITIAL_PHASE_CLOSED",
+    );
+  }
+};
+
+/** @deprecated Use assertInitialPhaseOpenForWritableOperations */
+export const assertInitialPhaseOpenForSelfAssessmentWrites =
+  assertInitialPhaseOpenForWritableOperations;
+
 export const assertInternalEmployeeEvaluator = (assignment) => {
   if (!assignment.evaluatorEmployeeId) {
     throw createError(

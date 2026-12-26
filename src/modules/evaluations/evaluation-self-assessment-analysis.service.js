@@ -7,6 +7,9 @@ const PROMPT_VERSION = "evaluation-self-assessment-analysis-v1";
 const REQUEST_TIMEOUT_MS = 90_000;
 const MAX_OUTPUT_TOKENS = 4096;
 
+export const SELF_ASSESSMENT_ANALYSIS_IN_PROGRESS_CODE =
+  "SELF_ASSESSMENT_ANALYSIS_IN_PROGRESS";
+
 const analysisJsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -29,6 +32,122 @@ const analysisJsonSchema = {
   },
 };
 
+const rowInclude = {
+  formSnapshot: true,
+  aiRun: { select: { id: true, status: true, kind: true } },
+};
+
+const lockSelfAssessmentRow = async (tx, { companyId, assignmentId, selfAssessmentId }) => {
+  await tx.$executeRaw`
+    SELECT id FROM evaluation_self_assessments
+    WHERE id = ${selfAssessmentId}::uuid
+      AND company_id = ${companyId}::uuid
+      AND assignment_id = ${assignmentId}::uuid
+    FOR UPDATE
+  `;
+  return tx.evaluationSelfAssessment.findFirst({
+    where: { id: selfAssessmentId, companyId, assignmentId },
+    include: { formSnapshot: true },
+  });
+};
+
+const loadAnalysisAiRun = async (tx, { companyId, analysisAiRunId }) => {
+  if (!analysisAiRunId) {
+    return null;
+  }
+  return tx.evaluationAiRun.findFirst({
+    where: { id: analysisAiRunId, companyId },
+  });
+};
+
+/**
+ * @returns {{ type: 'done', row } | { type: 'in_progress', row } | { type: 'acquired', row, aiRun }}
+ */
+const acquireAnalysisExecutionSlot = async (
+  prisma,
+  { companyId, assignmentId, selfAssessmentId, userId },
+) =>
+  prisma.$transaction(async (tx) => {
+    const row = await lockSelfAssessmentRow(tx, {
+      companyId,
+      assignmentId,
+      selfAssessmentId,
+    });
+    if (!row) {
+      throw createError("خودارزیابی یافت نشد", 404, "SELF_ASSESSMENT_NOT_FOUND");
+    }
+    if (row.status !== "SUBMITTED" && row.status !== "ANALYZED") {
+      throw createError(
+        "تحلیل فقط پس از ارسال فرم مجاز است",
+        409,
+        "SELF_ASSESSMENT_NOT_SUBMITTED",
+      );
+    }
+    if (row.status === "ANALYZED" && row.analysisOutput) {
+      return { type: "done", row };
+    }
+
+    const existingRun = await loadAnalysisAiRun(tx, {
+      companyId,
+      analysisAiRunId: row.analysisAiRunId,
+    });
+    if (existingRun?.status === "RUNNING") {
+      return { type: "in_progress", row };
+    }
+
+    if (
+      existingRun?.status === "COMPLETED" &&
+      existingRun.output &&
+      typeof existingRun.output === "object"
+    ) {
+      const repaired = await tx.evaluationSelfAssessment.update({
+        where: { id: row.id },
+        data: {
+          status: "ANALYZED",
+          analysisOutput: existingRun.output,
+          analysisError: null,
+        },
+        include: rowInclude,
+      });
+      return { type: "done", row: repaired };
+    }
+
+    const responses = row.submittedResponsesSnapshot ?? row.responses ?? {};
+    const schema = row.formSnapshot?.schema ?? {};
+    const inputSnapshot = {
+      assignmentId,
+      selfAssessmentId: row.id,
+      submittedAt: row.submittedAt?.toISOString?.() ?? null,
+      formTitle: schema.title ?? null,
+      questions: schema.questions ?? [],
+      responses,
+      capturedAt: new Date().toISOString(),
+    };
+
+    const aiRun = await tx.evaluationAiRun.create({
+      data: {
+        companyId,
+        assignmentId,
+        kind: "SELF_ASSESSMENT_ANALYSIS",
+        status: "RUNNING",
+        inputSnapshot,
+        promptVersion: PROMPT_VERSION,
+        requestedById: userId ?? null,
+      },
+    });
+
+    const updated = await tx.evaluationSelfAssessment.update({
+      where: { id: row.id },
+      data: {
+        analysisAiRunId: aiRun.id,
+        analysisError: null,
+      },
+      include: { formSnapshot: true },
+    });
+
+    return { type: "acquired", row: updated, aiRun, inputSnapshot };
+  });
+
 export const runSelfAssessmentAnalysis = async (
   prisma,
   {
@@ -38,57 +157,38 @@ export const runSelfAssessmentAnalysis = async (
     userId,
     env = process.env,
     fetchImpl = globalThis.fetch,
+    inProgressPolicy = "throw",
   },
 ) => {
-  const row = await prisma.evaluationSelfAssessment.findFirst({
-    where: { id: selfAssessmentId, companyId, assignmentId },
-    include: { formSnapshot: true },
+  const slot = await acquireAnalysisExecutionSlot(prisma, {
+    companyId,
+    assignmentId,
+    selfAssessmentId,
+    userId,
   });
-  if (!row) {
-    throw createError("خودارزیابی یافت نشد", 404, "SELF_ASSESSMENT_NOT_FOUND");
+
+  if (slot.type === "done") {
+    return prisma.evaluationSelfAssessment.findFirst({
+      where: { id: selfAssessmentId, companyId, assignmentId },
+      include: rowInclude,
+    });
   }
-  if (row.status !== "SUBMITTED" && row.status !== "ANALYZED") {
+
+  if (slot.type === "in_progress") {
+    if (inProgressPolicy === "skip") {
+      return prisma.evaluationSelfAssessment.findFirst({
+        where: { id: selfAssessmentId, companyId, assignmentId },
+        include: rowInclude,
+      });
+    }
     throw createError(
-      "تحلیل فقط پس از ارسال فرم مجاز است",
+      "تحلیل خودارزیابی در حال انجام است",
       409,
-      "SELF_ASSESSMENT_NOT_SUBMITTED",
+      SELF_ASSESSMENT_ANALYSIS_IN_PROGRESS_CODE,
     );
   }
-  if (row.status === "ANALYZED" && row.analysisOutput) {
-    return row;
-  }
 
-  const responses = row.submittedResponsesSnapshot ?? row.responses ?? {};
-  const schema = row.formSnapshot?.schema ?? {};
-  const inputSnapshot = {
-    assignmentId,
-    selfAssessmentId: row.id,
-    submittedAt: row.submittedAt?.toISOString?.() ?? null,
-    formTitle: schema.title ?? null,
-    questions: schema.questions ?? [],
-    responses,
-    capturedAt: new Date().toISOString(),
-  };
-
-  const aiRun = await prisma.evaluationAiRun.create({
-    data: {
-      companyId,
-      assignmentId,
-      kind: "SELF_ASSESSMENT_ANALYSIS",
-      status: "RUNNING",
-      inputSnapshot,
-      promptVersion: PROMPT_VERSION,
-      requestedById: userId,
-    },
-  });
-
-  await prisma.evaluationSelfAssessment.update({
-    where: { id: row.id },
-    data: {
-      analysisAiRunId: aiRun.id,
-      analysisError: null,
-    },
-  });
+  const { row, aiRun, inputSnapshot } = slot;
 
   try {
     const providerResult = await generateDomainStructuredOutput({
@@ -133,10 +233,7 @@ Return only via ${STRUCTURED_OUTPUT_NAME}.`,
         analysisOutput: structured,
         analysisError: null,
       },
-      include: {
-        formSnapshot: true,
-        aiRun: { select: { id: true, status: true, kind: true } },
-      },
+      include: rowInclude,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "AI_ERROR";

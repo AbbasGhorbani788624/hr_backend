@@ -10,6 +10,7 @@ import * as goalService from "./evaluation-goal.service.js";
 import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.service.js";
 import { listParticipationAssignments } from "./evaluation-participation-list.service.js";
 import { getParticipationWorkbench } from "./evaluation-participation-workbench.service.js";
+import { getParticipationAdminGoalApprovals } from "./evaluation-participation-admin-approvals.service.js";
 import { getCycleAssignmentOverview } from "./evaluation-cycle-assignment-overview.service.js";
 import * as interactionService from "./evaluation-interaction.service.js";
 import * as evidenceService from "./evaluation-evidence.service.js";
@@ -37,6 +38,7 @@ import {
   revokeExternalAccessGrants,
 } from "./evaluation-external-access-grant.service.js";
 import {
+  ensureFinalEvaluationAnalysisChatDelivered,
   getAssignmentAnalysisStatus,
   listAssignmentAgentReports,
   runAssignmentAnalysisPipeline,
@@ -704,6 +706,21 @@ export const getMyParticipationWorkbench = async (request, reply) => {
   return reply.send({ success: true, data });
 };
 
+export const getParticipationAdminGoalApprovalsHandler = async (
+  request,
+  reply,
+) => {
+  const data = await getParticipationAdminGoalApprovals(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      userId: request.auth.userId,
+      now: request.query?.asOf ? new Date(request.query.asOf) : new Date(),
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
 export const getCycleAssignmentOverviewHandler = async (request, reply) => {
   const data = await getCycleAssignmentOverview(request.server.prisma, {
     companyId: request.params.companyId,
@@ -996,6 +1013,18 @@ export const submitAssignmentFinalForm = async (request, reply) => {
     userId: request.auth.userId,
     responses: request.body?.responses,
   });
+  return reply.send({ success: true, data });
+};
+
+export const syncAssignmentFinalAnalysisChat = async (request, reply) => {
+  const data = await ensureFinalEvaluationAnalysisChatDelivered(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+    },
+  );
   return reply.send({ success: true, data });
 };
 

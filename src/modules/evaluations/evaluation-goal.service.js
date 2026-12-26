@@ -23,7 +23,7 @@ import {
 } from "./evaluation-goal-scale.validation.js";
 import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.service.js";
 import {
-  assertAssignmentActiveInitialPhase,
+  assertInitialPhaseOpenForWritableOperations,
   assertActorIsAssignmentEvaluator,
   assertCanEditAssignmentGoals,
   assertInternalEmployeeEvaluator,
@@ -119,13 +119,14 @@ export const suggestGoalsForAssignment = async (
     goalCount,
     env = process.env,
     fetchImpl = globalThis.fetch,
+    now = new Date(),
   },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
-  assertAssignmentActiveInitialPhase(assignment);
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   assertInternalEmployeeEvaluator(assignment);
   await assertActorIsAssignmentEvaluator(prisma, userId, companyId, assignment);
 
@@ -212,13 +213,13 @@ export const suggestGoalsForAssignment = async (
 
 export const replaceDraftGoalsForAssignment = async (
   prisma,
-  { companyId, assignmentId, userId, goalsInput },
+  { companyId, assignmentId, userId, goalsInput, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
-  assertAssignmentActiveInitialPhase(assignment);
+  assertInitialPhaseOpenForWritableOperations(assignment, now);
   const { role: editorRole } = await assertCanEditAssignmentGoals(
     prisma,
     userId,
@@ -393,19 +394,24 @@ export const replaceDraftGoalsForAssignment = async (
 
 export const submitAssignmentGoalsForAgreement = async (
   prisma,
-  { companyId, assignmentId, userId },
+  { companyId, assignmentId, userId, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
     assignmentId,
   });
   await assertCanEditAssignmentGoals(prisma, userId, companyId, assignment);
-  return submitGoalsForAgreement(prisma, { companyId, assignmentId, userId });
+  return submitGoalsForAgreement(prisma, {
+    companyId,
+    assignmentId,
+    userId,
+    now,
+  });
 };
 
 export const approveAssignmentGoals = async (
   prisma,
-  { companyId, assignmentId, userId, evaluateeApprovalNote },
+  { companyId, assignmentId, userId, evaluateeApprovalNote, now = new Date() },
 ) => {
   const assignment = await loadAssignmentForParticipation(prisma, {
     companyId,
@@ -426,6 +432,7 @@ export const approveAssignmentGoals = async (
       assignmentId,
       userId,
       approvalNote: evaluateeApprovalNote,
+      now,
     });
   }
   if (role === "EVALUATOR") {
@@ -433,12 +440,14 @@ export const approveAssignmentGoals = async (
       companyId,
       assignmentId,
       userId,
+      now,
     });
   }
   return approveGoalsAsCompanyAdmin(prisma, {
     companyId,
     assignmentId,
     userId,
+    now,
   });
 };
 

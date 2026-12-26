@@ -44,12 +44,14 @@ export const getFinalFormSubmitterRole = (assignmentOrRelationship) => {
  */
 export const resolveFinalFormPolicy = (assignment) => {
   const relationship = assignment?.relationship ?? null;
+  const hasInternalEvaluator = Boolean(assignment?.evaluatorEmployeeId);
+  const externalOnly = assignmentRequiresExternalSubmitter(assignment);
+
   if (relationship === "TOP_DOWN") {
-    const hasInternalEvaluator = Boolean(assignment?.evaluatorEmployeeId);
     return {
       formStrategy: "GOAL_DERIVED",
       submitterRole: hasInternalEvaluator ? "EVALUATOR" : "EVALUATEE",
-      usesChatFinalForm: hasInternalEvaluator,
+      usesChatFinalForm: hasInternalEvaluator && !externalOnly,
     };
   }
   if (
@@ -61,13 +63,13 @@ export const resolveFinalFormPolicy = (assignment) => {
     return {
       formStrategy: "ADMIN_TEMPLATE",
       submitterRole: "EVALUATOR",
-      usesChatFinalForm: false,
+      usesChatFinalForm: hasInternalEvaluator && !externalOnly,
     };
   }
   return {
     formStrategy: "ADMIN_TEMPLATE",
     submitterRole: "EVALUATOR",
-    usesChatFinalForm: false,
+    usesChatFinalForm: hasInternalEvaluator && !externalOnly,
   };
 };
 

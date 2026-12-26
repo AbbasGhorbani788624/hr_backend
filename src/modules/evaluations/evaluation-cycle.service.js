@@ -13,6 +13,7 @@ import {
   resolveCycleEnabledRelationships,
 } from "./evaluation-enabled-relationships.service.js";
 import { notifyParticipantsForActivatedCycle } from "./evaluation-participant-notify.service.js";
+import { loadOperationalSummariesByCycleId } from "./evaluation-cycle-operational-summary.service.js";
 
 const cycleInclude = {
   _count: { select: { assignments: true } },
@@ -108,7 +109,19 @@ export const listEvaluationCycles = async (prisma, { companyId, status, search }
     include: cycleInclude,
     orderBy: [{ cycleNumber: "desc" }],
   });
-  return rows.map(mapCycle);
+  const now = new Date();
+  const operationalByCycleId = await loadOperationalSummariesByCycleId(prisma, {
+    companyId,
+    cycles: rows,
+    now,
+  });
+  return rows.map((row) => {
+    const mapped = mapCycle(row);
+    const operationalSummary = operationalByCycleId.get(row.id) ?? null;
+    return operationalSummary
+      ? { ...mapped, operationalSummary }
+      : mapped;
+  });
 };
 
 export const getEvaluationCycle = async (prisma, { companyId, cycleId }) => {
@@ -119,7 +132,13 @@ export const getEvaluationCycle = async (prisma, { companyId, cycleId }) => {
   if (!row) {
     throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
   }
-  return mapCycle(row);
+  const mapped = mapCycle(row);
+  const operationalByCycleId = await loadOperationalSummariesByCycleId(prisma, {
+    companyId,
+    cycles: [row],
+  });
+  const operationalSummary = operationalByCycleId.get(row.id) ?? null;
+  return operationalSummary ? { ...mapped, operationalSummary } : mapped;
 };
 
 const editableDraftFields = [

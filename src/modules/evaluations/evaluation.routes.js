@@ -81,6 +81,24 @@ const evaluationRoutes = async (fastify) => {
   );
 
   fastify.get(
+    "/evaluation/participation-admin-goal-approvals",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            asOf: { type: "string", format: "date-time" },
+          },
+        },
+      },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.getParticipationAdminGoalApprovalsHandler,
+  );
+
+  fastify.get(
     "/evaluation-cycles/:cycleId/assignment-overview",
     {
       schema: { params: cycleIdParamsSchema },
@@ -558,6 +576,15 @@ const evaluationRoutes = async (fastify) => {
       preHandler: tenantAuth,
     },
     evaluationController.patchAssignmentFinalFormResponses,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/final-form/sync-analysis-chat",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.syncAssignmentFinalAnalysisChat,
   );
 
   fastify.post(

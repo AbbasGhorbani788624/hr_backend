@@ -48,6 +48,9 @@ test("isInitialGoalsAgreementMet requires tri-party approval and locked goals", 
         return 0;
       },
     },
+    evaluationSelfAssessment: {
+      findFirst: async () => ({ status: "SUBMITTED" }),
+    },
   };
   assert.equal(
     await isInitialGoalsAgreementMet(prisma, {

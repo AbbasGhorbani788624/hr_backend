@@ -7,6 +7,14 @@ import {
   resolveAssignmentFailedPhase,
   resolveCurrentPhaseRemainingMs,
 } from "./evaluation-participation-phase-display.js";
+import {
+  loadParticipationCartableEnrichmentByAssignmentId,
+  mapParticipationCartableFields,
+} from "./evaluation-participation-cartable-enrichment.js";
+import {
+  companyAssignmentsNeedScheduleCatchUp,
+  runEvaluationScheduleCatchUpForCompany,
+} from "./evaluation-scheduler-catchup.service.js";
 const getActorEmployeeId = async (prisma, userId, companyId) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -97,16 +105,8 @@ const resolveCycleContext = async (prisma, companyId) => {
   };
 };
 
-export const getParticipationWorkbench = async (
-  prisma,
-  { companyId, userId, now = new Date() },
-) => {
-  const employeeId = await getActorEmployeeId(prisma, userId, companyId);
-  if (!employeeId) {
-    throw createError("کارمند این شرکت یافت نشد", 403, "FORBIDDEN");
-  }
-
-  const rows = await prisma.evaluationAssignment.findMany({
+const loadWorkbenchAssignmentRows = (prisma, { companyId, employeeId }) =>
+  prisma.evaluationAssignment.findMany({
     where: {
       companyId,
       status: { not: "CANCELLED" },
@@ -139,6 +139,27 @@ export const getParticipationWorkbench = async (
     orderBy: [{ updatedAt: "desc" }],
   });
 
+export const getParticipationWorkbench = async (
+  prisma,
+  {
+    companyId,
+    userId,
+    now = new Date(),
+    runScheduleCatchUp = runEvaluationScheduleCatchUpForCompany,
+  },
+) => {
+  const employeeId = await getActorEmployeeId(prisma, userId, companyId);
+  if (!employeeId) {
+    throw createError("کارمند این شرکت یافت نشد", 403, "FORBIDDEN");
+  }
+
+  let rows = await loadWorkbenchAssignmentRows(prisma, { companyId, employeeId });
+
+  if (companyAssignmentsNeedScheduleCatchUp(rows, now)) {
+    await runScheduleCatchUp(prisma, { companyId, userId: null, now });
+    rows = await loadWorkbenchAssignmentRows(prisma, { companyId, employeeId });
+  }
+
   const selfAssessmentRows = await prisma.evaluationSelfAssessment.findMany({
     where: {
       companyId,
@@ -155,11 +176,22 @@ export const getParticipationWorkbench = async (
     selfAssessmentRows.map((item) => [item.assignmentId, item]),
   );
 
+  const assignmentIds = rows.map((item) => item.id);
+  const cartableEnrichment = await loadParticipationCartableEnrichmentByAssignmentId(
+    prisma,
+    { companyId, assignmentIds },
+  );
+
   const assignments = rows.map((row) => {
     const mapped = mapAssignment(row);
     const participationRole = resolveParticipationRole(row, employeeId);
     const phaseTimeline = buildAssignmentPhaseTimeline(row, now);
     const failedPhase = resolveAssignmentFailedPhase(row);
+    const cartable = mapParticipationCartableFields(
+      row.id,
+      participationRole,
+      cartableEnrichment,
+    );
     const enriched = {
       ...mapped,
       participationRole,
@@ -171,6 +203,10 @@ export const getParticipationWorkbench = async (
       selfAssessmentDisplayStatus: resolveSelfAssessmentDisplayStatus(
         selfAssessmentByAssignment.get(row.id) ?? null,
       ),
+      goalCounts: cartable.goalCounts,
+      hasAiSuggestion: cartable.hasAiSuggestion,
+      finalFormStatus: cartable.finalFormStatus,
+      resultPublishedAt: cartable.resultPublishedAt,
     };
     enriched.participationBucket = categorizeAssignment(enriched);
     return enriched;

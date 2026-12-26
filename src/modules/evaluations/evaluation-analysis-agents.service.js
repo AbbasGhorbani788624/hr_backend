@@ -8,7 +8,7 @@ import {
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_TOKENS = 6144;
-const PROMPT_VERSION = "evaluation-analysis-agents-v2";
+const PROMPT_VERSION = "evaluation-analysis-agents-v3-single-synthesis";
 
 const findingSchema = {
   type: "object",
@@ -98,9 +98,9 @@ const AGENT_CONFIG = {
   },
   SYNTHESIS_REPORT: {
     structuredName: "synthesis_evaluation_report",
-    description: "Synthesis report for HR and evaluatee-facing narrative.",
+    description: "Single-pass final evaluation analysis for HR and evaluatee.",
     systemPrompt:
-      "You synthesize prior agent reviews and assignment data into a cohesive evaluation narrative suitable for HR. Use finalForm.questions to interpret answers against the immutable assignment snapshot, never a live template. Persian text. Respect submitted final form answers; provide interpretation not replacement.",
+      "You produce the complete final evaluation analysis in ONE pass (no separate sub-agents). Internally consider fairness, completeness, and realism of goals, self-assessment, during-phase notes, evidence, and the submitted final form—but output one cohesive Persian narrative suitable for HR and the evaluatee. Use finalForm.questions to interpret each answer against the immutable assignment snapshot; never infer or fetch a live template. Do NOT change or invent submitted scores/answers. Populate reviewHighlights.fairness, reviewHighlights.completeness, and reviewHighlights.realism with brief Persian bullets when helpful. Respect all relationship types (TOP_DOWN, BOTTOM_UP, PEER, etc.).",
     schema: synthesisReportSchema,
   },
 };

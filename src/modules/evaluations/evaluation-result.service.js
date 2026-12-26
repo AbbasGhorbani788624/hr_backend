@@ -3,6 +3,7 @@ import { writeAuditLog } from "../audit-log/audit-log.writer.js";
 import { loadAssignmentForParticipation } from "./evaluation-participation.authorization.js";
 import { mapEvaluationResult } from "./evaluation.serialization.js";
 import { notifyEvaluateeForPublishedResult } from "./evaluation-participant-notify.service.js";
+import { markAssignmentCompletedAfterFinalResultPublished } from "./evaluation-final-publish-completion.service.js";
 
 const normalizeStringList = (value) => {
   if (Array.isArray(value)) {
@@ -148,6 +149,13 @@ export const publishEvaluationResult = async (
     });
 
     return result;
+  });
+
+  await markAssignmentCompletedAfterFinalResultPublished(prisma, {
+    companyId,
+    assignmentId,
+    userId,
+    assignment,
   });
 
   return mapEvaluationResult(updated);

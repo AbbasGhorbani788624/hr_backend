@@ -1,4 +1,9 @@
 import { createError } from "../../errors/error.js";
+import {
+  buildCycleOperationalSummary,
+  countAwaitingPublishForAssignmentIds,
+  rollupAssignmentsForOperational,
+} from "./evaluation-cycle-operational-summary.service.js";
 import { resolveAssignmentFailedPhase } from "./evaluation-participation-phase-display.js";
 
 export const getCycleAssignmentOverview = async (
@@ -7,7 +12,15 @@ export const getCycleAssignmentOverview = async (
 ) => {
   const cycle = await prisma.evaluationCycle.findFirst({
     where: { id: cycleId, companyId },
-    select: { id: true, name: true, cycleNumber: true, status: true },
+    select: {
+      id: true,
+      name: true,
+      cycleNumber: true,
+      status: true,
+      initialEndsAt: true,
+      duringEndsAt: true,
+      finalEndsAt: true,
+    },
   });
   if (!cycle) {
     throw createError("دوره مدیریت عملکرد یافت نشد", 404, "EVALUATION_CYCLE_NOT_FOUND");
@@ -72,6 +85,19 @@ export const getCycleAssignmentOverview = async (
     .filter(([phase, count]) => phase !== "UNKNOWN" && count > 0)
     .sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
+  const rollup = rollupAssignmentsForOperational(assignments);
+  const awaitingPublishCount = await countAwaitingPublishForAssignmentIds(
+    prisma,
+    { companyId, assignmentIds: rollup.activeFinalAssignmentIds },
+  );
+  const now = new Date();
+  const operational = buildCycleOperationalSummary({
+    cycle,
+    rollup,
+    awaitingPublishCount,
+    now,
+  });
+
   return {
     cycle,
     totals: {
@@ -81,6 +107,7 @@ export const getCycleAssignmentOverview = async (
       incomplete,
       assignmentCount: assignments.length,
     },
+    operational,
     stoppedByPhase,
     topStoppedPhase,
     closedAssignments,

@@ -18,10 +18,8 @@ import {
   loadAssignmentForParticipation,
 } from "./evaluation-participation.authorization.js";
 import { mapFinalFormResponse } from "./evaluation.serialization.js";
-import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
-import { notifyParticipantsForAssignmentCompleted } from "./evaluation-participant-notify.service.js";
-import { scheduleTopDownFinalEvaluationSynthesisAndPublish } from "./evaluation-top-down-final-result.service.js";
-import { scheduleAssignmentAnalysisPipeline } from "./evaluation-analysis-orchestrator.service.js";
+import { scheduleFinalEvaluationAnalysisAndPublish } from "./evaluation-analysis-orchestrator.service.js";
+import { isFinalEvaluationResultPublished } from "./evaluation-final-interaction-guard.service.js";
 
 const loadFinalFormRow = async (prisma, { companyId, assignmentId }) =>
   prisma.evaluationFormResponse.findFirst({
@@ -171,6 +169,14 @@ export const submitFinalForm = async (
   assertAssignmentFinalPhaseOpen(assignment);
   await assertActorIsFinalSubmitter(prisma, userId, companyId, assignment);
 
+  if (await isFinalEvaluationResultPublished(prisma, { companyId, assignmentId })) {
+    throw createError(
+      "نتیجه ارزیابی نهایی منتشر شده است؛ ارسال مجدد فرم مجاز نیست",
+      409,
+      "FINAL_EVALUATION_PUBLISHED_LOCKED",
+    );
+  }
+
   const row = await loadFinalFormRow(prisma, { companyId, assignmentId });
   if (!row) {
     throw createError("فرم نهایی یافت نشد", 404, "FINAL_FORM_NOT_FOUND");
@@ -215,19 +221,6 @@ export const submitFinalForm = async (
       },
     });
 
-    const assignmentCompletion = await tx.evaluationAssignment.updateMany({
-      where: {
-        id: assignmentId,
-        companyId,
-        status: "ACTIVE",
-        currentPhase: "FINAL",
-      },
-      data: { status: "COMPLETED" },
-    });
-    if (assignmentCompletion.count !== 1) {
-      throw createError("وضعیت تخصیص تغییر کرده است", 409, "ASSIGNMENT_NOT_ACTIVE");
-    }
-
     await writeAuditLog(tx, {
       companyId,
       userId,
@@ -238,34 +231,14 @@ export const submitFinalForm = async (
         formResponseId: row.id,
         submittedAt: now.toISOString(),
         submitterRole,
-        assignmentStatus: "COMPLETED",
       },
-    });
-
-    await notifyParticipantsForAssignmentCompleted(tx, {
-      companyId,
-      assignmentId,
-      cycleName: assignment.cycle?.name ?? null,
-      evaluateeEmployeeId: assignment.evaluateeEmployeeId,
-      evaluatorEmployeeId: assignment.evaluatorEmployeeId,
     });
 
     return assessment;
   });
 
-  await completeEvaluationCycleIfResolved(prisma, {
-    companyId,
-    cycleId: assignment.cycleId,
-  });
-
-  if (assignment.relationship === "TOP_DOWN" && !skipTopDownAutoResultSchedule) {
-    scheduleTopDownFinalEvaluationSynthesisAndPublish(prisma, {
-      companyId,
-      assignmentId,
-      userId,
-    });
-  } else if (assignment.relationship !== "TOP_DOWN") {
-    scheduleAssignmentAnalysisPipeline(prisma, {
+  if (!skipTopDownAutoResultSchedule) {
+    scheduleFinalEvaluationAnalysisAndPublish(prisma, {
       companyId,
       assignmentId,
       userId,

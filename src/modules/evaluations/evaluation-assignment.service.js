@@ -21,6 +21,10 @@ import {
 import { getActiveDepartmentSubtreeIds } from "./evaluation-department-scope.util.js";
 import { assertEvaluatorEligibleForAssignment } from "./evaluation-eligible-evaluators.service.js";
 import { enrichAssignmentParticipationFields } from "./evaluation-participation-phase-display.js";
+import {
+  assignmentMayNeedScheduleCatchUp,
+  runEvaluationScheduleCatchUpForCompany,
+} from "./evaluation-scheduler-catchup.service.js";
 import { safeEvaluationNotify } from "./evaluation-notification-dedupe.service.js";
 import { notifyAssignmentCreatedIfActiveCycle } from "./evaluation-participant-notify.service.js";
 import { UNIT_DELEGATED_ASSIGNMENT_SOURCE } from "./evaluation-cycle-participant-primary.js";
@@ -1279,21 +1283,39 @@ export const listAssignmentsForCycle = async (prisma, { companyId, cycleId }) =>
 
 export const getAssignmentById = async (
   prisma,
-  { companyId, assignmentId, includeFinalFormSnapshot = false },
+  {
+    companyId,
+    assignmentId,
+    includeFinalFormSnapshot = false,
+    now = new Date(),
+    runScheduleCatchUp = runEvaluationScheduleCatchUpForCompany,
+  },
 ) => {
-  const row = await prisma.evaluationAssignment.findFirst({
-    where: { id: assignmentId, companyId },
-    include: {
-      ...assignmentInclude,
-      ...(includeFinalFormSnapshot
-        ? { formSnapshots: { where: { kind: "FINAL_EVALUATION" } } }
-        : {}),
-    },
-  });
+  const loadRow = () =>
+    prisma.evaluationAssignment.findFirst({
+      where: { id: assignmentId, companyId },
+      include: {
+        ...assignmentInclude,
+        ...(includeFinalFormSnapshot
+          ? { formSnapshots: { where: { kind: "FINAL_EVALUATION" } } }
+          : {}),
+      },
+    });
+
+  let row = await loadRow();
   if (!row) {
     throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
   }
-  return enrichAssignmentParticipationFields(mapAssignment(row));
+
+  if (assignmentMayNeedScheduleCatchUp(mapAssignment(row), now)) {
+    await runScheduleCatchUp(prisma, { companyId, userId: null, now });
+    row = await loadRow();
+    if (!row) {
+      throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+    }
+  }
+
+  return enrichAssignmentParticipationFields(mapAssignment(row), now);
 };
 
 export const updateAssignment = async (
