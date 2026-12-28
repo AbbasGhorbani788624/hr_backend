@@ -1,11 +1,15 @@
 import { createError } from "../../errors/error.js";
-import { parseDate } from "../../utils/dates.js";
+import { calendarTodayIso, parseDate } from "../../utils/dates.js";
 import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
 import {
   assertOrgStructureVersionCreate,
   assertOrgStructureVersionRead,
 } from "./org-structure-version.authorization.js";
 import { recordOrgStructureVersionStatusChange } from "./org-structure-version-status-history.js";
+import {
+  assertRestoreFromBaseAllowed,
+  runOrgStructureRestorePreflight,
+} from "./org-structure-version-restore-conflicts.service.js";
 import { auditOrgStructureLifecycle } from "../org-structure-lifecycle/org-structure-audit.js";
 import { captureLiveOrgStructureSnapshot } from "./live-structure-snapshot.capture.js";
 import { persistOrgStructureSnapshot } from "./snapshot-persist.js";
@@ -252,6 +256,63 @@ const mapSnapshotRowsToContent = (versionId, companyId, captureAsOfDate, parts) 
     validTo: row.validTo ? toDateOnly(row.validTo) : null,
     employeeCountAtCapture: row.employeeCountAtCapture,
   })),
+  employeePositionAssignments: (parts.employeePositionAssignments ?? []).map((row) => ({
+    id: row.id,
+    employeeId: row.employeeId,
+    employeeDisplayName: row.employeeDisplayName,
+    employeeCode: row.employeeCode ?? null,
+    positionEntityId: row.positionEntityId,
+    workDepartmentEntityId: row.workDepartmentEntityId ?? null,
+    assignmentType: row.assignmentType,
+    isPrimary: row.isPrimary,
+    startDate: toDateOnly(row.startDate),
+    endDate: row.endDate ? toDateOnly(row.endDate) : null,
+    status: row.status,
+    sourceLiveAssignmentId: row.sourceLiveAssignmentId ?? null,
+    provenance: row.provenance,
+  })),
+  employeeJobAssignments: (parts.employeeJobAssignments ?? []).map((row) => ({
+    id: row.id,
+    employeeId: row.employeeId,
+    employeeDisplayName: row.employeeDisplayName,
+    employeeCode: row.employeeCode ?? null,
+    jobEntityId: row.jobEntityId,
+    isPrimary: row.isPrimary,
+    startDate: toDateOnly(row.startDate),
+    endDate: row.endDate ? toDateOnly(row.endDate) : null,
+    status: row.status,
+    sourceLiveAssignmentId: row.sourceLiveAssignmentId ?? null,
+    provenance: row.provenance,
+  })),
+});
+
+const assignmentSnapshotRowsForPersist = (content) => ({
+  employeePositionAssignments: (content.employeePositionAssignments ?? []).map((row) => ({
+    employeeId: row.employeeId,
+    employeeDisplayName: row.employeeDisplayName,
+    employeeCode: row.employeeCode ?? null,
+    positionEntityId: row.positionEntityId,
+    workDepartmentEntityId: row.workDepartmentEntityId ?? null,
+    assignmentType: row.assignmentType,
+    isPrimary: row.isPrimary,
+    startDate: row.startDate,
+    endDate: row.endDate ?? null,
+    status: row.status,
+    sourceLiveAssignmentId: null,
+    provenance: "BASE_COPY",
+  })),
+  employeeJobAssignments: (content.employeeJobAssignments ?? []).map((row) => ({
+    employeeId: row.employeeId,
+    employeeDisplayName: row.employeeDisplayName,
+    employeeCode: row.employeeCode ?? null,
+    jobEntityId: row.jobEntityId,
+    isPrimary: row.isPrimary,
+    startDate: row.startDate,
+    endDate: row.endDate ?? null,
+    status: row.status,
+    sourceLiveAssignmentId: null,
+    provenance: "BASE_COPY",
+  })),
 });
 
 /** بارگذاری Snapshot نسخه (بدون بررسی مجوز — فقط برای مسیرهای داخلی گردش‌کار). */
@@ -276,6 +337,8 @@ export const loadOrgStructureVersionSnapshotContent = async (
     jobLevels,
     jobs,
     positionJobLinks,
+    employeePositionAssignments,
+    employeeJobAssignments,
   ] = await Promise.all([
     prisma.orgStructureVersionOrgLevel.findMany({ where: { versionId, companyId } }),
     prisma.orgStructureVersionDepartment.findMany({ where: { versionId, companyId } }),
@@ -285,6 +348,14 @@ export const loadOrgStructureVersionSnapshotContent = async (
     prisma.orgStructureVersionJobLevel.findMany({ where: { versionId, companyId } }),
     prisma.orgStructureVersionJob.findMany({ where: { versionId, companyId } }),
     prisma.orgStructureVersionPositionJobLink.findMany({ where: { versionId, companyId } }),
+    prisma.orgStructureVersionEmployeePositionAssignment.findMany({
+      where: { versionId, companyId },
+      orderBy: [{ employeeId: "asc" }, { startDate: "asc" }],
+    }),
+    prisma.orgStructureVersionEmployeeJobAssignment.findMany({
+      where: { versionId, companyId },
+      orderBy: [{ employeeId: "asc" }, { startDate: "asc" }],
+    }),
   ]);
 
   return mapSnapshotRowsToContent(versionId, companyId, toDateOnly(header.captureAsOfDate), {
@@ -296,6 +367,8 @@ export const loadOrgStructureVersionSnapshotContent = async (
     jobLevels,
     jobs,
     positionJobLinks,
+    employeePositionAssignments,
+    employeeJobAssignments,
   });
 };
 
@@ -324,9 +397,10 @@ export const createOrgStructureVersionFromLive = async (
 ) => {
   await assertOrgStructureVersionCreate(prisma, actorUserId, companyId);
 
+  const captureCompletedAt = new Date();
   const payload = await captureLiveOrgStructureSnapshot(prisma, {
     companyId,
-    asOfDate: captureAsOfDate ?? new Date(),
+    asOfDate: captureAsOfDate ?? captureCompletedAt,
   });
 
   return prisma.$transaction(async (tx) => {
@@ -346,6 +420,7 @@ export const createOrgStructureVersionFromLive = async (
         validFrom: validFrom ? parseDate(validFrom) : null,
         resolutionReference,
         createdById: actorUserId,
+        liveCaptureCompletedAt: captureCompletedAt,
       },
       select: versionMetaSelect,
     });
@@ -421,7 +496,14 @@ export const createOrgStructureVersionFromBase = async (
     jobLevels: content.jobLevels,
     jobs: content.jobs,
     positionJobLinks: content.positionJobLinks,
+    ...assignmentSnapshotRowsForPersist(content),
   };
+
+  const restorePreflight = await runOrgStructureRestorePreflight(prisma, {
+    companyId,
+    content: payload,
+  });
+  assertRestoreFromBaseAllowed(restorePreflight);
 
   return prisma.$transaction(async (tx) => {
     const versionId = randomUUID();
@@ -471,6 +553,90 @@ export const createOrgStructureVersionFromBase = async (
         source: "BASE_VERSION",
         baseVersionId,
         baseVersionNumber: base.versionNumber,
+        title: version.title,
+      },
+    });
+
+    return formatVersionMeta(version);
+  });
+};
+
+export const createOrgStructureVersionFromBlank = async (
+  prisma,
+  {
+    companyId,
+    actorUserId,
+    title,
+    description = null,
+    captureAsOfDate = null,
+    resolutionReference = null,
+    validFrom = null,
+  },
+) => {
+  await assertOrgStructureVersionCreate(prisma, actorUserId, companyId);
+
+  const captureDate = captureAsOfDate ?? calendarTodayIso();
+  const payload = {
+    captureAsOfDate: captureDate,
+    orgLevels: [],
+    departments: [],
+    positions: [],
+    positionRelations: [],
+    jobFamilies: [],
+    jobLevels: [],
+    jobs: [],
+    positionJobLinks: [],
+    employeePositionAssignments: [],
+    employeeJobAssignments: [],
+  };
+
+  return prisma.$transaction(async (tx) => {
+    const versionId = randomUUID();
+    const versionNumber = await nextVersionNumber(tx, companyId);
+
+    const version = await tx.orgStructureVersion.create({
+      data: {
+        id: versionId,
+        companyId,
+        versionNumber,
+        title: title.trim(),
+        description,
+        status: "PROPOSED",
+        source: "BLANK",
+        captureAsOfDate: parseDate(captureDate),
+        validFrom: validFrom ? parseDate(validFrom) : null,
+        resolutionReference,
+        createdById: actorUserId,
+      },
+      select: versionMetaSelect,
+    });
+
+    await persistOrgStructureSnapshot(tx, {
+      companyId,
+      versionId,
+      payload,
+      versionStatus: "PROPOSED",
+    });
+
+    await recordOrgStructureVersionStatusChange(tx, {
+      companyId,
+      versionId,
+      fromStatus: null,
+      toStatus: "PROPOSED",
+      changedById: actorUserId,
+      metadata: { source: "BLANK" },
+    });
+
+    await auditOrgStructureLifecycle(tx, {
+      companyId,
+      userId: actorUserId,
+      action: "ORG_STRUCTURE_VERSION_CREATED",
+      entityType: "ORG_STRUCTURE_VERSION",
+      entityId: versionId,
+      newValues: {
+        versionNumber,
+        source: "BLANK",
+        captureAsOfDate: payload.captureAsOfDate,
         title: version.title,
       },
     });

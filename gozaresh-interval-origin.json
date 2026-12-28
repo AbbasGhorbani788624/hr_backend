@@ -1,0 +1,492 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-27T08:32:42.379Z",
+    "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+    "companyName": "شرکت فناوری راتور",
+    "temporalMigrationName": "20261225120000_org_structure_temporal_intervals"
+  },
+  "migration": {
+    "target": {
+      "migration_name": "20261225120000_org_structure_temporal_intervals",
+      "started_at": "2026-12-26T10:04:13.509Z",
+      "finished_at": "2026-12-26T10:04:13.646Z",
+      "rolled_back_at": null,
+      "applied_steps_count": 1,
+      "logs": null,
+      "inferredStatus": "SUCCESS"
+    },
+    "relatedOrgStructureOrTemporal": [
+      {
+        "migration_name": "20261225120000_org_structure_temporal_intervals",
+        "started_at": "2026-12-26T10:04:13.509Z",
+        "finished_at": "2026-12-26T10:04:13.646Z",
+        "rolled_back_at": null
+      },
+      {
+        "migration_name": "20261225140000_org_structure_versions",
+        "started_at": "2026-12-26T10:04:13.647Z",
+        "finished_at": "2026-12-26T10:04:13.756Z",
+        "rolled_back_at": null
+      },
+      {
+        "migration_name": "20261225150000_org_structure_version_workflow",
+        "started_at": "2026-12-26T10:04:13.757Z",
+        "finished_at": "2026-12-26T10:04:13.771Z",
+        "rolled_back_at": null
+      },
+      {
+        "migration_name": "20261225180000_org_structure_publish_vs_operational",
+        "started_at": "2026-12-26T10:04:13.781Z",
+        "finished_at": "2026-12-26T10:04:13.796Z",
+        "rolled_back_at": null
+      },
+      {
+        "migration_name": "20261227103000_org_structure_version_supersede_backfill",
+        "started_at": "2026-12-27T07:42:41.047Z",
+        "finished_at": "2026-12-27T07:42:41.073Z",
+        "rolled_back_at": null
+      }
+    ]
+  },
+  "intervalCounts": {
+    "companyDepartmentIntervals": 0,
+    "companyPositionIntervals": 0,
+    "globalDepartmentIntervals": 4,
+    "globalPositionIntervals": 8
+  },
+  "departmentCreationStats": {
+    "count": 24,
+    "minCreatedAt": "2026-12-26T10:04:31.127Z",
+    "maxCreatedAt": "2026-12-26T10:04:31.162Z",
+    "relativeToMigrationTally": {
+      "AFTER_MIGRATION_FINISHED": 24
+    }
+  },
+  "positionCreationStats": {
+    "count": 22,
+    "minCreatedAt": "2026-12-26T10:04:31.201Z",
+    "maxCreatedAt": "2026-12-26T10:04:31.233Z",
+    "relativeToMigrationTally": {
+      "AFTER_MIGRATION_FINISHED": 22
+    }
+  },
+  "departments": [
+    {
+      "id": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+      "name": "دفتر مدیرعامل",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.127Z",
+      "updated_at": "2026-12-26T10:04:31.234Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "c07d4751-fc69-4aa0-b839-3fbc2f225558",
+      "name": "معاونت سرمایه انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.134Z",
+      "updated_at": "2026-12-26T10:04:31.236Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+      "name": "مدیریت منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.135Z",
+      "updated_at": "2026-12-26T10:04:31.237Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "26797c4f-21b9-460a-9160-db2046cdec2f",
+      "name": "جذب و استخدام",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.137Z",
+      "updated_at": "2026-12-26T10:04:31.137Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "cc85050a-a444-47f2-a67f-f651c1350066",
+      "name": "آموزش و توسعه",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.138Z",
+      "updated_at": "2026-12-26T10:04:31.138Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "5c184bb9-4cd5-4b26-9ecd-5f29e2720667",
+      "name": "جبران خدمات",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.139Z",
+      "updated_at": "2026-12-26T10:04:31.139Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "6eb6dc88-69f2-4160-83dd-20add6925a16",
+      "name": "ارزیابی عملکرد",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.141Z",
+      "updated_at": "2026-12-26T10:04:31.141Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "a27c1a3b-411e-4636-8f31-3ed83b01a57f",
+      "name": "مدیریت توسعه سازمانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.142Z",
+      "updated_at": "2026-12-26T10:04:31.142Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "02cf180d-9aed-487d-b1e6-72aa79af00f0",
+      "name": "طراحی سازمان",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.144Z",
+      "updated_at": "2026-12-26T10:04:31.144Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "466d462b-e66b-402d-adea-ac254ab6dbe2",
+      "name": "توسعه شایستگی‌ها",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.145Z",
+      "updated_at": "2026-12-26T10:04:31.145Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "0a135e38-fc43-411f-a8ca-22ff8724a827",
+      "name": "معاونت مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.146Z",
+      "updated_at": "2026-12-26T10:04:31.146Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "4e105d2f-9ba2-47ac-afcb-5d0c2b317d68",
+      "name": "مدیریت مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.147Z",
+      "updated_at": "2026-12-26T10:04:31.239Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "253d46da-456d-4a64-b02d-1ebe5320a227",
+      "name": "حسابداری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.148Z",
+      "updated_at": "2026-12-26T10:04:31.148Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "abd5774b-2d9f-4251-b0ae-c4f48650e006",
+      "name": "خزانه‌داری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.150Z",
+      "updated_at": "2026-12-26T10:04:31.150Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "b5ce9445-923f-4f4c-b1ca-9410041ebebf",
+      "name": "معاونت فناوری اطلاعات",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.151Z",
+      "updated_at": "2026-12-26T10:04:31.240Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+      "name": "مدیریت توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.152Z",
+      "updated_at": "2026-12-26T10:04:31.241Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "b203750f-9bce-4d9d-9cf3-368d8fe1cdd3",
+      "name": "توسعه Backend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.153Z",
+      "updated_at": "2026-12-26T10:04:31.153Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "276c5204-4d27-4ddd-87bf-612d278237a6",
+      "name": "توسعه Frontend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.155Z",
+      "updated_at": "2026-12-26T10:04:31.155Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "d99566ea-ebc4-4ed2-b977-122979d68518",
+      "name": "تضمین کیفیت",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.156Z",
+      "updated_at": "2026-12-26T10:04:31.156Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "9d3d55c9-e585-4716-97a2-71e918926c4e",
+      "name": "مدیریت زیرساخت",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.157Z",
+      "updated_at": "2026-12-26T10:04:31.157Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "21712259-c1ac-4b21-a99b-5ad11b587cd6",
+      "name": "معاونت فروش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.158Z",
+      "updated_at": "2026-12-26T10:04:31.242Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "ffb753ea-52da-4a4f-b7bd-c8485fcb25c2",
+      "name": "فروش سازمانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.159Z",
+      "updated_at": "2026-12-26T10:04:31.159Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "cb46f33b-ff7a-432f-883e-5db8875cff83",
+      "name": "معاونت بازاریابی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.160Z",
+      "updated_at": "2026-12-26T10:04:31.160Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "455292aa-2c07-4110-b7b0-2d44fff7a778",
+      "name": "بازاریابی دیجیتال",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.162Z",
+      "updated_at": "2026-12-26T10:04:31.162Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    }
+  ],
+  "positions": [
+    {
+      "id": "70d7b26a-0471-4e17-955d-3d18ee3baadb",
+      "title": "مدیرعامل",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.201Z",
+      "updated_at": "2026-12-26T10:04:31.201Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "0c2c6520-7f42-4c2e-a25e-8b091d353148",
+      "title": "معاون سرمایه انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.207Z",
+      "updated_at": "2026-12-26T10:04:31.207Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "651855a4-89b6-4454-92db-a2287bc37632",
+      "title": "مدیر منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.209Z",
+      "updated_at": "2026-12-26T10:04:31.209Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "7bcb01e5-acfc-4e0a-919f-f949e9f98a94",
+      "title": "سرپرست منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.210Z",
+      "updated_at": "2026-12-26T10:04:31.210Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "430d4530-a23c-4efa-a11c-69ad838f406a",
+      "title": "کارشناس منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.212Z",
+      "updated_at": "2026-12-26T10:04:31.212Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "d5332a5e-76e8-4097-9cb0-72cc0be09fc4",
+      "title": "کارشناس جذب و استخدام",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.213Z",
+      "updated_at": "2026-12-26T10:04:31.213Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "f404a086-94b6-491c-a3c1-94c6ce7232db",
+      "title": "کارشناس آموزش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.214Z",
+      "updated_at": "2026-12-26T10:04:31.214Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "07c4263a-ecfb-4a38-b25d-16a3e4d5192f",
+      "title": "معاون مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.215Z",
+      "updated_at": "2026-12-26T10:04:31.215Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "8e9d9d13-c305-48d5-bae2-485c55d46112",
+      "title": "مدیر مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.217Z",
+      "updated_at": "2026-12-26T10:04:31.217Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "7229616f-30e1-42cb-aa2e-cb0a1f0097a0",
+      "title": "کارشناس حسابداری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.218Z",
+      "updated_at": "2026-12-26T10:04:31.218Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "6732ee98-6157-4df0-a4db-a2a1c82ad875",
+      "title": "معاون فناوری اطلاعات",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.219Z",
+      "updated_at": "2026-12-26T10:04:31.219Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "e91137fc-5270-4bad-8945-17fb8e5259ac",
+      "title": "مدیر فناوری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.220Z",
+      "updated_at": "2026-12-26T10:04:31.220Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "5536e1b4-bedf-4685-a324-259a0bd5bb62",
+      "title": "مدیر توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.222Z",
+      "updated_at": "2026-12-26T10:04:31.222Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "a96be505-3970-493c-9023-7d1bfa61527d",
+      "title": "توسعه‌دهنده Backend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.223Z",
+      "updated_at": "2026-12-26T10:04:31.223Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "269e465a-e850-4b26-acdf-49f92dd508ec",
+      "title": "کارشناس توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.224Z",
+      "updated_at": "2026-12-26T10:04:31.224Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "d34a2183-a9e5-49b6-98ee-3d8feb7b04df",
+      "title": "سرپرست توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.225Z",
+      "updated_at": "2026-12-26T10:04:31.225Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "75142183-1068-4bff-8145-d9bc5ab946a6",
+      "title": "توسعه‌دهنده Frontend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.226Z",
+      "updated_at": "2026-12-26T10:04:31.226Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "392baee5-df02-4f03-95aa-3293ed4c956f",
+      "title": "کارشناس تست نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.228Z",
+      "updated_at": "2026-12-26T10:04:31.228Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "7fb39f87-78cd-4041-b062-223529bc4c85",
+      "title": "مدیر فروش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.229Z",
+      "updated_at": "2026-12-26T10:04:31.229Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "aefbe1cf-435c-4197-8542-7c1ec2e094d8",
+      "title": "کارشناس فروش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.230Z",
+      "updated_at": "2026-12-26T10:04:31.230Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "b4424b25-bd1a-440c-a6a9-c802f88e63af",
+      "title": "کارشناس بازاریابی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.232Z",
+      "updated_at": "2026-12-26T10:04:31.232Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    },
+    {
+      "id": "0ca067ab-2a41-402b-a7d5-b47b906dd81d",
+      "title": "مدیر توسعه سازمانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "status": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.233Z",
+      "updated_at": "2026-12-26T10:04:31.233Z",
+      "relativeToMigration": "AFTER_MIGRATION_FINISHED"
+    }
+  ],
+  "companyCreatedAt": "2026-12-26T10:04:31.112Z"
+}

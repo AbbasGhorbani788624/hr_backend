@@ -1,0 +1,2361 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-27T08:59:17.878Z",
+    "phase": "4-PLAN-ONLY",
+    "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+    "companyName": "شرکت فناوری راتور",
+    "recordCount": 46,
+    "departmentCount": 24,
+    "positionCount": 22,
+    "noDatabaseWrites": true
+  },
+  "globalValidation": {
+    "oneInitialIntervalPerEntity": {
+      "pass": true,
+      "note": "Exactly one proposed open interval per live ACTIVE entity."
+    },
+    "overlapWithExisting": {
+      "pass": true,
+      "existingDepartmentIntervals": 0,
+      "existingPositionIntervals": 0
+    },
+    "departmentHierarchyParentIds": {
+      "pass": true
+    },
+    "positionDepartmentIds": {
+      "pass": true
+    },
+    "statusFromLiveSnapshot": {
+      "pass": true,
+      "note": "status taken from department.status / position.status via snapshot helpers."
+    },
+    "managerialRelations": {
+      "pass": true,
+      "note": "Backfill does not modify position_relations; overview uses intervals + listActiveManagerialRelations.",
+      "activeManagerialRelationCount": 20
+    },
+    "positionsWithoutManagerAllowed": {
+      "pass": true
+    },
+    "blockingErrors": []
+  },
+  "idempotencyPolicy": {
+    "preconditions": [
+      "Abort entire run if any unexpected interval exists for company (unless dry-run reconcile mode).",
+      "Per entity: if open interval (validTo null) exists with identical snapshot (DEPARTMENT_INTERVAL_KEYS / POSITION_INTERVAL_KEYS), SKIP create.",
+      "Per entity: if open interval exists with different snapshot → STOP with conflict (no silent overwrite).",
+      "Per entity: if closed intervals exist → do not insert duplicate open row without explicit repair policy."
+    ],
+    "recommendedImplementation": "Use syncDepartmentStructureInterval / syncPositionStructureInterval with effectiveFrom = proposed validFrom inside transaction, OR INSERT only when findOpenInterval returns null.",
+    "rerunnable": "Second run should no-op when open intervals already match live snapshot."
+  },
+  "records": [
+    {
+      "entityType": "department",
+      "entityId": "6eb6dc88-69f2-4160-83dd-20add6925a16",
+      "displayName": "ارزیابی عملکرد",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.141Z",
+      "updated_at": "2026-12-26T10:04:31.141Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "ارزیابی عملکرد",
+          "parentId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:6eb6dc88-69f2-4160-83dd-20add6925a16:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "cc85050a-a444-47f2-a67f-f651c1350066",
+      "displayName": "آموزش و توسعه",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.138Z",
+      "updated_at": "2026-12-26T10:04:31.138Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "آموزش و توسعه",
+          "parentId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:cc85050a-a444-47f2-a67f-f651c1350066:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "455292aa-2c07-4110-b7b0-2d44fff7a778",
+      "displayName": "بازاریابی دیجیتال",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.162Z",
+      "updated_at": "2026-12-26T10:04:31.162Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "بازاریابی دیجیتال",
+          "parentId": "cb46f33b-ff7a-432f-883e-5db8875cff83",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:455292aa-2c07-4110-b7b0-2d44fff7a778:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "d99566ea-ebc4-4ed2-b977-122979d68518",
+      "displayName": "تضمین کیفیت",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.156Z",
+      "updated_at": "2026-12-26T10:04:31.156Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "تضمین کیفیت",
+          "parentId": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:d99566ea-ebc4-4ed2-b977-122979d68518:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "b203750f-9bce-4d9d-9cf3-368d8fe1cdd3",
+      "displayName": "توسعه Backend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.153Z",
+      "updated_at": "2026-12-26T10:04:31.153Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "توسعه Backend",
+          "parentId": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:b203750f-9bce-4d9d-9cf3-368d8fe1cdd3:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "276c5204-4d27-4ddd-87bf-612d278237a6",
+      "displayName": "توسعه Frontend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.155Z",
+      "updated_at": "2026-12-26T10:04:31.155Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "توسعه Frontend",
+          "parentId": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:276c5204-4d27-4ddd-87bf-612d278237a6:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "466d462b-e66b-402d-adea-ac254ab6dbe2",
+      "displayName": "توسعه شایستگی‌ها",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.145Z",
+      "updated_at": "2026-12-26T10:04:31.145Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "توسعه شایستگی‌ها",
+          "parentId": "a27c1a3b-411e-4636-8f31-3ed83b01a57f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:466d462b-e66b-402d-adea-ac254ab6dbe2:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "5c184bb9-4cd5-4b26-9ecd-5f29e2720667",
+      "displayName": "جبران خدمات",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.139Z",
+      "updated_at": "2026-12-26T10:04:31.139Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "جبران خدمات",
+          "parentId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:5c184bb9-4cd5-4b26-9ecd-5f29e2720667:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "26797c4f-21b9-460a-9160-db2046cdec2f",
+      "displayName": "جذب و استخدام",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.137Z",
+      "updated_at": "2026-12-26T10:04:31.137Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "جذب و استخدام",
+          "parentId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:26797c4f-21b9-460a-9160-db2046cdec2f:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "253d46da-456d-4a64-b02d-1ebe5320a227",
+      "displayName": "حسابداری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.148Z",
+      "updated_at": "2026-12-26T10:04:31.148Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "حسابداری",
+          "parentId": "4e105d2f-9ba2-47ac-afcb-5d0c2b317d68",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:253d46da-456d-4a64-b02d-1ebe5320a227:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "abd5774b-2d9f-4251-b0ae-c4f48650e006",
+      "displayName": "خزانه‌داری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.150Z",
+      "updated_at": "2026-12-26T10:04:31.150Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "خزانه‌داری",
+          "parentId": "4e105d2f-9ba2-47ac-afcb-5d0c2b317d68",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:abd5774b-2d9f-4251-b0ae-c4f48650e006:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+      "displayName": "دفتر مدیرعامل",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.127Z",
+      "updated_at": "2026-12-26T10:04:31.234Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "دفتر مدیرعامل",
+          "parentId": null,
+          "organizationalLevelId": "54dc124f-b866-435a-8807-769f53813b83",
+          "managerPositionId": "70d7b26a-0471-4e17-955d-3d18ee3baadb",
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:165e962b-9023-4dd7-af23-92b7cd7d925c:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "02cf180d-9aed-487d-b1e6-72aa79af00f0",
+      "displayName": "طراحی سازمان",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.144Z",
+      "updated_at": "2026-12-26T10:04:31.144Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "طراحی سازمان",
+          "parentId": "a27c1a3b-411e-4636-8f31-3ed83b01a57f",
+          "organizationalLevelId": "1948fe9e-3e16-4542-80f1-c32a0c0a973d",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:02cf180d-9aed-487d-b1e6-72aa79af00f0:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "ffb753ea-52da-4a4f-b7bd-c8485fcb25c2",
+      "displayName": "فروش سازمانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.159Z",
+      "updated_at": "2026-12-26T10:04:31.159Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "فروش سازمانی",
+          "parentId": "21712259-c1ac-4b21-a99b-5ad11b587cd6",
+          "organizationalLevelId": "6d16f733-cc4e-4d53-b6fd-e86a3ef59afb",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:ffb753ea-52da-4a4f-b7bd-c8485fcb25c2:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "a27c1a3b-411e-4636-8f31-3ed83b01a57f",
+      "displayName": "مدیریت توسعه سازمانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.142Z",
+      "updated_at": "2026-12-26T10:04:31.142Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "مدیریت توسعه سازمانی",
+          "parentId": "c07d4751-fc69-4aa0-b839-3fbc2f225558",
+          "organizationalLevelId": "6d16f733-cc4e-4d53-b6fd-e86a3ef59afb",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:a27c1a3b-411e-4636-8f31-3ed83b01a57f:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+      "displayName": "مدیریت توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.152Z",
+      "updated_at": "2026-12-26T10:04:31.241Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "مدیریت توسعه نرم‌افزار",
+          "parentId": "b5ce9445-923f-4f4c-b1ca-9410041ebebf",
+          "organizationalLevelId": "6d16f733-cc4e-4d53-b6fd-e86a3ef59afb",
+          "managerPositionId": "5536e1b4-bedf-4685-a324-259a0bd5bb62",
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:e1a14a95-d065-4353-94ef-3f754cba5f2f:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "9d3d55c9-e585-4716-97a2-71e918926c4e",
+      "displayName": "مدیریت زیرساخت",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.157Z",
+      "updated_at": "2026-12-26T10:04:31.157Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "مدیریت زیرساخت",
+          "parentId": "b5ce9445-923f-4f4c-b1ca-9410041ebebf",
+          "organizationalLevelId": "6d16f733-cc4e-4d53-b6fd-e86a3ef59afb",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:9d3d55c9-e585-4716-97a2-71e918926c4e:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "4e105d2f-9ba2-47ac-afcb-5d0c2b317d68",
+      "displayName": "مدیریت مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.147Z",
+      "updated_at": "2026-12-26T10:04:31.239Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "مدیریت مالی",
+          "parentId": "0a135e38-fc43-411f-a8ca-22ff8724a827",
+          "organizationalLevelId": "6d16f733-cc4e-4d53-b6fd-e86a3ef59afb",
+          "managerPositionId": "8e9d9d13-c305-48d5-bae2-485c55d46112",
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:4e105d2f-9ba2-47ac-afcb-5d0c2b317d68:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+      "displayName": "مدیریت منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.135Z",
+      "updated_at": "2026-12-26T10:04:31.237Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "مدیریت منابع انسانی",
+          "parentId": "c07d4751-fc69-4aa0-b839-3fbc2f225558",
+          "organizationalLevelId": "6d16f733-cc4e-4d53-b6fd-e86a3ef59afb",
+          "managerPositionId": "651855a4-89b6-4454-92db-a2287bc37632",
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:8c43d74e-1b52-4bf6-8c37-966b8756ee9f:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "cb46f33b-ff7a-432f-883e-5db8875cff83",
+      "displayName": "معاونت بازاریابی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.160Z",
+      "updated_at": "2026-12-26T10:04:31.160Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "معاونت بازاریابی",
+          "parentId": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+          "organizationalLevelId": "7201a276-1610-4bd1-aa53-65cdd2b04c8f",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:cb46f33b-ff7a-432f-883e-5db8875cff83:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "c07d4751-fc69-4aa0-b839-3fbc2f225558",
+      "displayName": "معاونت سرمایه انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.134Z",
+      "updated_at": "2026-12-26T10:04:31.236Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "معاونت سرمایه انسانی",
+          "parentId": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+          "organizationalLevelId": "7201a276-1610-4bd1-aa53-65cdd2b04c8f",
+          "managerPositionId": "0c2c6520-7f42-4c2e-a25e-8b091d353148",
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:c07d4751-fc69-4aa0-b839-3fbc2f225558:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "21712259-c1ac-4b21-a99b-5ad11b587cd6",
+      "displayName": "معاونت فروش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.158Z",
+      "updated_at": "2026-12-26T10:04:31.242Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "معاونت فروش",
+          "parentId": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+          "organizationalLevelId": "7201a276-1610-4bd1-aa53-65cdd2b04c8f",
+          "managerPositionId": "7fb39f87-78cd-4041-b062-223529bc4c85",
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:21712259-c1ac-4b21-a99b-5ad11b587cd6:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "b5ce9445-923f-4f4c-b1ca-9410041ebebf",
+      "displayName": "معاونت فناوری اطلاعات",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.151Z",
+      "updated_at": "2026-12-26T10:04:31.240Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "معاونت فناوری اطلاعات",
+          "parentId": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+          "organizationalLevelId": "7201a276-1610-4bd1-aa53-65cdd2b04c8f",
+          "managerPositionId": "6732ee98-6157-4df0-a4db-a2a1c82ad875",
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:b5ce9445-923f-4f4c-b1ca-9410041ebebf:open:2026-12-26"
+    },
+    {
+      "entityType": "department",
+      "entityId": "0a135e38-fc43-411f-a8ca-22ff8724a827",
+      "displayName": "معاونت مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.146Z",
+      "updated_at": "2026-12-26T10:04:31.146Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "name": "معاونت مالی",
+          "parentId": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+          "organizationalLevelId": "7201a276-1610-4bd1-aa53-65cdd2b04c8f",
+          "managerPositionId": null,
+          "unitRole": null,
+          "isSalesUnit": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "name",
+          "parentId",
+          "organizationalLevelId",
+          "managerPositionId",
+          "unitRole",
+          "isSalesUnit",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "dept:0a135e38-fc43-411f-a8ca-22ff8724a827:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "a96be505-3970-493c-9023-7d1bfa61527d",
+      "displayName": "توسعه‌دهنده Backend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.223Z",
+      "updated_at": "2026-12-26T10:04:31.223Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "b203750f-9bce-4d9d-9cf3-368d8fe1cdd3",
+          "title": "توسعه‌دهنده Backend",
+          "positionCode": "BACKEND-DEVELOPER",
+          "purpose": null,
+          "description": "پست توسعه‌دهنده Backend در واحد توسعه Backend",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:a96be505-3970-493c-9023-7d1bfa61527d:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "75142183-1068-4bff-8145-d9bc5ab946a6",
+      "displayName": "توسعه‌دهنده Frontend",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.226Z",
+      "updated_at": "2026-12-26T10:04:31.226Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "276c5204-4d27-4ddd-87bf-612d278237a6",
+          "title": "توسعه‌دهنده Frontend",
+          "positionCode": "FRONTEND-DEVELOPER",
+          "purpose": null,
+          "description": "پست توسعه‌دهنده Frontend در واحد توسعه Frontend",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:75142183-1068-4bff-8145-d9bc5ab946a6:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "d34a2183-a9e5-49b6-98ee-3d8feb7b04df",
+      "displayName": "سرپرست توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.225Z",
+      "updated_at": "2026-12-26T10:04:31.225Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+          "title": "سرپرست توسعه نرم‌افزار",
+          "positionCode": "SOFTWARE-DEV-SUPERVISOR",
+          "purpose": null,
+          "description": "پست سرپرست توسعه نرم‌افزار در واحد مدیریت توسعه نرم‌افزار",
+          "positionType": "SUPERVISORY",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:d34a2183-a9e5-49b6-98ee-3d8feb7b04df:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "7bcb01e5-acfc-4e0a-919f-f949e9f98a94",
+      "displayName": "سرپرست منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.210Z",
+      "updated_at": "2026-12-26T10:04:31.210Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+          "title": "سرپرست منابع انسانی",
+          "positionCode": "HR-LEAD",
+          "purpose": null,
+          "description": "پست سرپرست منابع انسانی در واحد مدیریت منابع انسانی",
+          "positionType": "SUPERVISORY",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:7bcb01e5-acfc-4e0a-919f-f949e9f98a94:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "f404a086-94b6-491c-a3c1-94c6ce7232db",
+      "displayName": "کارشناس آموزش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.214Z",
+      "updated_at": "2026-12-26T10:04:31.214Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "cc85050a-a444-47f2-a67f-f651c1350066",
+          "title": "کارشناس آموزش",
+          "positionCode": "TRAINER",
+          "purpose": null,
+          "description": "پست کارشناس آموزش در واحد آموزش و توسعه",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:f404a086-94b6-491c-a3c1-94c6ce7232db:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "b4424b25-bd1a-440c-a6a9-c802f88e63af",
+      "displayName": "کارشناس بازاریابی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.232Z",
+      "updated_at": "2026-12-26T10:04:31.232Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "455292aa-2c07-4110-b7b0-2d44fff7a778",
+          "title": "کارشناس بازاریابی",
+          "positionCode": "MARKETING-SPECIALIST",
+          "purpose": null,
+          "description": "پست کارشناس بازاریابی در واحد بازاریابی دیجیتال",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": [
+          "no primary MANAGERIAL parent; interval still allowed (position_relations unchanged)"
+        ]
+      },
+      "idempotencyKey": "pos:b4424b25-bd1a-440c-a6a9-c802f88e63af:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "392baee5-df02-4f03-95aa-3293ed4c956f",
+      "displayName": "کارشناس تست نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.228Z",
+      "updated_at": "2026-12-26T10:04:31.228Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "d99566ea-ebc4-4ed2-b977-122979d68518",
+          "title": "کارشناس تست نرم‌افزار",
+          "positionCode": "QA-SPECIALIST",
+          "purpose": null,
+          "description": "پست کارشناس تست نرم‌افزار در واحد تضمین کیفیت",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:392baee5-df02-4f03-95aa-3293ed4c956f:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "269e465a-e850-4b26-acdf-49f92dd508ec",
+      "displayName": "کارشناس توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.224Z",
+      "updated_at": "2026-12-26T10:04:31.224Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+          "title": "کارشناس توسعه نرم‌افزار",
+          "positionCode": "SOFTWARE-DEV-SPECIALIST",
+          "purpose": null,
+          "description": "پست کارشناس توسعه نرم‌افزار در واحد مدیریت توسعه نرم‌افزار",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:269e465a-e850-4b26-acdf-49f92dd508ec:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "d5332a5e-76e8-4097-9cb0-72cc0be09fc4",
+      "displayName": "کارشناس جذب و استخدام",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.213Z",
+      "updated_at": "2026-12-26T10:04:31.213Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "26797c4f-21b9-460a-9160-db2046cdec2f",
+          "title": "کارشناس جذب و استخدام",
+          "positionCode": "RECRUITER",
+          "purpose": null,
+          "description": "پست کارشناس جذب و استخدام در واحد جذب و استخدام",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:d5332a5e-76e8-4097-9cb0-72cc0be09fc4:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "7229616f-30e1-42cb-aa2e-cb0a1f0097a0",
+      "displayName": "کارشناس حسابداری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.218Z",
+      "updated_at": "2026-12-26T10:04:31.218Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "253d46da-456d-4a64-b02d-1ebe5320a227",
+          "title": "کارشناس حسابداری",
+          "positionCode": "ACCOUNTANT",
+          "purpose": null,
+          "description": "پست کارشناس حسابداری در واحد حسابداری",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:7229616f-30e1-42cb-aa2e-cb0a1f0097a0:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "aefbe1cf-435c-4197-8542-7c1ec2e094d8",
+      "displayName": "کارشناس فروش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.230Z",
+      "updated_at": "2026-12-26T10:04:31.230Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "ffb753ea-52da-4a4f-b7bd-c8485fcb25c2",
+          "title": "کارشناس فروش",
+          "positionCode": "SALES-SPECIALIST",
+          "purpose": null,
+          "description": "پست کارشناس فروش در واحد فروش سازمانی",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:aefbe1cf-435c-4197-8542-7c1ec2e094d8:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "430d4530-a23c-4efa-a11c-69ad838f406a",
+      "displayName": "کارشناس منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.212Z",
+      "updated_at": "2026-12-26T10:04:31.212Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+          "title": "کارشناس منابع انسانی",
+          "positionCode": "HR-SPECIALIST",
+          "purpose": null,
+          "description": "پست کارشناس منابع انسانی در واحد مدیریت منابع انسانی",
+          "positionType": "EXPERT",
+          "managementLevel": "FIRST_LINE",
+          "capacity": 1,
+          "isManagerial": false,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:430d4530-a23c-4efa-a11c-69ad838f406a:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "0ca067ab-2a41-402b-a7d5-b47b906dd81d",
+      "displayName": "مدیر توسعه سازمانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.233Z",
+      "updated_at": "2026-12-26T10:04:31.233Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "a27c1a3b-411e-4636-8f31-3ed83b01a57f",
+          "title": "مدیر توسعه سازمانی",
+          "positionCode": "VACANT-OD-MANAGER",
+          "purpose": null,
+          "description": "پست مدیر توسعه سازمانی در واحد مدیریت توسعه سازمانی",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "MIDDLE",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:0ca067ab-2a41-402b-a7d5-b47b906dd81d:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "5536e1b4-bedf-4685-a324-259a0bd5bb62",
+      "displayName": "مدیر توسعه نرم‌افزار",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.222Z",
+      "updated_at": "2026-12-26T10:04:31.222Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+          "title": "مدیر توسعه نرم‌افزار",
+          "positionCode": "SOFTWARE-MANAGER",
+          "purpose": null,
+          "description": "پست مدیر توسعه نرم‌افزار در واحد مدیریت توسعه نرم‌افزار",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "MIDDLE",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:5536e1b4-bedf-4685-a324-259a0bd5bb62:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "7fb39f87-78cd-4041-b062-223529bc4c85",
+      "displayName": "مدیر فروش",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.229Z",
+      "updated_at": "2026-12-26T10:04:31.229Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "ffb753ea-52da-4a4f-b7bd-c8485fcb25c2",
+          "title": "مدیر فروش",
+          "positionCode": "SALES-MANAGER",
+          "purpose": null,
+          "description": "پست مدیر فروش در واحد فروش سازمانی",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "MIDDLE",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:7fb39f87-78cd-4041-b062-223529bc4c85:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "e91137fc-5270-4bad-8945-17fb8e5259ac",
+      "displayName": "مدیر فناوری",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.220Z",
+      "updated_at": "2026-12-26T10:04:31.220Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "b5ce9445-923f-4f4c-b1ca-9410041ebebf",
+          "title": "مدیر فناوری",
+          "positionCode": "CTO",
+          "purpose": null,
+          "description": "پست مدیر فناوری در واحد معاونت فناوری اطلاعات",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "TOP",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:e91137fc-5270-4bad-8945-17fb8e5259ac:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "8e9d9d13-c305-48d5-bae2-485c55d46112",
+      "displayName": "مدیر مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.217Z",
+      "updated_at": "2026-12-26T10:04:31.217Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "4e105d2f-9ba2-47ac-afcb-5d0c2b317d68",
+          "title": "مدیر مالی",
+          "positionCode": "FINANCE-MANAGER",
+          "purpose": null,
+          "description": "پست مدیر مالی در واحد مدیریت مالی",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "MIDDLE",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:8e9d9d13-c305-48d5-bae2-485c55d46112:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "651855a4-89b6-4454-92db-a2287bc37632",
+      "displayName": "مدیر منابع انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.209Z",
+      "updated_at": "2026-12-26T10:04:31.209Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+          "title": "مدیر منابع انسانی",
+          "positionCode": "HR-MANAGER",
+          "purpose": null,
+          "description": "پست مدیر منابع انسانی در واحد مدیریت منابع انسانی",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "MIDDLE",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:651855a4-89b6-4454-92db-a2287bc37632:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "70d7b26a-0471-4e17-955d-3d18ee3baadb",
+      "displayName": "مدیرعامل",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.201Z",
+      "updated_at": "2026-12-26T10:04:31.201Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+          "title": "مدیرعامل",
+          "positionCode": "CEO",
+          "purpose": null,
+          "description": "پست مدیرعامل در واحد دفتر مدیرعامل",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "TOP",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": [
+          "no primary MANAGERIAL parent; interval still allowed (position_relations unchanged)"
+        ]
+      },
+      "idempotencyKey": "pos:70d7b26a-0471-4e17-955d-3d18ee3baadb:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "0c2c6520-7f42-4c2e-a25e-8b091d353148",
+      "displayName": "معاون سرمایه انسانی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.207Z",
+      "updated_at": "2026-12-26T10:04:31.207Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "c07d4751-fc69-4aa0-b839-3fbc2f225558",
+          "title": "معاون سرمایه انسانی",
+          "positionCode": "HR-VP",
+          "purpose": null,
+          "description": "پست معاون سرمایه انسانی در واحد معاونت سرمایه انسانی",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "TOP",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:0c2c6520-7f42-4c2e-a25e-8b091d353148:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "6732ee98-6157-4df0-a4db-a2a1c82ad875",
+      "displayName": "معاون فناوری اطلاعات",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.219Z",
+      "updated_at": "2026-12-26T10:04:31.219Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "b5ce9445-923f-4f4c-b1ca-9410041ebebf",
+          "title": "معاون فناوری اطلاعات",
+          "positionCode": "IT-VP",
+          "purpose": null,
+          "description": "پست معاون فناوری اطلاعات در واحد معاونت فناوری اطلاعات",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "TOP",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:6732ee98-6157-4df0-a4db-a2a1c82ad875:open:2026-12-26"
+    },
+    {
+      "entityType": "position",
+      "entityId": "07c4263a-ecfb-4a38-b25d-16a3e4d5192f",
+      "displayName": "معاون مالی",
+      "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+      "liveStatus": "ACTIVE",
+      "created_at": "2026-12-26T10:04:31.215Z",
+      "updated_at": "2026-12-26T10:04:31.215Z",
+      "proposedInterval": {
+        "constructible": true,
+        "validFrom": "2026-12-26",
+        "validFromPolicy": {
+          "candidate": "created_at",
+          "toDateOnly_ISO_UTC": "2026-12-26",
+          "migrationSqlEquivalent": "((created_at AT TIME ZONE 'UTC')::date) — for typical timestamptz same calendar day as toDateOnly(Date)",
+          "parseDateForStorage": "2026-12-26",
+          "timezoneNote": "Backend toDateOnly(Date) uses value.toISOString().slice(0,10) (UTC calendar). Iran local evening can differ from Tehran calendar today in UI picker by one day; backfill uses created_at UTC date per migration backfill convention."
+        },
+        "validTo": null,
+        "status": "ACTIVE",
+        "snapshot": {
+          "departmentId": "0a135e38-fc43-411f-a8ca-22ff8724a827",
+          "title": "معاون مالی",
+          "positionCode": "FINANCE-VP",
+          "purpose": null,
+          "description": "پست معاون مالی در واحد معاونت مالی",
+          "positionType": "MANAGERIAL",
+          "managementLevel": "TOP",
+          "capacity": 1,
+          "isManagerial": true,
+          "status": "ACTIVE"
+        },
+        "snapshotKeys": [
+          "departmentId",
+          "title",
+          "positionCode",
+          "purpose",
+          "description",
+          "positionType",
+          "managementLevel",
+          "capacity",
+          "isManagerial",
+          "status"
+        ],
+        "storedValidFromAs": "parseDate('2026-12-26') → UTC midnight date column"
+      },
+      "validation": {
+        "canPropose": true,
+        "errors": [],
+        "warnings": []
+      },
+      "idempotencyKey": "pos:07c4263a-ecfb-4a38-b25d-16a3e4d5192f:open:2026-12-26"
+    }
+  ],
+  "summary": {
+    "allFortySixUnambiguous": true,
+    "constructibleCount": 46,
+    "withWarnings": 2,
+    "withErrors": 0,
+    "uniqueValidFromDates": [
+      "2026-12-26"
+    ]
+  }
+}

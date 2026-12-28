@@ -25,6 +25,8 @@ import {
   parseRelationDate,
   validateRelationDateRange,
 } from "../positions/position-relation-interval.js";
+import { isOrgStructureSnapshotOwnedPositionRelation } from "./org-structure-position-relation-snapshot.util.js";
+import { applySnapshotPositionJobLinksToLive } from "./org-structure-version-apply-position-job-links.service.js";
 
 const topologicalSort = (items, { idKey, parentKey }) => {
   const byId = new Map(items.map((row) => [row[idKey], row]));
@@ -562,6 +564,8 @@ const applyPositionRelations = async (tx, companyId, content, effectiveFrom) => 
     where: { companyId },
     select: {
       id: true,
+      relationType: true,
+      isPrimary: true,
       startDate: true,
       endDate: true,
       status: true,
@@ -570,6 +574,9 @@ const applyPositionRelations = async (tx, companyId, content, effectiveFrom) => 
 
   for (const rel of live) {
     if (snapIds.has(rel.id)) {
+      continue;
+    }
+    if (!isOrgStructureSnapshotOwnedPositionRelation(rel)) {
       continue;
     }
     if (!isRelationActiveOnDate(rel, effectiveIso)) {
@@ -605,11 +612,18 @@ export const applyOrgStructureSnapshotToLive = async (
   await applyPositions(tx, companyId, content, eff);
   await applyDepartmentsPass(tx, companyId, content, eff, { includeManager: true });
   await applyPositionRelations(tx, companyId, content, eff);
+  const positionJobLinksApply = await applySnapshotPositionJobLinksToLive(
+    tx,
+    companyId,
+    content,
+    eff,
+  );
 
   return {
     appliedAt: new Date().toISOString(),
     effectiveFrom: eff,
     actorUserId,
     entityMappingPolicy: "SNAPSHOT_ENTITY_ID_IS_LIVE_ID",
+    positionJobLinks: positionJobLinksApply,
   };
 };

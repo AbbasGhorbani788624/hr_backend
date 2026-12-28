@@ -7,9 +7,9 @@
 - **چپ:** نسخه قدیمی‌تر (مرجع)
 - **راست:** نسخه مقصد (جدیدتر)
 
-منبع داده: محتوای Snapshot هر دو نسخه (`getOrgStructureVersionContent`)، نه جداول زنده.
+منبع: `getOrgStructureVersionContent` برای هر دو — **نه** جداول عملیاتی.
 
-## شکل خروجی (هر موجودیت)
+## شکل خروجی (هر بخش)
 
 ```json
 {
@@ -20,28 +20,38 @@
 }
 ```
 
-- **removed** یعنی «حذف از Snapshot نسخه مقصد»، نه حذف فیزیکی از دیتابیس.
-- تطبیق بر اساس `entityId` (یا جفت `positionEntityId` + `jobEntityId` برای لینک پست–شغل).
+- **removed** = حذف از Snapshot نسخهٔ مقصد، نه حذف فیزیکی DB.
+- تطبیق بر اساس `entityId` (یا جفت position+job برای `positionJobLinks`).
 
-## فیلدهای قابل مقایسه
+## بخش‌ها
+
+`orgLevels`, `departments`, `positions`, `positionRelations`, `jobFamilies`, `jobLevels`, `jobs`, `positionJobLinks`, `positionFacets`.
+
+### فیلدهای نمونه
 
 | موجودیت | فیلدها |
 |---------|--------|
-| **orgLevels** | name, code, rank, isActive, description |
-| **departments** | name, code, description, mission, process, supplementaryDescription, status, unitRole, isSalesUnit، والد، رده (organizationalLevelEntityId با نام)، پست مدیر |
-| **positions** | title, positionCode, purpose, description, positionType, managementLevel, capacity, isManagerial, status، واحد |
-| **positionRelations** | relationType, isPrimary, status, startDate, endDate، والد/فرزند (با عنوان) |
-| **jobFamilies** | name, code, description, status، والد |
-| **jobLevels** | name, code, rank, description |
-| **jobs** | title, code, purpose, supplementaryDescription, qualificationConditions, status، دسته/سطح/شغل والد |
-| **positionJobLinks** | validFrom, validTo, employeeCountAtCapture (کلید: position+job) |
-| **positionFacets** | مسئولیت/اختیار/شرط per پست؛ تطبیق با شناسه پایدار؛ legacy بدون ID با کلید ترکیبی |
+| orgLevels | name, code, rank, isActive, description |
+| departments | name, code, status, والد، رده، پست مدیر، … |
+| positions | title, capacity, status, واحد، … |
+| positionRelations | relationType, isPrimary, status, بازه، والد/فرزند |
+| jobs / jobFamilies / jobLevels | مطابق snapshot |
+| positionJobLinks | validFrom, validTo, employeeCountAtCapture |
+| positionFacets | مسئولیت/اختیار/شرط per پست (شناسه پایدار یا کلید legacy) |
 
-## JobLevel در Apply و Preflight
+## روابط در Compare در برابر Capture
 
-- **Apply:** فقط upsert + sync بازه برای سطح‌های داخل Snapshot؛ سطح خارج از Snapshot **حذف یا غیرفعال نمی‌شود** (بدون فیلد status).
-- **Preflight applyPlan.jobLevels:** `deactivate: 0`؛ `orphanedInDatabase` = تعداد سطح در DB که در Snapshot نیستند (اطلاعاتی)؛ `policyNote` توضیح سیاست.
+Compare هر ردیح `positionRelations` موجود در **Snapshot** را مقایسه می‌کند (معمولاً فقط MANAGERIAL primary که در capture آمده). روابط عملیاتی `REPORTING`/`SUPERVISORY` در Snapshot نیستند → در compare نسخه‌ای ظاهر نمی‌شوند مگر در Snapshot قدیمی دستی ذخیره شده باشند.
+
+## JobLevel و Apply (مرجع)
+
+- Apply: سطح خارج از Snapshot orphan می‌ماند.
+- Preflight `applyPlan.jobLevels`: `deactivate: 0`, `orphanedInDatabase` اطلاعاتی.
+
+## مقایسهٔ مقادیر (`valuesEqual`)
+
+برای فیلدهای عددی در compare از گزینه `{ numeric: true }` پشتیبانی می‌شود (عدد و رشتهٔ عددی معادل).
 
 ## محدودیت Snapshot قدیمی
 
-- Facet بدون `responsibilityId` / `authorityId` / `conditionId`: ممکن است added/removed به‌جای field change دیده شود اگر کلید ترکیبی یکتا نباشد.
+Facet بدون `responsibilityId` / `authorityId` / `conditionId`: ممکن است added/removed به‌جای field change دیده شود اگر کلید ترکیبی یکتا نباشد.

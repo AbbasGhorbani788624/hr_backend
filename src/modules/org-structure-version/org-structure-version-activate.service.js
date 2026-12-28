@@ -4,6 +4,8 @@ import { calendarTodayIso, parseDate } from "../../utils/dates.js";
 import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
 import { loadOrgStructureVersionSnapshotContent } from "./org-structure-version.service.js";
 import { applyOrgStructureSnapshotToLive } from "./org-structure-version-apply-snapshot.service.js";
+import { applySnapshotAssignmentsToLive } from "./org-structure-version-apply-assignments.service.js";
+import { enrichSnapshotContentPositionJobLinks } from "./derive-snapshot-position-job-links.js";
 import {
   assertPublishPreflightAllowsPublish,
   runOrgStructurePublishPreflight,
@@ -14,6 +16,7 @@ import {
   recordOperationalActivationHistory,
   resolveOperationalActivationType,
 } from "./org-structure-operational-activation-history.service.js";
+import { assertDecreeValidFromNotFuture } from "./org-structure-version-decree-valid-from.js";
 
 const versionActivateSelect = {
   id: true,
@@ -28,6 +31,28 @@ const versionActivateSelect = {
 };
 
 const ACTIVATABLE_STATUSES = new Set(["PUBLISHED", "SUPERSEDED"]);
+
+/**
+ * خطای برگشتی از callback داخل activation lock را به API می‌رساند.
+ * خطاهای اپلیکیشن (دارای statusCode + code) بدون بازپیچیدن حفظ می‌شوند.
+ */
+export const rethrowOrgStructureActivationLockError = (error) => {
+  if (
+    error instanceof Error &&
+    typeof error.statusCode === "number" &&
+    error.statusCode >= 400 &&
+    error.statusCode <= 599 &&
+    typeof error.code === "string" &&
+    error.code.length > 0
+  ) {
+    throw error;
+  }
+  throw createError(
+    error instanceof Error ? error.message : "عملیاتی‌سازی ناموفق بود",
+    500,
+    "ORG_STRUCTURE_ACTIVATION_FAILED",
+  );
+};
 
 export const activateOrgStructureVersionInTx = async (
   tx,
@@ -53,6 +78,10 @@ export const activateOrgStructureVersionInTx = async (
       "ORG_STRUCTURE_VERSION_INVALID_STATUS_FOR_ACTIVATION",
       { status: version.status },
     );
+  }
+
+  if (version.validFrom) {
+    assertDecreeValidFromNotFuture(version.validFrom);
   }
 
   const company = await tx.company.findFirst({
@@ -82,16 +111,19 @@ export const activateOrgStructureVersionInTx = async (
     };
   }
 
-  const snapshotContent = await loadOrgStructureVersionSnapshotContent(tx, {
+  const snapshotContentRaw = await loadOrgStructureVersionSnapshotContent(tx, {
     companyId,
     versionId,
+  });
+  const snapshotContent = enrichSnapshotContentPositionJobLinks(snapshotContentRaw, {
+    asOfDate: structuralEffectiveFrom,
   });
 
   const preflight = await runOrgStructurePublishPreflight(tx, {
     companyId,
     versionId,
     effectiveFrom: structuralEffectiveFrom,
-    content: snapshotContent,
+    content: snapshotContentRaw,
   });
   assertPublishPreflightAllowsPublish(preflight);
 
@@ -120,6 +152,13 @@ export const activateOrgStructureVersionInTx = async (
     actorUserId,
   });
 
+  const assignmentApplyResult = await applySnapshotAssignmentsToLive(tx, {
+    companyId,
+    content: snapshotContent,
+    effectiveFrom: structuralEffectiveFrom,
+    actorUserId,
+  });
+
   const appliedAt = new Date();
   await tx.orgStructureVersion.update({
     where: { id: versionId },
@@ -139,7 +178,7 @@ export const activateOrgStructureVersionInTx = async (
     previousOperationalVersionId: previousOperationalId,
     operationType,
     structuralEffectiveFrom,
-    applyResult,
+    applyResult: { structure: applyResult, assignments: assignmentApplyResult },
     applyPlan: preflight.applyPlan,
     preflightWarnings: preflight.warnings,
     activationSource,
@@ -154,7 +193,7 @@ export const activateOrgStructureVersionInTx = async (
     versionValidFrom: version.validFrom ? toDateOnly(version.validFrom) : null,
     operationalAppliedAt: appliedAt.toISOString(),
     isOperationalForCompany: true,
-    applyResult,
+    applyResult: { structure: applyResult, assignments: assignmentApplyResult },
     preflightWarnings: preflight.warnings,
     applyPlan: preflight.applyPlan,
     previousOperationalVersionId: previousOperationalId,
@@ -181,13 +220,7 @@ export const activateOrgStructureVersionOperational = async (
     );
   }
   if (lockOutcome.status === "failed") {
-    throw createError(
-      lockOutcome.error instanceof Error
-        ? lockOutcome.error.message
-        : "عملیاتی‌سازی ناموفق بود",
-      500,
-      "ORG_STRUCTURE_ACTIVATION_FAILED",
-    );
+    rethrowOrgStructureActivationLockError(lockOutcome.error);
   }
   return lockOutcome.result;
 };

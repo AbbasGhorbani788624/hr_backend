@@ -34,11 +34,32 @@ export const recordOrgStructureVersionStatusChange = async (
     },
   });
 
+const personDisplayName = (user) => {
+  if (!user?.person) {
+    return null;
+  }
+  return [user.person.firstName, user.person.lastName]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+};
+
+export const formatOrgStructureVersionStatusHistoryRow = (row) => ({
+  id: row.id,
+  fromStatus: row.fromStatus,
+  toStatus: row.toStatus,
+  changedAt: row.changedAt?.toISOString?.() ?? row.changedAt,
+  note: row.note,
+  metadata: row.metadata ?? null,
+  changedById: row.changedById,
+  actorName: personDisplayName(row.changedBy),
+});
+
 export const listOrgStructureVersionStatusHistory = async (
   prisma,
   { companyId, versionId },
-) =>
-  prisma.orgStructureVersionStatusHistory.findMany({
+) => {
+  const rows = await prisma.orgStructureVersionStatusHistory.findMany({
     where: { companyId, versionId },
     orderBy: { changedAt: "asc" },
     select: {
@@ -49,5 +70,10 @@ export const listOrgStructureVersionStatusHistory = async (
       note: true,
       metadata: true,
       changedById: true,
+      changedBy: {
+        select: { person: { select: { firstName: true, lastName: true } } },
+      },
     },
   });
+  return rows.map(formatOrgStructureVersionStatusHistoryRow);
+};

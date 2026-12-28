@@ -4,12 +4,20 @@ import {
   buildJobsAsOfView,
   buildPositionsAsOfView,
 } from "../org-structure-temporal/structural-as-of.service.js";
-import { listManagerialRelations } from "../positions/position-relation.service.js";
+import {
+  listOrgStructureSnapshotPositionRelations,
+  mapLivePositionRelationToSnapshotRow,
+} from "./org-structure-position-relation-snapshot.util.js";
 import { listDerivedPositionJobLinks } from "../org-structure/position-job-derived-links.service.js";
+import {
+  listStructuralPositionJobLinksOnDate,
+  mergeStructuralAndDerivedPositionJobLinks,
+} from "../position-job-requirements/position-job-requirement-query.service.js";
 import {
   listCompanyPositionFacetsOnDate,
   mapFacetIntervalsForSnapshot,
 } from "../org-structure-temporal/position-facet-intervals.service.js";
+import { captureLiveEmployeeAssignmentsSnapshot } from "./live-assignment-snapshot.capture.js";
 
 const mapDate = (value) =>
   value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
@@ -23,7 +31,7 @@ export const captureLiveOrgStructureSnapshot = async (
 ) => {
   const captureAsOfDate = toDateOnly(asOfDate);
 
-  const [departmentViews, positionViews, jobViews, relations, derivedLinks] =
+  const [departmentViews, positionViews, jobViews, relations, derivedLinks, structuralLinks] =
     await Promise.all([
       buildDepartmentsAsOfView(prisma, {
         companyId,
@@ -40,7 +48,7 @@ export const captureLiveOrgStructureSnapshot = async (
         asOfDate: captureAsOfDate,
         statusFilter: null,
       }),
-      listManagerialRelations(prisma, companyId, {
+      listOrgStructureSnapshotPositionRelations(prisma, companyId, {
         asOfDate: captureAsOfDate,
         includeHistory: false,
       }),
@@ -48,7 +56,16 @@ export const captureLiveOrgStructureSnapshot = async (
         companyId,
         asOfDate: captureAsOfDate,
       }),
+      listStructuralPositionJobLinksOnDate(prisma, {
+        companyId,
+        asOfDate: captureAsOfDate,
+      }),
     ]);
+
+  const mergedPositionJobLinks = mergeStructuralAndDerivedPositionJobLinks(
+    structuralLinks,
+    derivedLinks,
+  );
 
   const departmentIds = departmentViews.map((row) => row.id);
   const positionIds = positionViews.map((row) => row.id);
@@ -193,24 +210,20 @@ export const captureLiveOrgStructureSnapshot = async (
         mapFacetIntervalsForSnapshot.condition,
       ),
     })),
-    positionRelations: relations.map((row) => ({
-      entityId: row.id,
-      parentPositionEntityId: row.parentPositionId,
-      childPositionEntityId: row.childPositionId,
-      parentPositionTitle:
-        row.parentPosition?.title ??
-        positionTitleById.get(row.parentPositionId) ??
-        "",
-      childPositionTitle:
-        row.childPosition?.title ??
-        positionTitleById.get(row.childPositionId) ??
-        "",
-      relationType: row.relationType,
-      isPrimary: row.isPrimary,
-      startDate: row.startDate,
-      endDate: row.endDate,
-      status: row.status,
-    })),
+    positionRelations: relations.map((row) => {
+      const mapped = mapLivePositionRelationToSnapshotRow(row);
+      return {
+        ...mapped,
+        parentPositionTitle:
+          mapped.parentPositionTitle ||
+          positionTitleById.get(row.parentPositionId) ||
+          "",
+        childPositionTitle:
+          mapped.childPositionTitle ||
+          positionTitleById.get(row.childPositionId) ||
+          "",
+      };
+    }),
     jobFamilies: jobFamilies.map((row) => ({
       entityId: row.id,
       parentEntityId: row.parentId,
@@ -245,15 +258,16 @@ export const captureLiveOrgStructureSnapshot = async (
         status: row.status,
       };
     }),
-    positionJobLinks: derivedLinks.map((link) => ({
+    positionJobLinks: mergedPositionJobLinks.map((link) => ({
       positionEntityId: link.positionId,
       jobEntityId: link.jobId,
       positionTitle: positionTitleById.get(link.positionId) ?? "",
       jobTitle: jobTitleById.get(link.jobId) ?? "",
       validFrom: link.validFrom,
       validTo: link.validTo,
-      employeeCountAtCapture: link.employeeCount,
+      employeeCountAtCapture: link.employeeCount ?? 0,
     })),
+    ...(await captureLiveEmployeeAssignmentsSnapshot(prisma, { companyId })),
   };
 };
 
@@ -267,4 +281,6 @@ export const snapshotPayloadFromVersionContent = (content) => ({
   jobLevels: content.jobLevels,
   jobs: content.jobs,
   positionJobLinks: content.positionJobLinks,
+  employeePositionAssignments: content.employeePositionAssignments ?? [],
+  employeeJobAssignments: content.employeeJobAssignments ?? [],
 });

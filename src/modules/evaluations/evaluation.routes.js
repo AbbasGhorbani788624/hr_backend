@@ -38,6 +38,11 @@ import {
   updateCycleBodySchema,
   updateEvidenceBodySchema,
   updateFormTemplateBodySchema,
+  generateDevelopmentActionsBodySchema,
+  patchDevelopmentActionDatesBodySchema,
+  patchDevelopmentActionProgressBodySchema,
+  developmentActionIdParamsSchema,
+  participationAdminGoalHistoryQuerySchema,
 } from "./evaluation.validation.js";
 
 const evaluationRoutes = async (fastify) => {
@@ -96,6 +101,18 @@ const evaluationRoutes = async (fastify) => {
       preHandler: companyAdminAuth,
     },
     evaluationController.getParticipationAdminGoalApprovalsHandler,
+  );
+
+  fastify.get(
+    "/evaluation/participation-admin-goal-approval-history",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        querystring: participationAdminGoalHistoryQuerySchema,
+      },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.getParticipationAdminGoalApprovalHistoryHandler,
   );
 
   fastify.get(
@@ -636,6 +653,87 @@ const evaluationRoutes = async (fastify) => {
       preHandler: tenantAuth,
     },
     evaluationController.publishAssignmentEvaluationResult,
+  );
+
+  fastify.get(
+    "/evaluation/development-plans",
+    {
+      schema: { params: companyIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.listDevelopmentPlanSummaries,
+  );
+
+  fastify.get(
+    "/evaluation-assignments/:assignmentId/development-plan",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.getAssignmentDevelopmentPlan,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/development-plan/request",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.requestAssignmentDevelopmentPlan,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/development-plan/request-actions",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.requestAssignmentDevelopmentPlanActions,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/development-plan/generate-actions",
+    {
+      schema: {
+        params: assignmentIdParamsSchema,
+        body: generateDevelopmentActionsBodySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.generateAssignmentDevelopmentActions,
+  );
+
+  fastify.patch(
+    "/evaluation-assignments/:assignmentId/development-plan/action-dates",
+    {
+      schema: {
+        params: assignmentIdParamsSchema,
+        body: patchDevelopmentActionDatesBodySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.patchAssignmentDevelopmentActionDates,
+  );
+
+  fastify.post(
+    "/evaluation-assignments/:assignmentId/development-plan/confirm",
+    {
+      schema: { params: assignmentIdParamsSchema },
+      preHandler: tenantAuth,
+    },
+    evaluationController.confirmAssignmentDevelopmentPlan,
+  );
+
+  fastify.patch(
+    "/evaluation-assignments/:assignmentId/development-plan/actions/:actionId/progress",
+    {
+      schema: {
+        params: developmentActionIdParamsSchema,
+        body: patchDevelopmentActionProgressBodySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.patchAssignmentDevelopmentActionProgress,
   );
 
   fastify.post(

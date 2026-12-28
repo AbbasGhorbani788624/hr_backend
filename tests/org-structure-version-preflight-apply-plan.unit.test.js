@@ -155,6 +155,12 @@ test("buildApplyPlan: new job level in snapshot counts as added", () => {
   assert.equal(plan.jobLevels.deactivate, 0);
 });
 
+test("buildApplyPlan: positionRelations documents snapshot ownership policy", () => {
+  const plan = buildApplyPlan(emptyContent(), emptyLiveApply());
+  assert.ok(plan.positionRelations.policyNote?.includes("MANAGERIAL"));
+  assert.ok(plan.positionRelations.policyNote?.includes("REPORTING"));
+});
+
 test("buildApplyPlan: positionRelations close uses operational live ids only", () => {
   const content = {
     ...emptyContent(),
@@ -183,4 +189,32 @@ test("buildApplyPlan: deactivate counts only active live ids not in snapshot", (
   });
   assert.equal(plan.orgLevels.deactivate, 1);
   assert.equal(plan.orgLevels.upsert, 1);
+});
+
+test("buildApplyPlan: positionJobLinks upsert and close for managed pairs", () => {
+  const content = {
+    ...emptyContent(),
+    positionJobLinks: [
+      {
+        positionEntityId: "p1",
+        jobEntityId: "j1",
+        validFrom: "2024-06-01",
+        validTo: null,
+      },
+    ],
+  };
+  const plan = buildApplyPlan(content, {
+    ...emptyLiveApply(),
+    positionJobRequirements: [
+      {
+        positionId: "p1",
+        jobId: "j1",
+        validFrom: "2020-01-01",
+        validTo: null,
+        activeOnEffectiveDate: true,
+      },
+    ],
+  });
+  assert.equal(plan.positionJobLinks.upsert, 1);
+  assert.equal(plan.positionJobLinks.close, 1);
 });

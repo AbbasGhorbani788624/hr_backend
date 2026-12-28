@@ -68,3 +68,51 @@ export const assertOrgStructureVersionPublish = async (tx, userId, companyId) =>
 
 /** عملیاتی‌سازی — همان مجوز انتشار */
 export const assertOrgStructureVersionActivate = assertOrgStructureVersionPublish;
+
+export const resolveOrgStructureVersionWorkflowCapabilities = async (
+  prisma,
+  userId,
+  companyId,
+) => {
+  if (await isSuperAdmin(prisma, userId)) {
+    return {
+      canCreate: true,
+      canApprove: true,
+      canPublish: true,
+      canActivate: true,
+    };
+  }
+  if (await isCompanyAdmin(prisma, userId, companyId)) {
+    return {
+      canCreate: true,
+      canApprove: true,
+      canPublish: true,
+      canActivate: true,
+    };
+  }
+  const [
+    canCreate,
+    canApprove,
+    canPublish,
+  ] = await Promise.all([
+    userHasPermission(prisma, userId, companyId, PERMISSIONS.DEPARTMENTS_WRITE),
+    userHasPermission(
+      prisma,
+      userId,
+      companyId,
+      PERMISSIONS.ORG_STRUCTURE_VERSION_APPROVE,
+    ),
+    userHasPermission(
+      prisma,
+      userId,
+      companyId,
+      PERMISSIONS.ORG_STRUCTURE_VERSION_PUBLISH,
+    ),
+  ]);
+  return {
+    canCreate,
+    canApprove,
+    canPublish,
+    canActivate: canPublish,
+  };
+};

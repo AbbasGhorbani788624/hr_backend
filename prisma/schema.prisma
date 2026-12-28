@@ -122,6 +122,15 @@ enum OrgStructureVersionStatus {
 enum OrgStructureVersionSource {
   LIVE_STRUCTURE
   BASE_VERSION
+  BLANK
+  MIXED_IMPORT
+}
+
+enum OrgStructureVersionAssignmentProvenance {
+  LIVE_CAPTURE
+  BASE_COPY
+  IMPORT
+  DRAFT_CREATE
 }
 
 enum ImportanceLevel {
@@ -512,6 +521,25 @@ enum EvaluationAiRunKind {
   COMPLETENESS_REVIEW
   REALISM_REVIEW
   SYNTHESIS_REPORT
+  DEVELOPMENT_PLAN_NARRATIVE
+  DEVELOPMENT_PLAN_ACTIONS
+}
+
+enum EvaluationDevelopmentHorizon {
+  ONE_MONTH
+  ONE_TO_THREE_MONTHS
+  THREE_TO_SIX_MONTHS
+  SIX_TO_TWELVE_MONTHS
+  TWELVE_TO_TWENTY_FOUR_MONTHS
+}
+
+enum EvaluationDevelopmentPlanStatus {
+  GENERATING_NARRATIVE
+  NARRATIVE_READY
+  GENERATING_ACTIONS
+  ACTIONS_DRAFT
+  LOCKED
+  FAILED
 }
 
 enum EvaluationResultStatus {
@@ -607,6 +635,7 @@ model Company {
   jobCareerPaths         JobCareerPath[]
   positions              Position[]
   positionRelations      PositionRelation[]
+  positionJobRequirements PositionJobRequirement[]
   competencyCategories   CompetencyCategory[]
   competencies           Competency[]
   companyCompetencies    CompanyCompetency[]
@@ -644,6 +673,8 @@ model Company {
   evaluationInteractions                 EvaluationInteraction[]
   evaluationEvidence                   EvaluationEvidence[]
   evaluationAssignmentAiMessages       EvaluationAssignmentAiMessage[]
+  evaluationDevelopmentPlans             EvaluationDevelopmentPlan[]
+  evaluationDevelopmentActions           EvaluationDevelopmentAction[]
   codeSequences                          CompanyCodeSequence[]
   orgStructureVersions                   OrgStructureVersion[]
   /// نسخه‌ای که Snapshot آن روی جداول عملیاتی اعمال شده است.
@@ -1013,6 +1044,7 @@ model Job {
   careerPathsFrom      JobCareerPath[] @relation("JobCareerPathFrom")
   careerPathsTo        JobCareerPath[] @relation("JobCareerPathTo")
   structureIntervals   JobStructureInterval[]
+  positionJobRequirements PositionJobRequirement[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -1125,12 +1157,36 @@ model Position {
   entityProfiles      EntityProfile[]
   aiRuns              AiRun[]
   structureIntervals  PositionStructureInterval[]
+  positionJobRequirements PositionJobRequirement[]
 
   @@unique([id, companyId])
   @@unique([companyId, positionCode])
   @@index([companyId, status])
   @@index([departmentId, status])
   @@map("positions")
+}
+
+/// Structural position↔job interval (organizational definition). Distinct from assignment-derived links.
+model PositionJobRequirement {
+  id                   String    @id @default(uuid()) @db.Uuid
+  companyId            String    @map("company_id") @db.Uuid
+  positionId           String    @map("position_id") @db.Uuid
+  jobId                String    @map("job_id") @db.Uuid
+  isPrimary            Boolean   @default(false) @map("is_primary")
+  validFrom            DateTime  @map("valid_from") @db.Date
+  validTo              DateTime? @map("valid_to") @db.Date
+  requiredExperience   Int?      @map("required_experience")
+  allocationPercentage Decimal?  @map("allocation_percentage") @db.Decimal(10, 2)
+  description          String?   @db.Text
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  position Position @relation(fields: [positionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  job      Job      @relation(fields: [jobId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([companyId, positionId])
+  @@index([companyId, positionId, jobId, validFrom])
+  @@index([jobId])
+  @@map("position_job_requirements")
 }
 
 model PositionStructureInterval {
@@ -1381,6 +1437,7 @@ model OrgStructureVersion {
   status              OrgStructureVersionStatus @default(PROPOSED)
   source              OrgStructureVersionSource @map("source_kind")
   captureAsOfDate     DateTime                  @map("capture_as_of_date") @db.Date
+  /// اعتبار رسمی مصوبه (شروع در approve؛ پایان غیرشامل در SUPERSEDED = validFrom نسخه جایگزین)
   validFrom           DateTime?                 @map("valid_from") @db.Date
   validTo             DateTime?                 @map("valid_to") @db.Date
   resolutionReference String?                   @map("resolution_reference") @db.VarChar(200)
@@ -1392,6 +1449,8 @@ model OrgStructureVersion {
   publishedAt         DateTime?                 @map("published_at")
   operationalAppliedAt DateTime?                @map("operational_applied_at")
   baseVersionId       String?                   @map("base_version_id") @db.Uuid
+  /// Wall-clock when a LIVE_STRUCTURE capture transaction committed (conflict detection vs Live assignments).
+  liveCaptureCompletedAt DateTime?              @map("live_capture_completed_at")
 
   company     Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   createdBy   User                 @relation("OrgStructureVersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
@@ -1409,6 +1468,8 @@ model OrgStructureVersion {
   jobFamilies      OrgStructureVersionJobFamily[]
   jobLevels        OrgStructureVersionJobLevel[]
   positionJobLinks OrgStructureVersionPositionJobLink[]
+  employeePositionAssignments OrgStructureVersionEmployeePositionAssignment[]
+  employeeJobAssignments      OrgStructureVersionEmployeeJobAssignment[]
   statusHistory    OrgStructureVersionStatusHistory[]
 
   @@unique([companyId, versionNumber])
@@ -1603,6 +1664,56 @@ model OrgStructureVersionPositionJobLink {
 
   @@index([versionId])
   @@map("org_structure_version_position_job_links")
+}
+
+/// Snapshot of employee ↔ position stints (independent of Live assignment rows).
+model OrgStructureVersionEmployeePositionAssignment {
+  id                      String                                @id @default(uuid()) @db.Uuid
+  versionId               String                                @map("version_id") @db.Uuid
+  companyId               String                                @map("company_id") @db.Uuid
+  employeeId              String                                @map("employee_id") @db.Uuid
+  employeeDisplayName     String                                @map("employee_display_name")
+  employeeCode            String?                               @map("employee_code")
+  positionEntityId        String                                @map("position_entity_id") @db.Uuid
+  workDepartmentEntityId  String?                               @map("work_department_entity_id") @db.Uuid
+  assignmentType          AssignmentType                        @default(PRIMARY) @map("assignment_type")
+  isPrimary               Boolean                               @default(false) @map("is_primary")
+  startDate               DateTime                              @map("start_date") @db.Date
+  endDate                 DateTime?                             @map("end_date") @db.Date
+  status                  AssignmentStatus                      @default(ACTIVE)
+  sourceLiveAssignmentId  String?                               @map("source_live_assignment_id") @db.Uuid
+  provenance              OrgStructureVersionAssignmentProvenance @default(DRAFT_CREATE) @map("provenance")
+
+  version OrgStructureVersion @relation(fields: [versionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([versionId], map: "osv_emp_pos_asgn_version_id_idx")
+  @@index([versionId, employeeId], map: "osv_emp_pos_asgn_ver_employee_idx")
+  @@index([versionId, positionEntityId], map: "osv_emp_pos_asgn_ver_position_idx")
+  @@map("org_structure_version_employee_position_assignments")
+}
+
+/// Snapshot of employee ↔ job stints (independent of Live assignment rows).
+model OrgStructureVersionEmployeeJobAssignment {
+  id                     String                                @id @default(uuid()) @db.Uuid
+  versionId              String                                @map("version_id") @db.Uuid
+  companyId              String                                @map("company_id") @db.Uuid
+  employeeId             String                                @map("employee_id") @db.Uuid
+  employeeDisplayName    String                                @map("employee_display_name")
+  employeeCode           String?                               @map("employee_code")
+  jobEntityId            String                                @map("job_entity_id") @db.Uuid
+  isPrimary              Boolean                               @default(false) @map("is_primary")
+  startDate              DateTime                              @map("start_date") @db.Date
+  endDate                DateTime?                             @map("end_date") @db.Date
+  status                 ActiveStatus                          @default(ACTIVE)
+  sourceLiveAssignmentId String?                               @map("source_live_assignment_id") @db.Uuid
+  provenance             OrgStructureVersionAssignmentProvenance @default(DRAFT_CREATE) @map("provenance")
+
+  version OrgStructureVersion @relation(fields: [versionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([versionId], map: "osv_emp_job_asgn_version_id_idx")
+  @@index([versionId, employeeId], map: "osv_emp_job_asgn_ver_employee_idx")
+  @@index([versionId, jobEntityId], map: "osv_emp_job_asgn_ver_job_idx")
+  @@map("org_structure_version_employee_job_assignments")
 }
 
 // ============================================================
@@ -2143,6 +2254,7 @@ model User {
   evaluationAssignmentAiMessages EvaluationAssignmentAiMessage[] @relation("EvaluationAssignmentAiMessageSender")
   evaluationExternalAccessGrantsCreated EvaluationExternalAccessGrant[] @relation("EvaluationExternalAccessGrantCreatedBy")
   evaluationResultsPublished       EvaluationResult[]         @relation("EvaluationResultPublishedBy")
+  evaluationDevelopmentPlansLocked EvaluationDevelopmentPlan[] @relation("EvaluationDevelopmentPlanLockedBy")
   evaluationGoalRevisionsCreated EvaluationGoalRevision[]
   evaluationAssignmentEvaluatorGoalApprovals EvaluationAssignment[] @relation("EvaluationAssignmentEvaluatorGoalsApprovedBy")
   evaluationAssignmentAdminGoalApprovals     EvaluationAssignment[] @relation("EvaluationAssignmentAdminGoalsApprovedBy")
@@ -3030,6 +3142,7 @@ model EvaluationAssignment {
   interactions      EvaluationInteraction[]
   evidence          EvaluationEvidence[]
   assignmentAiMessages EvaluationAssignmentAiMessage[]
+  developmentPlan      EvaluationDevelopmentPlan?
 
   @@unique([id, companyId])
   @@index([companyId, cycleId, status])
@@ -3165,6 +3278,65 @@ model EvaluationAiRun {
   @@unique([id, companyId])
   @@index([companyId, assignmentId, kind])
   @@map("evaluation_ai_runs")
+}
+
+// ============================================================
+// Evaluation — individual development plan (post-final analysis)
+// ============================================================
+
+model EvaluationDevelopmentPlan {
+  id                 String                         @id @default(uuid()) @db.Uuid
+  companyId          String                         @map("company_id") @db.Uuid
+  assignmentId       String                         @map("assignment_id") @db.Uuid
+  status             EvaluationDevelopmentPlanStatus @default(GENERATING_NARRATIVE)
+  planContent        Json?                          @map("plan_content")
+  narrativeError     String?                        @map("narrative_error") @db.Text
+  actionContextNotes String?                        @map("action_context_notes") @db.Text
+  horizon            EvaluationDevelopmentHorizon?  @map("horizon")
+  narrativeAiRunId   String?                        @map("narrative_ai_run_id") @db.Uuid
+  actionsAiRunId     String?                        @map("actions_ai_run_id") @db.Uuid
+  actionsError       String?                        @map("actions_error") @db.Text
+  actionsRequestedAt DateTime?                      @map("actions_requested_at")
+  lockedAt           DateTime?                      @map("locked_at")
+  lockedByUserId     String?                        @map("locked_by") @db.Uuid
+  createdAt          DateTime                       @default(now()) @map("created_at")
+  updatedAt          DateTime                       @updatedAt @map("updated_at")
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignment EvaluationAssignment @relation(fields: [assignmentId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  lockedBy   User?                @relation("EvaluationDevelopmentPlanLockedBy", fields: [lockedByUserId], references: [id], onDelete: SetNull)
+  actions    EvaluationDevelopmentAction[]
+
+  @@unique([id, companyId])
+  @@unique([assignmentId, companyId])
+  @@index([companyId, status])
+  @@map("evaluation_development_plans")
+}
+
+model EvaluationDevelopmentAction {
+  id                   String   @id @default(uuid()) @db.Uuid
+  companyId            String   @map("company_id") @db.Uuid
+  planId               String   @map("plan_id") @db.Uuid
+  sortOrder            Int      @map("sort_order")
+  title                String
+  description          String   @db.Text
+  prerequisiteActionId String?  @map("prerequisite_action_id") @db.Uuid
+  startDate            DateTime @map("start_date") @db.Date
+  endDate              DateTime @map("end_date") @db.Date
+  progressPercent      Int      @default(0) @map("progress_percent")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  company      Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  plan         EvaluationDevelopmentPlan @relation(fields: [planId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  prerequisite EvaluationDevelopmentAction?  @relation("DevelopmentActionPrerequisite", fields: [prerequisiteActionId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+  dependents   EvaluationDevelopmentAction[] @relation("DevelopmentActionPrerequisite")
+
+  @@unique([id, companyId])
+  @@unique([companyId, planId, sortOrder])
+  @@index([companyId, planId])
+  @@index([prerequisiteActionId, companyId])
+  @@map("evaluation_development_actions")
 }
 
 model EvaluationGoal {

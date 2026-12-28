@@ -12,6 +12,30 @@ import {
   isRelationActiveOnDate,
 } from "../positions/position-relation-interval.js";
 import { loadOrgStructureVersionSnapshotContent } from "./org-structure-version.service.js";
+import { isOrgStructureSnapshotOwnedPositionRelation } from "./org-structure-position-relation-snapshot.util.js";
+import { collectSnapshotLiveBusinessCodeConflicts } from "./org-structure-version-snapshot-live-code-conflicts.service.js";
+import {
+  collectSnapshotPositionJobLinkCriticalIssues,
+  snapshotPositionJobLinkIntervalKey,
+} from "./org-structure-version-snapshot-position-job-links.validation.js";
+import { isIntervalValidOnDate } from "../shared/date-interval.js";
+import { collectSnapshotJobStructuralCriticalIssues } from "./org-structure-version-draft-job.validation.js";
+import {
+  PREFLIGHT_PHASE,
+  buildPreflightDatePolicyNotes,
+  resolveVersionPreflightStructuralDate,
+} from "./org-structure-version-preflight-effective-dates.js";
+import { assertDecreeValidFromNotFuture } from "./org-structure-version-decree-valid-from.js";
+import { detectDepartmentCycle } from "./org-structure-version-hierarchy-cycle.util.js";
+import {
+  derivePositionJobLinksFromSnapshotAssignments,
+  enrichSnapshotContentPositionJobLinks,
+} from "./derive-snapshot-position-job-links.js";
+import {
+  validateSnapshotPositionCapacity,
+  isPrimaryActivePositionOnDate,
+  isPrimaryActiveJobOnDate,
+} from "./org-structure-version-snapshot-assignments.validation.js";
 
 const personName = (person) =>
   [person?.firstName, person?.lastName].filter(Boolean).join(" ").trim() || "کارمند";
@@ -20,35 +44,7 @@ const push = (bucket, item) => {
   bucket.push(item);
 };
 
-const detectDepartmentCycle = (departments) => {
-  const byId = new Map(departments.map((row) => [row.entityId, row.parentEntityId]));
-  const visiting = new Set();
-  const done = new Set();
-
-  const visit = (id) => {
-    if (done.has(id)) {
-      return false;
-    }
-    if (visiting.has(id)) {
-      return true;
-    }
-    visiting.add(id);
-    const parent = byId.get(id);
-    if (parent && byId.has(parent) && visit(parent)) {
-      return true;
-    }
-    visiting.delete(id);
-    done.add(id);
-    return false;
-  };
-
-  for (const id of byId.keys()) {
-    if (visit(id)) {
-      return true;
-    }
-  }
-  return false;
-};
+export { detectDepartmentCycle } from "./org-structure-version-hierarchy-cycle.util.js";
 
 /**
  * Snapshot rows where one child has multiple distinct operational primary MANAGERIAL parents at asOfDate.
@@ -198,7 +194,45 @@ export const buildApplyPlan = (content, liveApplyContext) => {
         activeRelationIdsOnEffectiveDate,
         snapRelationIds,
       ),
+      policyNote:
+        "فقط روابط MANAGERIAL اصلی (primary) تحت مالکیت Snapshot هستند؛ REPORTING/SUPERVISORY بسته نمی‌شوند.",
     },
+    positionJobLinks: buildPositionJobLinksApplyPlan(
+      content,
+      liveApplyContext?.positionJobRequirements ?? [],
+    ),
+  };
+};
+
+const buildPositionJobLinksApplyPlan = (content, liveRequirements) => {
+  const links = content.positionJobLinks ?? [];
+  const snapshotKeys = new Set(links.map((row) => snapshotPositionJobLinkIntervalKey(row)));
+  const pairsInSnapshot = new Set(
+    links.map((row) => `${row.positionEntityId}\0${row.jobEntityId}`),
+  );
+
+  let close = 0;
+  for (const live of liveRequirements) {
+    const pairKey = `${live.positionId}\0${live.jobId}`;
+    if (!pairsInSnapshot.has(pairKey)) {
+      continue;
+    }
+    const liveKey = [
+      live.positionId,
+      live.jobId,
+      live.validFrom,
+      live.validTo ?? "",
+    ].join("\0");
+    if (!snapshotKeys.has(liveKey) && live.activeOnEffectiveDate) {
+      close += 1;
+    }
+  }
+
+  return {
+    upsert: links.length,
+    close,
+    policyNote:
+      "پیوندهای ساختاری پست–شغل در جدول position_job_requirements؛ فقط جفت‌های موجود در Snapshot مدیریت می‌شوند.",
   };
 };
 
@@ -209,13 +243,25 @@ export const runOrgStructurePublishPreflight = async (
   prisma,
   { companyId, versionId, effectiveFrom, content: contentInput = null },
 ) => {
-  const content =
+  const contentRaw =
     contentInput ??
     (await loadOrgStructureVersionSnapshotContent(prisma, { companyId, versionId }));
 
   const critical = [];
   const warnings = [];
-  const effectiveDate = toDateOnly(effectiveFrom ?? new Date());
+  if (effectiveFrom == null) {
+    throw createError(
+      "تاریخ مؤثر preflight باید صریحاً مشخص شود (بدون پیش‌فرض خاموش به امروز)",
+      500,
+      "ORG_STRUCTURE_PREFLIGHT_MISSING_EFFECTIVE_FROM",
+    );
+  }
+  const effectiveDate = toDateOnly(effectiveFrom);
+  const content = enrichSnapshotContentPositionJobLinks(contentRaw, {
+    asOfDate: effectiveDate,
+  });
+  const snapshotHasAssignmentRows =
+    (content.employeePositionAssignments ?? []).length > 0;
 
   const positionByEntityId = new Map(content.positions.map((row) => [row.entityId, row]));
   const jobByEntityId = new Map(content.jobs.map((row) => [row.entityId, row]));
@@ -233,6 +279,26 @@ export const runOrgStructurePublishPreflight = async (
       severity: "critical",
       message: "سلسله‌مراتب واحدها در Snapshot دارای چرخه است.",
     });
+  }
+
+  for (const jobIssue of collectSnapshotJobStructuralCriticalIssues(content)) {
+    push(critical, jobIssue);
+  }
+
+  for (const linkIssue of collectSnapshotPositionJobLinkCriticalIssues(content, {
+    asOfDate: effectiveDate,
+    positionByEntityId,
+    jobByEntityId,
+  })) {
+    push(critical, linkIssue);
+  }
+
+  for (const codeConflict of await collectSnapshotLiveBusinessCodeConflicts(
+    prisma,
+    companyId,
+    content,
+  )) {
+    push(critical, codeConflict);
   }
 
   if (detectOperationalManagerialCycle(content.positionRelations, effectiveDate)) {
@@ -367,6 +433,7 @@ export const runOrgStructurePublishPreflight = async (
     liveApplyIds,
     liveJobLevelIds,
     derivedLinks,
+    positionJobRequirementRows,
   ] = await Promise.all([
     prisma.employeePositionAssignment.findMany({
       where: {
@@ -378,8 +445,10 @@ export const runOrgStructurePublishPreflight = async (
       select: {
         id: true,
         positionId: true,
+        employeeId: true,
         employee: {
           select: {
+            id: true,
             employeeCode: true,
             person: { select: { firstName: true, lastName: true } },
           },
@@ -392,8 +461,10 @@ export const runOrgStructurePublishPreflight = async (
       select: {
         id: true,
         jobId: true,
+        employeeId: true,
         employee: {
           select: {
+            id: true,
             employeeCode: true,
             person: { select: { firstName: true, lastName: true } },
           },
@@ -428,7 +499,14 @@ export const runOrgStructurePublishPreflight = async (
       }),
       prisma.positionRelation.findMany({
         where: { companyId },
-        select: { id: true, startDate: true, endDate: true, status: true },
+        select: {
+          id: true,
+          relationType: true,
+          isPrimary: true,
+          startDate: true,
+          endDate: true,
+          status: true,
+        },
       }),
     ]).then(
       ([
@@ -445,6 +523,7 @@ export const runOrgStructurePublishPreflight = async (
         activeDepartmentIds: departments.map((row) => row.id),
         activePositionIds: positions.map((row) => row.id),
         activeRelationIdsOnEffectiveDate: positionRelations
+          .filter((row) => isOrgStructureSnapshotOwnedPositionRelation(row))
           .filter((row) => isRelationActiveOnDate(row, effectiveDate))
           .map((row) => row.id),
       }),
@@ -454,6 +533,16 @@ export const runOrgStructurePublishPreflight = async (
       select: { id: true },
     }).then((rows) => rows.map((row) => row.id)),
     listDerivedPositionJobLinks(prisma, { companyId, asOfDate: effectiveDate }),
+    prisma.positionJobRequirement.findMany({
+      where: { companyId },
+      select: {
+        id: true,
+        positionId: true,
+        jobId: true,
+        validFrom: true,
+        validTo: true,
+      },
+    }),
   ]);
 
   const primaryCountByPosition = new Map();
@@ -550,17 +639,24 @@ export const runOrgStructurePublishPreflight = async (
     }
   }
 
-  for (const pos of content.positions) {
-    const assigned = primaryCountByPosition.get(pos.entityId) ?? 0;
-    if (pos.status === "ACTIVE" && assigned > pos.capacity) {
-      push(critical, {
-        kind: "POSITION_CAPACITY_EXCEEDED",
-        severity: "critical",
-        positionTitle: pos.title,
-        capacity: pos.capacity,
-        activeAssignments: assigned,
-        message: `پست «${pos.title}»: ${assigned} انتساب فعال PRIMARY بیش از ظرفیت Snapshot (${pos.capacity}) است.`,
-      });
+  if (snapshotHasAssignmentRows) {
+    validateSnapshotPositionCapacity(content, { asOfDate: effectiveDate }, {
+      critical,
+      push,
+    });
+  } else {
+    for (const pos of content.positions) {
+      const assigned = primaryCountByPosition.get(pos.entityId) ?? 0;
+      if (pos.status === "ACTIVE" && assigned > pos.capacity) {
+        push(critical, {
+          kind: "POSITION_CAPACITY_EXCEEDED",
+          severity: "critical",
+          positionTitle: pos.title,
+          capacity: pos.capacity,
+          activeAssignments: assigned,
+          message: `پست «${pos.title}»: ${assigned} انتساب فعال PRIMARY بیش از ظرفیت Snapshot (${pos.capacity}) است.`,
+        });
+      }
     }
   }
 
@@ -573,19 +669,111 @@ export const runOrgStructurePublishPreflight = async (
     derivedLinks.map((row) => linkKey(row.positionId, row.jobId)),
   );
 
-  for (const key of derivedSet) {
-    if (!snapLinkSet.has(key)) {
-      const [positionId, jobId] = key.split("\0");
-      const pos = positionByEntityId.get(positionId);
-      const job = jobByEntityId.get(jobId);
-      push(warnings, {
-        kind: "POSITION_JOB_LINK_NOT_IN_SNAPSHOT",
-        severity: "warning",
-        positionTitle: pos?.title ?? positionId,
-        jobTitle: job?.title ?? jobId,
-        message:
-          "پیوند مشتق‌شده پست–شغل از انتساب‌های فعلی با Snapshot مطابقت ندارد (انتساب‌ها تغییر نمی‌کنند).",
-      });
+  if (snapshotHasAssignmentRows) {
+    const snapshotDerivedSet = new Set(
+      derivePositionJobLinksFromSnapshotAssignments(content, {
+        asOfDate: effectiveDate,
+      }).map((row) => linkKey(row.positionEntityId, row.jobEntityId)),
+    );
+    for (const key of derivedSet) {
+      if (!snapshotDerivedSet.has(key)) {
+        const [positionId, jobId] = key.split("\0");
+        const pos = positionByEntityId.get(positionId);
+        const job = jobByEntityId.get(jobId);
+        push(warnings, {
+          kind: "LIVE_DERIVED_LINK_NOT_IN_SNAPSHOT_ASSIGNMENTS",
+          severity: "warning",
+          positionTitle: pos?.title ?? positionId,
+          jobTitle: job?.title ?? jobId,
+          message:
+            "پیوند مشتق‌شده Live با انتساب‌های Snapshot در تاریخ مؤثر هم‌خوان نیست؛ عملیاتی‌سازی پیوندهای ساختاری را از Snapshot اعمال می‌کند.",
+        });
+      }
+    }
+    for (const key of snapshotDerivedSet) {
+      if (!derivedSet.has(key)) {
+        const [positionId, jobId] = key.split("\0");
+        const pos = positionByEntityId.get(positionId);
+        const job = jobByEntityId.get(jobId);
+        push(warnings, {
+          kind: "SNAPSHOT_ASSIGNMENT_LINK_WILL_APPLY",
+          severity: "warning",
+          positionTitle: pos?.title ?? positionId,
+          jobTitle: job?.title ?? jobId,
+          message:
+            "پیوند پست–شغل از انتساب Snapshot پس از عملیاتی‌سازی در Live ایجاد/به‌روز می‌شود.",
+        });
+      }
+    }
+
+    const livePosByEmployee = new Map(
+      positionAssignments.map((row) => [row.employeeId, row]),
+    );
+    const liveJobByEmployee = new Map(
+      jobAssignments.map((row) => [row.employeeId, row]),
+    );
+    const snapEmployees = new Set([
+      ...(content.employeePositionAssignments ?? []).map((row) => row.employeeId),
+      ...(content.employeeJobAssignments ?? []).map((row) => row.employeeId),
+    ]);
+    for (const employeeId of snapEmployees) {
+      const snapJob = (content.employeeJobAssignments ?? []).find(
+        (row) =>
+          row.employeeId === employeeId &&
+          isPrimaryActiveJobOnDate(row, effectiveDate),
+      );
+      const snapPosForEmployee = (content.employeePositionAssignments ?? []).find(
+        (row) =>
+          row.employeeId === employeeId &&
+          isPrimaryActivePositionOnDate(row, effectiveDate),
+      );
+      const livePos = livePosByEmployee.get(employeeId);
+      const liveJob = liveJobByEmployee.get(employeeId);
+
+      if (
+        snapPosForEmployee &&
+        (!livePos || livePos.positionId !== snapPosForEmployee.positionEntityId)
+      ) {
+        const label =
+          snapPosForEmployee.employeeDisplayName?.trim() ||
+          personName(livePos?.employee?.person);
+        push(warnings, {
+          kind: "ACTIVATE_WILL_RECONCILE_POSITION_ASSIGNMENT",
+          severity: "warning",
+          employeeName: label,
+          positionTitle:
+            positionByEntityId.get(snapPosForEmployee.positionEntityId)?.title ??
+            snapPosForEmployee.positionEntityId,
+          message: `${label}: انتساب پست Live با Snapshot در تاریخ مؤثر فرق دارد؛ عملیاتی‌سازی آن را هم‌تراز می‌کند.`,
+        });
+      }
+      if (snapJob && (!liveJob || liveJob.jobId !== snapJob.jobEntityId)) {
+        const label =
+          snapJob.employeeDisplayName?.trim() || personName(liveJob?.employee?.person);
+        push(warnings, {
+          kind: "ACTIVATE_WILL_RECONCILE_JOB_ASSIGNMENT",
+          severity: "warning",
+          employeeName: label,
+          jobTitle: jobByEntityId.get(snapJob.jobEntityId)?.title ?? snapJob.jobEntityId,
+          message: `${label}: انتساب شغل Live با Snapshot در تاریخ مؤثر فرق دارد؛ عملیاتی‌سازی آن را هم‌تراز می‌کند.`,
+        });
+      }
+    }
+  } else {
+    for (const key of derivedSet) {
+      if (!snapLinkSet.has(key)) {
+        const [positionId, jobId] = key.split("\0");
+        const pos = positionByEntityId.get(positionId);
+        const job = jobByEntityId.get(jobId);
+        push(warnings, {
+          kind: "POSITION_JOB_LINK_NOT_IN_SNAPSHOT",
+          severity: "warning",
+          positionTitle: pos?.title ?? positionId,
+          jobTitle: job?.title ?? jobId,
+          message:
+            "پیوند مشتق‌شده پست–شغل از انتساب‌های فعلی با Snapshot مطابقت ندارد (انتساب‌ها تغییر نمی‌کنند).",
+        });
+      }
     }
   }
 
@@ -619,6 +807,13 @@ export const runOrgStructurePublishPreflight = async (
   const applyPlan = buildApplyPlan(content, {
     liveJobLevelIds,
     ...liveApplyIds,
+    positionJobRequirements: positionJobRequirementRows.map((row) => ({
+      positionId: row.positionId,
+      jobId: row.jobId,
+      validFrom: toDateOnly(row.validFrom),
+      validTo: row.validTo ? toDateOnly(row.validTo) : null,
+      activeOnEffectiveDate: isIntervalValidOnDate(row, effectiveDate),
+    })),
   });
 
   return {
@@ -666,35 +861,71 @@ export const getOrgStructureActivatePreflight = async (
     );
   }
 
-  const structuralEffectiveFrom = parseDate(calendarTodayIso());
+  if (version.validFrom) {
+    assertDecreeValidFromNotFuture(version.validFrom);
+  }
+
   const content = await loadOrgStructureVersionSnapshotContent(prisma, {
     companyId,
     versionId,
   });
 
+  const activationStructural = resolveVersionPreflightStructuralDate(version, {
+    phase: PREFLIGHT_PHASE.ACTIVATE,
+  });
+
   const preflight = await runOrgStructurePublishPreflight(prisma, {
     companyId,
     versionId,
-    effectiveFrom: structuralEffectiveFrom,
+    effectiveFrom: activationStructural.date,
     content,
   });
 
-  const structuralEffectiveFromIso = calendarTodayIso();
+  const versionValidFromIso = version.validFrom ? toDateOnly(version.validFrom) : null;
+  const effectiveDatePolicy = buildPreflightDatePolicyNotes({
+    draftStructural: activationStructural,
+    activationStructural,
+    versionValidFromIso,
+  });
+
   return {
     version: {
       id: version.id,
       versionNumber: version.versionNumber,
       title: version.title,
       status: version.status,
-      validFrom: version.validFrom ? toDateOnly(version.validFrom) : null,
+      validFrom: versionValidFromIso,
     },
     preflightPhase: "ACTIVATE",
-    structuralEffectiveFrom: structuralEffectiveFromIso,
+    structuralEffectiveFrom: activationStructural.dateIso,
+    structuralEffectiveFromSource: activationStructural.source,
+    effectiveDatePolicy,
     applyPlanScope:
       "برنامه اعمال بر اساس تاریخ جاری (روز فعال‌سازی) محاسبه شده؛ این پیش‌پرواز مرجع نهایی قبل از Apply است.",
     ...preflight,
-    applyEffectiveAsOf: structuralEffectiveFromIso,
+    applyEffectiveAsOf: activationStructural.dateIso,
   };
+};
+
+/**
+ * پیش‌پرواز انتشار (همان محاسبهٔ داخل تراکنش publish — بدون کش UI).
+ */
+export const runPublishPreflightForOrgStructureVersion = async (
+  prismaOrTx,
+  { companyId, versionId, effectiveFrom, content: contentInput = null },
+) => {
+  const content =
+    contentInput ??
+    (await loadOrgStructureVersionSnapshotContent(prismaOrTx, {
+      companyId,
+      versionId,
+    }));
+  return runOrgStructurePublishPreflight(prismaOrTx, {
+    companyId,
+    versionId,
+    effectiveFrom,
+    content,
+  });
 };
 
 export const getOrgStructurePublishPreflight = async (
@@ -734,19 +965,28 @@ export const getOrgStructurePublishPreflight = async (
     );
   }
 
-  const content = await loadOrgStructureVersionSnapshotContent(prisma, {
-    companyId,
-    versionId,
+  assertDecreeValidFromNotFuture(version.validFrom);
+
+  const publishStructural = resolveVersionPreflightStructuralDate(version, {
+    phase: PREFLIGHT_PHASE.PUBLISH,
   });
 
-  const preflight = await runOrgStructurePublishPreflight(prisma, {
+  const preflight = await runPublishPreflightForOrgStructureVersion(prisma, {
     companyId,
     versionId,
-    effectiveFrom: parseDate(version.validFrom),
-    content,
+    effectiveFrom: publishStructural.date,
   });
 
   const versionValidFromIso = toDateOnly(version.validFrom);
+  const activationStructural = resolveVersionPreflightStructuralDate(version, {
+    phase: PREFLIGHT_PHASE.ACTIVATE,
+  });
+  const effectiveDatePolicy = buildPreflightDatePolicyNotes({
+    draftStructural: publishStructural,
+    activationStructural,
+    versionValidFromIso,
+  });
+
   return {
     version: {
       id: version.id,
@@ -756,12 +996,14 @@ export const getOrgStructurePublishPreflight = async (
       validFrom: versionValidFromIso,
     },
     preflightPhase: "PUBLISH",
+    structuralEffectiveFrom: publishStructural.dateIso,
+    structuralEffectiveFromSource: publishStructural.source,
+    effectiveDatePolicy,
     applyPlanScope:
-      versionValidFromIso > calendarTodayIso()
-        ? "برآورد برنامه اعمال بر اساس تاریخ اثر مصوبه. هنگام فعال‌سازی عملیاتی، پیش‌پرواز مجدد با تاریخ جاری اجرا می‌شود و نتیجه ممکن است متفاوت باشد."
-        : "برآورد برنامه اعمال بر اساس تاریخ اثر مصوبه نسخه. اجرای واقعی هنگام فعال‌سازی با تاریخ جاری و پیش‌پرواز عملیاتی انجام می‌شود.",
+      "پیش‌پرواز انتشار و عملیاتی‌سازی هر دو برنامه اعمال را بر اساس روز جاری تقویم (همان تاریخ Apply) محاسبه می‌کنند؛ تاریخ مصوبه فقط متادیتای decree است.",
     ...preflight,
-    applyEffectiveAsOf: versionValidFromIso,
+    applyEffectiveAsOf: publishStructural.dateIso,
+    decreeValidFrom: versionValidFromIso,
   };
 };
 

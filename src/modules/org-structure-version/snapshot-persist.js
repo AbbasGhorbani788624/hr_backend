@@ -9,11 +9,10 @@ const parseSnapshotDate = (value) => {
   return parseDate(value);
 };
 
-export const persistOrgStructureSnapshot = async (
+export const appendOrgStructureSnapshotPartial = async (
   tx,
-  { companyId, versionId, payload, versionStatus = "PROPOSED" },
+  { companyId, versionId, payload },
 ) => {
-  assertOrgStructureVersionSnapshotWritable(versionStatus);
   const {
     orgLevels,
     departments,
@@ -23,6 +22,8 @@ export const persistOrgStructureSnapshot = async (
     jobLevels,
     jobs,
     positionJobLinks,
+    employeePositionAssignments = [],
+    employeeJobAssignments = [],
   } = payload;
 
   if (orgLevels.length > 0) {
@@ -181,4 +182,54 @@ export const persistOrgStructureSnapshot = async (
       })),
     });
   }
+
+  if (employeePositionAssignments.length > 0) {
+    await tx.orgStructureVersionEmployeePositionAssignment.createMany({
+      data: employeePositionAssignments.map((row) => ({
+        id: randomUUID(),
+        versionId,
+        companyId,
+        employeeId: row.employeeId,
+        employeeDisplayName: row.employeeDisplayName,
+        employeeCode: row.employeeCode ?? null,
+        positionEntityId: row.positionEntityId,
+        workDepartmentEntityId: row.workDepartmentEntityId ?? null,
+        assignmentType: row.assignmentType ?? "PRIMARY",
+        isPrimary: row.isPrimary === true,
+        startDate: parseSnapshotDate(row.startDate),
+        endDate: parseSnapshotDate(row.endDate),
+        status: row.status ?? "ACTIVE",
+        sourceLiveAssignmentId: row.sourceLiveAssignmentId ?? null,
+        provenance: row.provenance ?? "DRAFT_CREATE",
+      })),
+    });
+  }
+
+  if (employeeJobAssignments.length > 0) {
+    await tx.orgStructureVersionEmployeeJobAssignment.createMany({
+      data: employeeJobAssignments.map((row) => ({
+        id: randomUUID(),
+        versionId,
+        companyId,
+        employeeId: row.employeeId,
+        employeeDisplayName: row.employeeDisplayName,
+        employeeCode: row.employeeCode ?? null,
+        jobEntityId: row.jobEntityId,
+        isPrimary: row.isPrimary === true,
+        startDate: parseSnapshotDate(row.startDate),
+        endDate: parseSnapshotDate(row.endDate),
+        status: row.status ?? "ACTIVE",
+        sourceLiveAssignmentId: row.sourceLiveAssignmentId ?? null,
+        provenance: row.provenance ?? "DRAFT_CREATE",
+      })),
+    });
+  }
+};
+
+export const persistOrgStructureSnapshot = async (
+  tx,
+  { companyId, versionId, payload, versionStatus = "PROPOSED" },
+) => {
+  assertOrgStructureVersionSnapshotWritable(versionStatus);
+  await appendOrgStructureSnapshotPartial(tx, { companyId, versionId, payload });
 };

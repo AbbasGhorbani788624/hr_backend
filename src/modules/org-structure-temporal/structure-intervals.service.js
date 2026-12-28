@@ -143,19 +143,18 @@ export const findIntervalOnDate = async (
   return rows[0] ?? null;
 };
 
-const pickRowsValidOnDate = (rows, asOfDate) => {
+/** @param {string} entityIdField — primary id for this interval row (e.g. positionId, not departmentId). */
+const pickRowsValidOnDate = (rows, asOfDate, entityIdField) => {
   const asOf = toDateOnly(asOfDate);
   const byEntity = new Map();
   for (const row of rows) {
     if (!isIntervalValidOnDate(row, asOf)) {
       continue;
     }
-    const entityKey = row.departmentId
-      ?? row.positionId
-      ?? row.jobId
-      ?? row.jobFamilyId
-      ?? row.jobLevelId
-      ?? row.levelId;
+    const entityKey = row[entityIdField];
+    if (entityKey == null || entityKey === "") {
+      continue;
+    }
     const existing = byEntity.get(entityKey);
     if (!existing || toDateOnly(row.validFrom) > toDateOnly(existing.validFrom)) {
       byEntity.set(entityKey, row);
@@ -172,7 +171,7 @@ export const listDepartmentIntervalsOnDate = async (
     where: { companyId },
     orderBy: [{ departmentId: "asc" }, { validFrom: "desc" }],
   });
-  let picked = pickRowsValidOnDate(rows, asOfDate);
+  let picked = pickRowsValidOnDate(rows, asOfDate, "departmentId");
   if (statusFilter) {
     picked = picked.filter((row) => row.status === statusFilter);
   }
@@ -187,7 +186,7 @@ export const listPositionIntervalsOnDate = async (
     where: { companyId },
     orderBy: [{ positionId: "asc" }, { validFrom: "desc" }],
   });
-  let picked = pickRowsValidOnDate(rows, asOfDate);
+  let picked = pickRowsValidOnDate(rows, asOfDate, "positionId");
   if (statusFilter) {
     picked = picked.filter((row) => row.status === statusFilter);
   }
@@ -202,7 +201,7 @@ export const listJobIntervalsOnDate = async (
     where: { companyId },
     orderBy: [{ jobId: "asc" }, { validFrom: "desc" }],
   });
-  let picked = pickRowsValidOnDate(rows, asOfDate);
+  let picked = pickRowsValidOnDate(rows, asOfDate, "jobId");
   if (statusFilter) {
     picked = picked.filter((row) => row.status === statusFilter);
   }
@@ -217,7 +216,7 @@ export const listOrgLevelIntervalsOnDate = async (
     where: { companyId },
     orderBy: [{ levelId: "asc" }, { validFrom: "desc" }],
   });
-  return pickRowsValidOnDate(rows, asOfDate);
+  return pickRowsValidOnDate(rows, asOfDate, "levelId");
 };
 
 export const departmentIntervalSnapshot = (department) => ({

@@ -1,5 +1,6 @@
 import { createError } from "../../errors/error.js";
-import { parseDate } from "../../utils/dates.js";
+import { assertValidIntervalBounds } from "../shared/date-interval.js";
+import { calendarTodayIso, parseDate } from "../../utils/dates.js";
 import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
 import { auditOrgStructureLifecycle } from "../org-structure-lifecycle/org-structure-audit.js";
 import {
@@ -15,6 +16,12 @@ import {
   recordOrgStructureVersionStatusChange,
   listOrgStructureVersionStatusHistory,
 } from "./org-structure-version-status-history.js";
+import {
+  assertPublishPreflightAllowsPublish,
+  runPublishPreflightForOrgStructureVersion,
+} from "./org-structure-version-publish-preflight.service.js";
+import { supersedePriorPublishedOrgStructureVersions } from "./org-structure-version-supersede.service.js";
+import { assertDecreeValidFromNotFuture } from "./org-structure-version-decree-valid-from.js";
 
 const versionWorkflowSelect = {
   id: true,
@@ -85,6 +92,7 @@ export const approveOrgStructureVersion = async (
 
   const effectiveFromDate = parseDate(effectiveFrom);
   assertValidIntervalBounds({ validFrom: effectiveFromDate, validTo: null });
+  assertDecreeValidFromNotFuture(effectiveFromDate);
 
   return prisma.$transaction(async (tx) => {
     const current = await tx.orgStructureVersion.findFirst({
@@ -219,9 +227,28 @@ export const publishOrgStructureVersion = async (
         );
       }
 
+      assertDecreeValidFromNotFuture(version.validFrom);
+
+      const effectiveFromDate = parseDate(version.validFrom);
       const newValidFrom = toDateOnly(version.validFrom);
       const publishedAt = new Date();
       const previousOperationalId = company.operationalOrgStructureVersionId;
+
+      const operationalPreflightDate = parseDate(calendarTodayIso());
+      const preflight = await runPublishPreflightForOrgStructureVersion(tx, {
+        companyId,
+        versionId,
+        effectiveFrom: operationalPreflightDate,
+      });
+      assertPublishPreflightAllowsPublish(preflight);
+
+      const previousPublishedId = company.publishedOrgStructureVersionId;
+      const supersededVersions = await supersedePriorPublishedOrgStructureVersions(tx, {
+        companyId,
+        publishingVersionId: versionId,
+        supersededByValidFrom: effectiveFromDate,
+        actorUserId,
+      });
 
       const published = await tx.orgStructureVersion.update({
         where: { id: versionId },
@@ -247,6 +274,13 @@ export const publishOrgStructureVersion = async (
           publishedAt: publishedAt.toISOString(),
           effectiveFrom: newValidFrom,
           previousOperationalVersionId: previousOperationalId,
+          previousPublishedVersionId: previousPublishedId,
+          supersededVersionIds: supersededVersions.map((row) => row.id),
+          preflightPhase: "PUBLISH",
+          applyEffectiveAsOf: preflight.applyEffectiveAsOf ?? newValidFrom,
+          preflightWarnings: preflight.warnings ?? [],
+          applyPlan: preflight.applyPlan ?? null,
+          snapshotSummary: preflight.snapshotSummary ?? null,
         },
       });
 
@@ -271,6 +305,16 @@ export const publishOrgStructureVersion = async (
           company.operationalOrgStructureVersionId === versionId,
         effectiveFrom: newValidFrom,
         previousOperationalVersionId: previousOperationalId,
+        previousPublishedVersionId: previousPublishedId,
+        supersededVersions,
+        publishPreflight: {
+          preflightPhase: "PUBLISH",
+          applyEffectiveAsOf: preflight.applyEffectiveAsOf ?? newValidFrom,
+          warnings: preflight.warnings ?? [],
+          hasBlockingConflicts: false,
+          applyPlan: preflight.applyPlan ?? null,
+          snapshotSummary: preflight.snapshotSummary ?? null,
+        },
       };
     },
     { isolationLevel: "Serializable" },

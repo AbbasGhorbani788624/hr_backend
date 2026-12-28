@@ -1,0 +1,331 @@
+{
+  "meta": {
+    "startedAt": "2026-12-27T09:03:47.537Z",
+    "companyId": "d59904f7-7abb-482d-907c-a5eecb7bebd1",
+    "planPath": "gozaresh-backfill-plan.json",
+    "validFrom": "2026-12-26",
+    "completedAt": "2026-12-27T09:03:48.113Z",
+    "success": true
+  },
+  "preflight": {
+    "liveActiveDepartments": 24,
+    "liveActivePositions": 22,
+    "existingDepartmentIntervals": 0,
+    "existingPositionIntervals": 0,
+    "managerialRelationsBefore": 20,
+    "overviewActorUserId": "11488d6b-1ea8-4d01-a8d0-841c03bcea1a"
+  },
+  "execution": {
+    "inserted": 46,
+    "skipped": 0,
+    "validationFailures": 0,
+    "log": [
+      {
+        "type": "department",
+        "id": "6eb6dc88-69f2-4160-83dd-20add6925a16",
+        "action": "inserted",
+        "intervalId": "b6014a8d-52e5-41b0-873e-af29c53bb547"
+      },
+      {
+        "type": "department",
+        "id": "cc85050a-a444-47f2-a67f-f651c1350066",
+        "action": "inserted",
+        "intervalId": "c2c4f88d-04d3-41fd-ae85-ad1703433660"
+      },
+      {
+        "type": "department",
+        "id": "455292aa-2c07-4110-b7b0-2d44fff7a778",
+        "action": "inserted",
+        "intervalId": "5e554fe9-1cc3-4913-999a-b9f9e69b7598"
+      },
+      {
+        "type": "department",
+        "id": "d99566ea-ebc4-4ed2-b977-122979d68518",
+        "action": "inserted",
+        "intervalId": "884c9041-4473-4e94-802e-e2aec1c779ce"
+      },
+      {
+        "type": "department",
+        "id": "b203750f-9bce-4d9d-9cf3-368d8fe1cdd3",
+        "action": "inserted",
+        "intervalId": "deb48859-cc2c-413b-a471-eebcd3a5f703"
+      },
+      {
+        "type": "department",
+        "id": "276c5204-4d27-4ddd-87bf-612d278237a6",
+        "action": "inserted",
+        "intervalId": "47284beb-6e71-41b7-b89a-2009ae052e02"
+      },
+      {
+        "type": "department",
+        "id": "466d462b-e66b-402d-adea-ac254ab6dbe2",
+        "action": "inserted",
+        "intervalId": "6b15c854-8c61-410d-a889-30f49e28ff44"
+      },
+      {
+        "type": "department",
+        "id": "5c184bb9-4cd5-4b26-9ecd-5f29e2720667",
+        "action": "inserted",
+        "intervalId": "3d92ebaf-73c0-46ad-93e7-45eb1b988a54"
+      },
+      {
+        "type": "department",
+        "id": "26797c4f-21b9-460a-9160-db2046cdec2f",
+        "action": "inserted",
+        "intervalId": "a7c300b8-67d7-4ea9-b293-9522a509da31"
+      },
+      {
+        "type": "department",
+        "id": "253d46da-456d-4a64-b02d-1ebe5320a227",
+        "action": "inserted",
+        "intervalId": "244c9cbd-8b68-4ae0-821d-a648c7e5b0f6"
+      },
+      {
+        "type": "department",
+        "id": "abd5774b-2d9f-4251-b0ae-c4f48650e006",
+        "action": "inserted",
+        "intervalId": "402fcf17-1816-460d-ae15-06428ff2963f"
+      },
+      {
+        "type": "department",
+        "id": "165e962b-9023-4dd7-af23-92b7cd7d925c",
+        "action": "inserted",
+        "intervalId": "c3b60077-3176-4c68-9dcb-a0d6365d6092"
+      },
+      {
+        "type": "department",
+        "id": "02cf180d-9aed-487d-b1e6-72aa79af00f0",
+        "action": "inserted",
+        "intervalId": "ab831140-5404-4235-9f82-bbbb6f92356c"
+      },
+      {
+        "type": "department",
+        "id": "ffb753ea-52da-4a4f-b7bd-c8485fcb25c2",
+        "action": "inserted",
+        "intervalId": "bcf72bc9-dd73-49a7-9f6f-e9c35d1e4986"
+      },
+      {
+        "type": "department",
+        "id": "a27c1a3b-411e-4636-8f31-3ed83b01a57f",
+        "action": "inserted",
+        "intervalId": "7dcd309b-c189-441c-b990-2c1e6bff70d2"
+      },
+      {
+        "type": "department",
+        "id": "e1a14a95-d065-4353-94ef-3f754cba5f2f",
+        "action": "inserted",
+        "intervalId": "c6dcef3b-428f-4d3a-980a-9ec764925063"
+      },
+      {
+        "type": "department",
+        "id": "9d3d55c9-e585-4716-97a2-71e918926c4e",
+        "action": "inserted",
+        "intervalId": "1d94ccb2-e70c-4ecc-9c84-762cdab0ddfd"
+      },
+      {
+        "type": "department",
+        "id": "4e105d2f-9ba2-47ac-afcb-5d0c2b317d68",
+        "action": "inserted",
+        "intervalId": "b441ca76-3143-48a3-9509-58ae120a8d8b"
+      },
+      {
+        "type": "department",
+        "id": "8c43d74e-1b52-4bf6-8c37-966b8756ee9f",
+        "action": "inserted",
+        "intervalId": "c809a834-5eef-415d-a09c-92a8bc3e6a86"
+      },
+      {
+        "type": "department",
+        "id": "cb46f33b-ff7a-432f-883e-5db8875cff83",
+        "action": "inserted",
+        "intervalId": "70fcd248-6aaf-49ef-be5e-bae6fcf8079d"
+      },
+      {
+        "type": "department",
+        "id": "c07d4751-fc69-4aa0-b839-3fbc2f225558",
+        "action": "inserted",
+        "intervalId": "4da8bbf8-386c-48f7-883f-60404ec86bc0"
+      },
+      {
+        "type": "department",
+        "id": "21712259-c1ac-4b21-a99b-5ad11b587cd6",
+        "action": "inserted",
+        "intervalId": "625320e7-59ca-453d-af55-11ad8513c3ab"
+      },
+      {
+        "type": "department",
+        "id": "b5ce9445-923f-4f4c-b1ca-9410041ebebf",
+        "action": "inserted",
+        "intervalId": "7ae0bd2c-936a-47ed-8280-812ab552bb5e"
+      },
+      {
+        "type": "department",
+        "id": "0a135e38-fc43-411f-a8ca-22ff8724a827",
+        "action": "inserted",
+        "intervalId": "e7a95b9a-d64e-478a-ac8b-8ce351196fbb"
+      },
+      {
+        "type": "position",
+        "id": "a96be505-3970-493c-9023-7d1bfa61527d",
+        "action": "inserted",
+        "intervalId": "8d0eee14-3257-42d3-8686-3521e33b9b8d"
+      },
+      {
+        "type": "position",
+        "id": "75142183-1068-4bff-8145-d9bc5ab946a6",
+        "action": "inserted",
+        "intervalId": "7df69c41-1ee9-49aa-86b0-635ef568e480"
+      },
+      {
+        "type": "position",
+        "id": "d34a2183-a9e5-49b6-98ee-3d8feb7b04df",
+        "action": "inserted",
+        "intervalId": "32ad03bb-faaf-4ad6-aaa3-81bf22c5c635"
+      },
+      {
+        "type": "position",
+        "id": "7bcb01e5-acfc-4e0a-919f-f949e9f98a94",
+        "action": "inserted",
+        "intervalId": "12dc4876-f1b3-4eb2-acc3-63f022ca3f31"
+      },
+      {
+        "type": "position",
+        "id": "f404a086-94b6-491c-a3c1-94c6ce7232db",
+        "action": "inserted",
+        "intervalId": "fb82f31f-5fea-4a1c-975b-91890f5940e9"
+      },
+      {
+        "type": "position",
+        "id": "b4424b25-bd1a-440c-a6a9-c802f88e63af",
+        "action": "inserted",
+        "intervalId": "4af070ad-aa6f-40d4-9edb-8229b4127d79"
+      },
+      {
+        "type": "position",
+        "id": "392baee5-df02-4f03-95aa-3293ed4c956f",
+        "action": "inserted",
+        "intervalId": "963de8f0-4965-4c34-ab47-841f0511bf63"
+      },
+      {
+        "type": "position",
+        "id": "269e465a-e850-4b26-acdf-49f92dd508ec",
+        "action": "inserted",
+        "intervalId": "3893c8c0-314e-46a4-84bc-625229edb931"
+      },
+      {
+        "type": "position",
+        "id": "d5332a5e-76e8-4097-9cb0-72cc0be09fc4",
+        "action": "inserted",
+        "intervalId": "01b91405-ac81-4114-8e40-e74e0fdf25f3"
+      },
+      {
+        "type": "position",
+        "id": "7229616f-30e1-42cb-aa2e-cb0a1f0097a0",
+        "action": "inserted",
+        "intervalId": "c8d7c0d9-f303-450c-b9ed-e75265fc6449"
+      },
+      {
+        "type": "position",
+        "id": "aefbe1cf-435c-4197-8542-7c1ec2e094d8",
+        "action": "inserted",
+        "intervalId": "bd82fe9e-0784-4823-9732-79b8df5d52e7"
+      },
+      {
+        "type": "position",
+        "id": "430d4530-a23c-4efa-a11c-69ad838f406a",
+        "action": "inserted",
+        "intervalId": "1e5e41ba-245b-468a-b91a-918a68aac59d"
+      },
+      {
+        "type": "position",
+        "id": "0ca067ab-2a41-402b-a7d5-b47b906dd81d",
+        "action": "inserted",
+        "intervalId": "055a5fbf-7fb6-4a97-b9f7-29560ecfa945"
+      },
+      {
+        "type": "position",
+        "id": "5536e1b4-bedf-4685-a324-259a0bd5bb62",
+        "action": "inserted",
+        "intervalId": "5c8b6f34-b32b-44f1-8754-f6940ca9b151"
+      },
+      {
+        "type": "position",
+        "id": "7fb39f87-78cd-4041-b062-223529bc4c85",
+        "action": "inserted",
+        "intervalId": "61e67ee4-fe06-4cfa-9d2a-ab8f1adba9ac"
+      },
+      {
+        "type": "position",
+        "id": "e91137fc-5270-4bad-8945-17fb8e5259ac",
+        "action": "inserted",
+        "intervalId": "915f4a4f-e97d-4ddf-93a4-3578c3f46a8d"
+      },
+      {
+        "type": "position",
+        "id": "8e9d9d13-c305-48d5-bae2-485c55d46112",
+        "action": "inserted",
+        "intervalId": "ad0aa357-0e80-4197-8da1-d1887038b8bd"
+      },
+      {
+        "type": "position",
+        "id": "651855a4-89b6-4454-92db-a2287bc37632",
+        "action": "inserted",
+        "intervalId": "0d38a0a3-d3ce-4409-8147-26be6e4a1365"
+      },
+      {
+        "type": "position",
+        "id": "70d7b26a-0471-4e17-955d-3d18ee3baadb",
+        "action": "inserted",
+        "intervalId": "f5620162-d8d7-453f-a3d2-293769f1bebd"
+      },
+      {
+        "type": "position",
+        "id": "0c2c6520-7f42-4c2e-a25e-8b091d353148",
+        "action": "inserted",
+        "intervalId": "c409621c-e922-481b-9593-878c2abae821"
+      },
+      {
+        "type": "position",
+        "id": "6732ee98-6157-4df0-a4db-a2a1c82ad875",
+        "action": "inserted",
+        "intervalId": "0ec0dcca-37be-4ac7-87f0-b092ba93dfc4"
+      },
+      {
+        "type": "position",
+        "id": "07c4263a-ecfb-4a38-b25d-16a3e4d5192f",
+        "action": "inserted",
+        "intervalId": "2a364176-8e68-4863-96df-2381d5925993"
+      }
+    ]
+  },
+  "postVerification": {
+    "departmentIntervalCount": 24,
+    "positionIntervalCount": 22,
+    "managerialRelationsAfter": 20,
+    "relationsUnchanged": true,
+    "overlapPairs": 0,
+    "asOfDate": "2026-12-27",
+    "buildDepartmentsAsOfViewCount": 24,
+    "buildPositionsAsOfViewCount": 16,
+    "overviewApiDepartmentCount": 24,
+    "overviewApiPositionCount": 16,
+    "rootDepartmentCount": 1,
+    "ceoDepartmentPresent": true,
+    "ceoPositionPresent": true,
+    "overviewOk": false,
+    "overviewPositionShortfallReason": {
+      "code": "PICK_ROWS_ENTITY_KEY_COLLISION",
+      "explanation": "pickRowsValidOnDate in structure-intervals.service.js resolves entityKey as departmentId before positionId. Position structure interval rows include departmentId, so multiple ACTIVE positions in the same department collapse to one picked row per department (22 DB intervals → 16 overview positions).",
+      "missingPositionTitles": [
+        "سرپرست توسعه نرم‌افزار",
+        "سرپرست منابع انسانی",
+        "کارشناس فروش",
+        "مدیر توسعه نرم‌افزار",
+        "مدیر فناوری",
+        "مدیر منابع انسانی"
+      ],
+      "backfillDataIntegrity": "All 22 position_structure_intervals exist and match live snapshots; issue is read-path selection, not missing inserts."
+    }
+  },
+  "errors": []
+}

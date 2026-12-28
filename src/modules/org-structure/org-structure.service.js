@@ -6,6 +6,10 @@ import { listActiveManagerialRelations } from "../positions/position-relation.se
 import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
 import { listDerivedPositionJobLinks } from "./position-job-derived-links.service.js";
 import {
+  listStructuralPositionJobLinksOnDate,
+  mergeStructuralAndDerivedPositionJobLinks,
+} from "../position-job-requirements/position-job-requirement-query.service.js";
+import {
   buildDepartmentsAsOfView,
   buildJobsAsOfView,
   buildPositionsAsOfView,
@@ -137,15 +141,26 @@ export const getOrgStructureOverview = async (
     hasStructuralDepartment: Boolean(pos.departmentId),
   }));
 
-  const derivedLinkRows = await listDerivedPositionJobLinks(prisma, {
-    companyId,
-    asOfDate: asOf,
-  });
+  const [derivedLinkRows, structuralLinkRows] = await Promise.all([
+    listDerivedPositionJobLinks(prisma, {
+      companyId,
+      asOfDate: asOf,
+    }),
+    listStructuralPositionJobLinksOnDate(prisma, {
+      companyId,
+      asOfDate: asOf,
+    }),
+  ]);
+
+  const mergedLinkRows = mergeStructuralAndDerivedPositionJobLinks(
+    structuralLinkRows,
+    derivedLinkRows,
+  );
 
   const jobTitleById = new Map(jobs.map((j) => [j.id, j.title]));
   const positionTitleById = new Map(positions.map((p) => [p.id, p.title]));
 
-  const activeLinks = derivedLinkRows.map((link) => ({
+  const activeLinks = mergedLinkRows.map((link) => ({
     id: link.id,
     positionId: link.positionId,
     jobId: link.jobId,

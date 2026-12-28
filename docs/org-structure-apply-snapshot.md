@@ -1,81 +1,100 @@
-# اعمال Snapshot نسخه منتشرشده (Apply Snapshot)
+# اعمال Snapshot (Apply) و گردش انتشار / عملیاتی
 
-## معماری
+## تفکیک انتشار و عملیاتی
 
-پس از تصویب (`APPROVED`)، **انتشار رسمی** و **فعال‌سازی عملیاتی** دو گام مجزا هستند:
+| گام | API | جداول عملیاتی | اشاره‌گر شرکت |
+|-----|-----|----------------|---------------|
+| انتشار رسمی | `POST …/publish` | **بدون Apply** | `publishedOrgStructureVersionId` → نسخه جدید؛ قبلی‌ها `SUPERSEDED` |
+| عملیاتی‌سازی | `POST …/activate` | **Apply کامل** | `operationalOrgStructureVersionId` + `operationalAppliedAt` |
+| بازاعمال | `POST …/activate/reapply` | Apply مجدد همان Snapshot | `operationalAppliedAt` به‌روز؛ همان `operationalOrgStructureVersionId` |
 
-### انتشار (`publishOrgStructureVersion`)
+- **`validFrom` مصوبه:** فقط اعتبار رسمی / اطلاعات قراردادی؛ در Apply استفاده نمی‌شود.
+- **`operationalAppliedAt`:** زمان ثبت موفقیت Apply عملیاتی (و تاریخ مرجع تاریخچه `OPERATIONAL_ACTIVATION`).
+- **تاریخ structural در Apply:** `calendarTodayIso()` در روز activate/reapply (preflight عملیاتی هم با همین تاریخ).
 
-فقط انتشار رسمی: `PUBLISHED`، `publishedAt`، `published_org_structure_version_id` — **بدون Apply**.
+## انتشار (`publishOrgStructureVersion`)
 
-### عملیاتی‌سازی (`POST …/versions/:id/activate`)
+1. مجوز `org_structure.version.publish`
+2. تراکنش `Serializable`
+3. preflight (`runPublishPreflightForOrgStructureVersion`) — **اجباری**؛ blocking → `409`
+4. supersede همهٔ `PUBLISHED` دیگر → `SUPERSEDED` + `validTo`
+5. نسخه → `PUBLISHED`؛ `publishedOrgStructureVersionId` به‌روز
+6. **بدون** تغییر `operationalOrgStructureVersionId`
+7. رکورد `status_history` + audit
 
-توسط مدیر شرکت؛ Advisory lock + تراکنش Serializable:
+انتشار مجدد همان `PUBLISHED` idempotent است (`publishSkipped`).
 
-1. Preflight (تاریخ ساختاری = **امروز**)
-2. Apply — `applyOrgStructureSnapshotToLive` با `effectiveFrom` = امروز (مستقل از `validFrom` مصوبه)
-3. `operational_org_structure_version_id` و `operationalAppliedAt`
-4. تاریخچه append-only در `statusHistory.metadata.kind = OPERATIONAL_ACTIVATION`
+## عملیاتی‌سازی (`activateOrgStructureVersionOperational`)
 
-نسخه‌های `PUBLISHED` و `SUPERSEDED` مجازند؛ وضعیت نسخه با supersede عملیاتی عوض نمی‌شود.
+- Advisory lock شرکت (`withOrgStructureActivationLock`)
+- تراکنش `Serializable`
+- preflight تازه با تاریخ امروز → blocking مانع Apply
+- `applyOrgStructureSnapshotToLive`
+- `operationalOrgStructureVersionId`، `operationalAppliedAt` روی نسخه
+- `recordOperationalActivationHistory` (`metadata.kind = OPERATIONAL_ACTIVATION`, `operationType`: INITIAL | SWITCH | ROLLBACK | REAPPLY)
 
-`POST …/activate/reapply` — بازاعمال Snapshot وقتی همان نسخه عملیاتی است.
+وضعیت نسخه با supersede یا activate به `SUPERSEDED` تغییر **نمی‌کند** (فقط اشاره‌گر عملیاتی عوض می‌شود).
 
-`GET …/operational-activation-history` — فهرست تاریخچه عملیاتی‌سازی شرکت.
+اگر نسخه از قبل عملیاتی باشد → `skipped` / `ALREADY_OPERATIONAL_VERSION`؛ برای بازاعمال از `reapply` استفاده شود.
 
-## نگاشت شناسه (Mapping)
+## شکست بدون نیمه‌کاره
 
-- `entityId` در هر ردیف Snapshot **همان UUID جدول عملیاتی** در زمان ثبت است.
-- Apply: اگر ردیف با `id = entityId` و `companyId` وجود داشت → **به‌روزرسانی**؛ وگرنه **ایجاد** با همان UUID.
-- نگاشت صریح جداگانه ذخیره نمی‌شود؛ سیاست ثابت: `SNAPSHOT_ENTITY_ID_IS_LIVE_ID`.
-- موجودیت‌های عملیاتی **خارج از Snapshot** که انتساب فعال ندارند → **غیرفعال** (نه حذف فیزیکی).
-- **`JobLevel`:** بدون فیلد `status`؛ سطح‌های خارج از Snapshot **حذف، غیرفعال یا soft-delete نمی‌شوند** — در دیتابیس می‌مانند (حفظ FK و تاریخچه). فقط سطح‌های داخل Snapshot upsert و sync بازه می‌شوند. Preflight: `jobLevels.deactivate = 0` و `orphanedInDatabase` (اطلاعاتی).
+- **Publish:** کل تراکنش rollback؛ Snapshot نسخه و نسخه‌های تاریخی دست‌نخورده.
+- **Activate:** callback داخل lock؛ خطای preflight یا Apply → rollback تراکنش؛ `operationalOrgStructureVersionId` و جداول زنده به حالت قبل از تراکنش برمی‌گردند. (پیام خطا ممکن است `ORG_STRUCTURE_ACTIVATION_FAILED` یا `ORG_STRUCTURE_PUBLISH_PREFLIGHT_BLOCKED` باشد.)
 
-## ترتیب اعمال
+## Capture روابط (`live-structure-snapshot.capture`)
 
-1. رده‌های سازمانی (`DepartmentOrganizationalLevel`)
-2. دسته شغلی (`JobFamily`) — توپولوژیک
-3. سطح شغلی (`JobLevel`)
-4. شغل (`Job`) — توپولوژیک
-5. واحد (`Department`) — بدون پست مدیر
-6. پست (`Position`) + facetها (مسئولیت / اختیار / شرط)
-7. واحد — تنظیم `managerPositionId`
-8. روابط پست (`PositionRelation`)
+- از `listOrgStructureSnapshotPositionRelations` — فقط روابط **MANAGERIAL + isPrimary** فعال در `captureAsOfDate`.
+- `REPORTING`, `SUPERVISORY`, MANAGERIAL غیر primary: **capture نمی‌شوند**.
 
-هر تغییر ساختاری از `sync*StructureInterval` / `syncPosition*Interval` عبور می‌کند (`validFrom` = تاریخ اثر نسخه).
+## Apply روابط (`org-structure-version-apply-snapshot.service`)
 
-## Facetهای پست
+- هنگام بستن روابط عملیاتی که در Snapshot نیستند، فقط روابط **تحت مالکیت Snapshot** (`isOrgStructureSnapshotOwnedPositionRelation`) بسته می‌شوند.
+- روابط `REPORTING` / `SUPERVISORY` خارج از مالکیت → **دست‌نخورده** (تست DB: `applyOrgStructureSnapshotToLive does not close REPORTING or SUPERVISORY`).
 
-هر facet در Snapshot شناسه عملیاتی پایدار دارد:
+## نگاشت شناسه
 
-- `responsibilityId` / `authorityId` / `conditionId` (همان `id` جدول `position_*` در زمان capture، از بازه temporal خوانده می‌شود)
+- `entityId` در Snapshot = UUID جدول عملیاتی در زمان ثبت.
+- Apply: upsert با همان `id`؛ موجودیت فعال بدون انتساب که در Snapshot نیست → غیرفعال (نه حذف فیزیکی).
+- `JobLevel`: سطح خارج از Snapshot حذف/غیرفعال **نمی‌شود** (`deactivate: 0` در applyPlan).
 
-**Apply:** تطبیق اصلی با شناسه؛ به‌روزرسانی عنوان/نوع همان ردیف. خارج از Snapshot → مسئولیت/اختیار `INACTIVE` + rollover بازه؛ شرط → بستن بازه (بدون حذف فیزیکی ردیف).
+## ترتیب Apply
 
-**Snapshot قدیمی بدون شناسه:** fallback کلید ترکیبی؛ اگر بیش از یک تطبیق → خطای `ORG_STRUCTURE_FACET_LEGACY_MATCH_AMBIGUOUS` در preflight/apply.
+orgLevels → jobFamilies → jobLevels → jobs → departments (بدون مدیر) → positions + facets → departments.manager → positionRelations (owned only).
 
-**Compare:** تغییرات facet بر اساس شناسه (یا کلید برای legacy) در `positionFacets`.
+## Preflight (سیاست یکپارچه)
 
-## Preflight
+موتور: `runOrgStructurePublishPreflight` — برای **publish** (تاریخ مؤثر = `validFrom` تصویب)، **activate** (تاریخ = امروز)، و **restore-preview** (تاریخ = امروز).
 
-API: `GET /api/company/:companyId/org-structure/versions/:versionId/publish-preflight`
+| سطح در API انتشار | سطح در restore-preview | معنای典型 |
+|-------------------|------------------------|-----------|
+| `critical` | `BLOCKING` | مانع publish/activate/از-base |
+| `warnings` | `WARNING` | مجاز با هشدار |
+| — | `INFORMATION` | فقط بازیابی / اطلاع |
 
-**بحرانی (مانع انتشار):** انتساب فعال به پست/شغل ناموجود یا غیرفعال در Snapshot؛ ظرفیت پست؛ چرخه سلسله‌مراتب؛ ارجاع شکسته در Snapshot؛ `entityId` متعلق به شرکت دیگر.
+**Blocking (critical):** انتساب PRIMARY فعال به پست/شغل ناموجود یا غیرفعال در Snapshot؛ ظرفیت پست؛ چرخه واحد/مدیریت؛ چند بالادست primary؛ ارجاع شکسته؛ entityId شرکت دیگر.
 
-**هشدار:** تغییر واحد پست با انتساب فعال؛ ناسازگاری پیوند مشتق پست–شغل با Snapshot؛ غیرفعال‌شدن موجودیت‌های بدون انتساب.
+**Warning:** تغییر واحد پست با انتساب؛ لینک مشتق پست–شغل؛ پست مدیر واحد غیرفعال در Snapshot؛ پست زنده بدون انتساب که پس از انتشار غیرفعال می‌شود.
 
-انتساب‌های کارمند و ماژول ارزیابی **تغییر نمی‌کنند**.
+API:  
+`GET …/versions/:versionId/publish-preflight`  
+`GET …/versions/:versionId/activate-preflight`
 
-## بازیابی نسخه قدیمی
+انتساب کارمند و ماژول ارزیابی در Apply **تغییر نمی‌کنند**.
 
-مطابق قبل: `from-base` نسخهٔ پیشنهادی جدید می‌سازد؛ پس از تصویب و انتشار، Apply همان Snapshot قدیمی را روی ساختار زنده می‌نشاند. نسخه‌های تاریخی حذف نمی‌شوند.
+## بازیابی (Restore) و Reapply
 
-## Rollback
+- **Restore:** `POST …/from-base/:baseVersionId` — کپی Snapshot به نسخه `PROPOSED` جدید؛ **بدون** لمس عملیاتی. preflight بازیابی؛ BLOCKING → `409 ORG_STRUCTURE_RESTORE_BLOCKED`. جزئیات: [org-structure-restore.md](./org-structure-restore.md).
+- **Reapply:** همان نسخه عملیاتی؛ Apply مجدد با تاریخ structural جدید؛ `operationType = REAPPLY` در تاریخچه.
 
-شکست Apply یا Publish → Rollback کل تراکنش؛ Snapshot نسخه و تاریخچه نسخه‌های قبلی دست‌نخورده می‌ماند.
+## تاریخچه
 
-## محدودیت‌ها
+- `GET …/versions/:id/status-history` → `{ items }` (شامل `actorName`, انتشار, supersede, عملیاتی‌سازی)
+- `GET …/operational-activation-history` → `{ items }` سطح شرکت
 
-- `positionJobLinks` در Snapshot از انتساب‌ها مشتق شده؛ Apply آن‌ها را مستقیماً نمی‌نویسد — فقط Preflight هشدار می‌دهد.
-- غیرفعال‌سازی پست/واحد/شغل دارای انتساب فعال در Preflight **مسدود** است (نه اصلاح خودکار انتساب).
-- competency، permission، profile و سایر ماژول‌ها خارج از محدوده Apply هستند.
+## محدودیت‌ها و سیاست تاریخچه (Model A)
+
+- Snapshot **بایگانی کامل بازه‌های گذشته** هر ارتباط نیست — فقط **ساختار موردنظر** در مرجع Capture/پیش‌نویس. **تاریخچه عملیاتی واقعی** در جداول Live باقی می‌ماند؛ جزئیات در [org-structure-snapshot-history-policy.md](./org-structure-snapshot-history-policy.md).
+- `positionJobLinks` در Snapshot: پیوندهای **ساختاری** و در Capture ادغام با **مشتق‌شده** از انتساب (as-of). Activate: upsert/بستن فقط برای **جفت‌های موجود در Snapshot**؛ بازهٔ Live همان جفت که در Snapshot نیست ولی در روز activate فعال است → `validTo` = روز قبل از اعمال. جفت‌های **اصلاً در Snapshot نیستند** → Live دست‌نخورده (بازه‌های تاریخی منقضی‌شده معمولاً باقی می‌مانند).
+- روابط پست مدیریتی primary: بازه‌های snapshot روی Live کپی می‌شوند؛ بستن یتیم‌های snapshot-owned فعال در روز activate.
+- غیرفعال‌سازی پست/واحد دارای انتساب فعال در preflight مسدود است.

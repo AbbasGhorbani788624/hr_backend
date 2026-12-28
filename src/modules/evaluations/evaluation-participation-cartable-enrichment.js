@@ -12,6 +12,7 @@ export const loadParticipationCartableEnrichmentByAssignmentId = async (
       hasAiByAssignmentId: new Map(),
       finalFormStatusByAssignmentId: new Map(),
       resultByAssignmentId: new Map(),
+      developmentPlanByAssignmentId: new Map(),
     };
   }
 
@@ -61,11 +62,43 @@ export const loadParticipationCartableEnrichmentByAssignmentId = async (
     results.map((row) => [row.assignmentId, row]),
   );
 
+  const developmentPlans = await prisma.evaluationDevelopmentPlan.findMany({
+    where: { companyId, assignmentId: { in: assignmentIds } },
+    select: {
+      assignmentId: true,
+      status: true,
+      actionsRequestedAt: true,
+      actions: { select: { progressPercent: true } },
+    },
+  });
+  const developmentPlanByAssignmentId = new Map(
+    developmentPlans.map((row) => {
+      const actions = row.actions ?? [];
+      const hasOpenProgress =
+        actions.length > 0 &&
+        actions.some((action) => (action.progressPercent ?? 0) < 100);
+      const actionsRequested =
+        Boolean(row.actionsRequestedAt) ||
+        row.status === "GENERATING_ACTIONS" ||
+        row.status === "ACTIONS_DRAFT" ||
+        row.status === "LOCKED";
+      return [
+        row.assignmentId,
+        {
+          status: row.status,
+          hasOpenProgress,
+          actionsRequested,
+        },
+      ];
+    }),
+  );
+
   return {
     goalCountsByAssignmentId,
     hasAiByAssignmentId,
     finalFormStatusByAssignmentId,
     resultByAssignmentId,
+    developmentPlanByAssignmentId,
   };
 };
 
@@ -104,12 +137,18 @@ export const mapParticipationCartableFields = (
     }
   }
 
+  const developmentPlan =
+    enrichment.developmentPlanByAssignmentId.get(assignmentId) ?? null;
+
   return {
     goalCounts,
     hasAiSuggestion,
     finalFormStatus,
     resultPublishedAt,
     resultStatus,
+    developmentPlanStatus: developmentPlan?.status ?? null,
+    developmentPlanHasOpenProgress: Boolean(developmentPlan?.hasOpenProgress),
+    developmentPlanActionsRequested: Boolean(developmentPlan?.actionsRequested),
   };
 };
 

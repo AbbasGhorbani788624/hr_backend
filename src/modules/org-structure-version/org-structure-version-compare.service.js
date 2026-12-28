@@ -7,6 +7,7 @@ import {
   compareLinkCollections,
 } from "./org-structure-version-compare.util.js";
 import { getOrgStructureVersionContent } from "./org-structure-version.service.js";
+import { enrichSnapshotContentPositionJobLinks } from "./derive-snapshot-position-job-links.js";
 
 const deptLabel = (row, parentById) => {
   if (!row) {
@@ -375,6 +376,45 @@ const positionJobLinkLabel = (row) => {
   return `${row.positionTitle} ↔ ${row.jobTitle} (${from} – ${to})`;
 };
 
+const assignmentRowKey = (row) =>
+  [
+    row.employeeId,
+    row.positionEntityId ?? row.jobEntityId,
+    row.startDate,
+    row.endDate ?? "",
+    row.status,
+    row.isPrimary ? "1" : "0",
+  ].join("\0");
+
+const compareEmployeePositionAssignments = (leftRows, rightRows) =>
+  compareLinkCollections(leftRows ?? [], rightRows ?? [], {
+    linkKeyFn: assignmentRowKey,
+    labelFn: (row) =>
+      `${row.employeeDisplayName ?? row.employeeId} → ${row.positionEntityId}`,
+    scalarFields: [
+      ["status", "وضعیت"],
+      ["startDate", "شروع"],
+      ["endDate", "پایان"],
+      ["isPrimary", "اصلی"],
+      ["workDepartmentEntityId", "واحد کاری"],
+    ],
+  });
+
+const compareEmployeeJobAssignments = (leftRows, rightRows) =>
+  compareLinkCollections(leftRows ?? [], rightRows ?? [], {
+    linkKeyFn: (row) =>
+      [row.employeeId, row.jobEntityId, row.startDate, row.endDate ?? "", row.status, row.isPrimary ? "1" : "0"].join(
+        "\0",
+      ),
+    labelFn: (row) => `${row.employeeDisplayName ?? row.employeeId} → ${row.jobEntityId}`,
+    scalarFields: [
+      ["status", "وضعیت"],
+      ["startDate", "شروع"],
+      ["endDate", "پایان"],
+      ["isPrimary", "اصلی"],
+    ],
+  });
+
 const comparePositionJobLinks = (leftRows, rightRows) =>
   compareLinkCollections(leftRows, rightRows, {
     linkKeyFn: positionJobLinkKey,
@@ -448,9 +488,23 @@ export const compareOrgStructureVersions = async (
     leftContent.jobLevels,
     rightContent.jobLevels,
   );
+  const leftEnriched = enrichSnapshotContentPositionJobLinks(leftContent, {
+    asOfDate: leftContent.captureAsOfDate,
+  });
+  const rightEnriched = enrichSnapshotContentPositionJobLinks(rightContent, {
+    asOfDate: rightContent.captureAsOfDate,
+  });
   const positionJobLinks = comparePositionJobLinks(
-    leftContent.positionJobLinks,
-    rightContent.positionJobLinks,
+    leftEnriched.positionJobLinks,
+    rightEnriched.positionJobLinks,
+  );
+  const employeePositionAssignments = compareEmployeePositionAssignments(
+    leftContent.employeePositionAssignments,
+    rightContent.employeePositionAssignments,
+  );
+  const employeeJobAssignments = compareEmployeeJobAssignments(
+    leftContent.employeeJobAssignments,
+    rightContent.employeeJobAssignments,
   );
   const positionFacets = compareAllPositionFacets(
     leftContent.positions,
@@ -475,6 +529,13 @@ export const compareOrgStructureVersions = async (
     jobLevels,
     jobs,
     positionJobLinks,
+    employeePositionAssignments,
+    employeeJobAssignments,
+    derivedPositionJobLinksNote:
+      (leftContent.employeePositionAssignments?.length ?? 0) > 0 ||
+      (rightContent.employeePositionAssignments?.length ?? 0) > 0
+        ? "مقایسه پیوند پست–شغل از انتساب‌های Snapshot مشتق شده است."
+        : null,
     positionFacets,
   };
 };

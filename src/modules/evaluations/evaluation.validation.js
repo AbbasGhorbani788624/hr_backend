@@ -605,3 +605,74 @@ export const updateAssignmentBodySchema = {
     clearEvaluator: { type: "boolean" },
   },
 };
+
+const developmentHorizons = [
+  "ONE_MONTH",
+  "ONE_TO_THREE_MONTHS",
+  "THREE_TO_SIX_MONTHS",
+  "SIX_TO_TWELVE_MONTHS",
+  "TWELVE_TO_TWENTY_FOUR_MONTHS",
+];
+
+export const generateDevelopmentActionsBodySchema = {
+  type: "object",
+  required: ["horizon"],
+  additionalProperties: false,
+  properties: {
+    contextNotes: { type: "string", maxLength: 8000 },
+    horizon: { type: "string", enum: developmentHorizons },
+  },
+};
+
+export const patchDevelopmentActionDatesBodySchema = {
+  type: "object",
+  required: ["updates"],
+  additionalProperties: false,
+  properties: {
+    updates: {
+      type: "array",
+      minItems: 1,
+      maxItems: 30,
+      items: {
+        type: "object",
+        required: ["actionId", "startDate", "endDate"],
+        additionalProperties: false,
+        properties: {
+          actionId: uuid,
+          startDate: dateOnly,
+          endDate: dateOnly,
+        },
+      },
+    },
+  },
+};
+
+export const patchDevelopmentActionProgressBodySchema = {
+  type: "object",
+  required: ["progressPercent"],
+  additionalProperties: false,
+  properties: {
+    progressPercent: { type: "integer", minimum: 0, maximum: 100 },
+  },
+};
+
+export const participationAdminGoalHistoryQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    search: { type: "string", maxLength: 200 },
+    page: { type: "integer", minimum: 1, maximum: 10_000 },
+    pageSize: { type: "integer", minimum: 5, maximum: 50 },
+  },
+};
+
+export const developmentActionIdParamsSchema = {
+  type: "object",
+  required: ["companyId", "assignmentId", "actionId"],
+  additionalProperties: false,
+  properties: {
+    companyId: uuid,
+    assignmentId: uuid,
+    actionId: uuid,
+  },
+};

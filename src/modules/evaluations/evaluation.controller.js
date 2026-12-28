@@ -11,6 +11,7 @@ import { getAssignmentGoalAgreementStatus } from "./evaluation-goal-status.servi
 import { listParticipationAssignments } from "./evaluation-participation-list.service.js";
 import { getParticipationWorkbench } from "./evaluation-participation-workbench.service.js";
 import { getParticipationAdminGoalApprovals } from "./evaluation-participation-admin-approvals.service.js";
+import { getParticipationAdminGoalApprovalHistory } from "./evaluation-participation-admin-approval-history.service.js";
 import { getCycleAssignmentOverview } from "./evaluation-cycle-assignment-overview.service.js";
 import * as interactionService from "./evaluation-interaction.service.js";
 import * as evidenceService from "./evaluation-evidence.service.js";
@@ -53,6 +54,7 @@ import {
   assertCanReadEvaluationAnalysis,
   assertCanReadEvaluationResult,
 } from "./evaluation-result.authorization.js";
+import * as developmentPlanService from "./evaluation-development-plan.service.js";
 import {
   assertCanReadAssignmentGoals,
   assertCanReadSelfAssessment,
@@ -721,6 +723,23 @@ export const getParticipationAdminGoalApprovalsHandler = async (
   return reply.send({ success: true, data });
 };
 
+export const getParticipationAdminGoalApprovalHistoryHandler = async (
+  request,
+  reply,
+) => {
+  const data = await getParticipationAdminGoalApprovalHistory(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      userId: request.auth.userId,
+      search: request.query?.search,
+      page: request.query?.page,
+      pageSize: request.query?.pageSize,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
 export const getCycleAssignmentOverviewHandler = async (request, reply) => {
   const data = await getCycleAssignmentOverview(request.server.prisma, {
     companyId: request.params.companyId,
@@ -1302,5 +1321,110 @@ export const patchAssignmentEvidence = async (request, reply) => {
     userId: request.auth.userId,
     payload: request.body,
   });
+  return reply.send({ success: true, data });
+};
+
+export const listDevelopmentPlanSummaries = async (request, reply) => {
+  const data = await developmentPlanService.listDevelopmentPlanSummaries(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const getAssignmentDevelopmentPlan = async (request, reply) => {
+  const data = await developmentPlanService.getDevelopmentPlanForAssignment(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const requestAssignmentDevelopmentPlan = async (request, reply) => {
+  const data = await developmentPlanService.requestDevelopmentPlanForAssignment(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+      env: request.server.config,
+      fetchImpl: globalThis.fetch,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const requestAssignmentDevelopmentPlanActions = async (request, reply) => {
+  const data =
+    await developmentPlanService.requestDevelopmentPlanActionsForAssignment(
+      request.server.prisma,
+      {
+        companyId: request.params.companyId,
+        assignmentId: request.params.assignmentId,
+        userId: request.auth.userId,
+      },
+    );
+  return reply.send({ success: true, data });
+};
+
+export const generateAssignmentDevelopmentActions = async (request, reply) => {
+  const data = await developmentPlanService.generateActionsForDevelopmentPlan(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+      contextNotes: request.body?.contextNotes,
+      horizon: request.body?.horizon,
+      env: request.server.config,
+      fetchImpl: globalThis.fetch,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const patchAssignmentDevelopmentActionDates = async (request, reply) => {
+  const data = await developmentPlanService.updateDevelopmentActionDates(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+      updates: request.body?.updates ?? [],
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const confirmAssignmentDevelopmentPlan = async (request, reply) => {
+  const data = await developmentPlanService.confirmDevelopmentPlan(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const patchAssignmentDevelopmentActionProgress = async (request, reply) => {
+  const data = await developmentPlanService.updateDevelopmentActionProgress(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      assignmentId: request.params.assignmentId,
+      actionId: request.params.actionId,
+      userId: request.auth.userId,
+      progressPercent: request.body?.progressPercent,
+    },
+  );
   return reply.send({ success: true, data });
 };

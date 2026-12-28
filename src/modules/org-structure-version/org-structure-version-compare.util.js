@@ -54,11 +54,19 @@ const valuesEqualDeep = (left, right, options) => {
   }
   const { numeric = false } = options;
   if (numeric) {
-    if (typeof l === "number" && typeof r === "number") {
-      return l === r;
-    }
-    if (isStrictNumericString(l) && isStrictNumericString(r)) {
-      return Number(l) === Number(r);
+    const toNum = (value) => {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        return value;
+      }
+      if (isStrictNumericString(value)) {
+        return Number(value);
+      }
+      return NaN;
+    };
+    const ln = toNum(l);
+    const rn = toNum(r);
+    if (Number.isFinite(ln) && Number.isFinite(rn)) {
+      return ln === rn;
     }
   }
   if (typeof l === "number" && typeof r === "number") {
