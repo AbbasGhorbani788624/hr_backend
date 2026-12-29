@@ -7,8 +7,8 @@ import {
   createEvaluationSchedulerWorker,
 } from "../src/workers/evaluation-scheduler.worker.js";
 
-test("cron expression is every minute in Asia/Tehran", () => {
-  assert.equal(CRON_EXPRESSION, "* * * * *");
+test("cron expression is every 5 minutes in Asia/Tehran", () => {
+  assert.equal(CRON_EXPRESSION, "*/5 * * * *");
   assert.equal(CRON_TIMEZONE, "Asia/Tehran");
 });
 
@@ -85,7 +85,7 @@ test("tick skips scheduler when lock is held", async () => {
   assert.equal(summary.outcomes[0].status, "skipped");
 });
 
-test("worker runs a startup tick then registers per-minute cron", async () => {
+test("worker runs a startup tick then registers every-5-minute cron", async () => {
   const reasons = [];
   const cronJobs = [];
   const prisma = {};
@@ -105,7 +105,7 @@ test("worker runs a startup tick then registers per-minute cron", async () => {
   await worker.start();
   assert.equal(reasons.length, 1);
   assert.equal(cronJobs.length, 1);
-  assert.equal(cronJobs[0].expression, "* * * * *");
+  assert.equal(cronJobs[0].expression, "*/5 * * * *");
   assert.equal(cronJobs[0].options.timezone, "Asia/Tehran");
 });
 

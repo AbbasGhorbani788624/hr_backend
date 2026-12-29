@@ -29,6 +29,7 @@ import {
   submitFinalFormBodySchema,
   issueExternalAccessBodySchema,
   runAnalysisBodySchema,
+  syncFinalAnalysisChatBodySchema,
   suggestGoalsBodySchema,
   previewParticipantsBodySchema,
   eligibleEvaluatorsQuerySchema,
@@ -41,6 +42,7 @@ import {
   generateDevelopmentActionsBodySchema,
   patchDevelopmentActionDatesBodySchema,
   patchDevelopmentActionProgressBodySchema,
+  listDevelopmentPlanActionCatalogQuerySchema,
   developmentActionIdParamsSchema,
   participationAdminGoalHistoryQuerySchema,
 } from "./evaluation.validation.js";
@@ -598,7 +600,10 @@ const evaluationRoutes = async (fastify) => {
   fastify.post(
     "/evaluation-assignments/:assignmentId/final-form/sync-analysis-chat",
     {
-      schema: { params: assignmentIdParamsSchema },
+      schema: {
+        params: assignmentIdParamsSchema,
+        body: syncFinalAnalysisChatBodySchema,
+      },
       preHandler: tenantAuth,
     },
     evaluationController.syncAssignmentFinalAnalysisChat,
@@ -662,6 +667,18 @@ const evaluationRoutes = async (fastify) => {
       preHandler: tenantAuth,
     },
     evaluationController.listDevelopmentPlanSummaries,
+  );
+
+  fastify.get(
+    "/evaluation/development-plan-actions",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        querystring: listDevelopmentPlanActionCatalogQuerySchema,
+      },
+      preHandler: tenantAuth,
+    },
+    evaluationController.listDevelopmentPlanActionCatalog,
   );
 
   fastify.get(

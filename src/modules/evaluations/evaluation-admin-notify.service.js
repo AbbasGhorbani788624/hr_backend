@@ -10,10 +10,14 @@ export const notifyCompanyAdmins = async (
     notificationType,
     referenceType,
     referenceId,
-    dedupeKey = null,
+    dedupeKey,
     actorUserId: _actorUserId = null,
   },
 ) => {
+  if (!dedupeKey) {
+    return { sentCount: 0, deduplicatedCount: 0 };
+  }
+
   const adminRoles = await tx.userCompanyRole.findMany({
     where: {
       companyId,
@@ -24,38 +28,26 @@ export const notifyCompanyAdmins = async (
     select: { userId: true },
   });
 
-  let sent = 0;
+  let sentCount = 0;
+  let deduplicatedCount = 0;
   for (const { userId } of adminRoles) {
-    if (dedupeKey) {
-      const key = `${dedupeKey}:admin:${userId}`;
-      const result = await createDedupedNotification(tx, {
-        companyId,
-        userId,
-        dedupeKey: key,
-        title,
-        body,
-        notificationType,
-        referenceType,
-        referenceId,
-      });
-      if (result.created) {
-        sent += 1;
-      }
-    } else {
-      await tx.notification.create({
-        data: {
-          companyId,
-          userId,
-          title,
-          body,
-          notificationType,
-          referenceType,
-          referenceId,
-        },
-      });
-      sent += 1;
+    const key = `${dedupeKey}:admin:${userId}`;
+    const result = await createDedupedNotification(tx, {
+      companyId,
+      userId,
+      dedupeKey: key,
+      title,
+      body,
+      notificationType,
+      referenceType,
+      referenceId,
+    });
+    if (result.created) {
+      sentCount += 1;
+    } else if (result.reason === "DUPLICATE") {
+      deduplicatedCount += 1;
     }
   }
 
-  return sent;
+  return { sentCount, deduplicatedCount };
 };

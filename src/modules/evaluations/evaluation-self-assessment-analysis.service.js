@@ -1,9 +1,11 @@
 import { createError } from "../../errors/error.js";
 import { generateDomainStructuredOutput } from "../ai-core/domain-structured-generate.service.js";
+import { buildSelfAssessmentAnalysisUserPayload } from "./evaluation-self-assessment-analysis-user-payload.service.js";
+import { expandFormSnapshotResponses } from "./evaluation-rating-scale-response.js";
 import { mapEvaluationProviderError } from "./evaluation-ai-provider-errors.js";
 
 const STRUCTURED_OUTPUT_NAME = "submit_self_assessment_analysis";
-const PROMPT_VERSION = "evaluation-self-assessment-analysis-v1";
+const PROMPT_VERSION = "evaluation-self-assessment-analysis-v2";
 const REQUEST_TIMEOUT_MS = 90_000;
 const MAX_OUTPUT_TOKENS = 4096;
 
@@ -112,16 +114,27 @@ const acquireAnalysisExecutionSlot = async (
       return { type: "done", row: repaired };
     }
 
-    const responses = row.submittedResponsesSnapshot ?? row.responses ?? {};
     const schema = row.formSnapshot?.schema ?? {};
-    const inputSnapshot = {
-      assignmentId,
-      selfAssessmentId: row.id,
-      submittedAt: row.submittedAt?.toISOString?.() ?? null,
-      formTitle: schema.title ?? null,
-      questions: schema.questions ?? [],
+    const responses = expandFormSnapshotResponses(
+      schema,
+      row.submittedResponsesSnapshot ?? row.responses ?? {},
+    );
+    const capturedAt = new Date().toISOString();
+    const analysisUserPayload = buildSelfAssessmentAnalysisUserPayload(
+      schema,
       responses,
-      capturedAt: new Date().toISOString(),
+    );
+    const inputSnapshot = {
+      audit: {
+        assignmentId,
+        selfAssessmentId: row.id,
+        submittedAt: row.submittedAt?.toISOString?.() ?? null,
+        formTitle: schema.title ?? null,
+        questions: schema.questions ?? [],
+        responses,
+        capturedAt,
+      },
+      analysisUserPayload,
     };
 
     const aiRun = await tx.evaluationAiRun.create({
@@ -145,7 +158,13 @@ const acquireAnalysisExecutionSlot = async (
       include: { formSnapshot: true },
     });
 
-    return { type: "acquired", row: updated, aiRun, inputSnapshot };
+    return {
+      type: "acquired",
+      row: updated,
+      aiRun,
+      inputSnapshot,
+      analysisUserPayload,
+    };
   });
 
 export const runSelfAssessmentAnalysis = async (
@@ -188,7 +207,7 @@ export const runSelfAssessmentAnalysis = async (
     );
   }
 
-  const { row, aiRun, inputSnapshot } = slot;
+  const { row, aiRun, analysisUserPayload } = slot;
 
   try {
     const providerResult = await generateDomainStructuredOutput({
@@ -196,12 +215,12 @@ export const runSelfAssessmentAnalysis = async (
       fetchImpl,
       timeoutMs: REQUEST_TIMEOUT_MS,
       systemPrompt: `You analyze a submitted employee self-assessment for a 360 evaluation INITIAL phase.
-Use only the provided questions and answers. All output text in Persian (Farsi).
+Use only the provided formTitle, sections (goals, scale options, and selection), and supplementaryNote. All output text in Persian (Farsi).
 Return only via ${STRUCTURED_OUTPUT_NAME}.`,
       messages: [
         {
           role: "user",
-          content: JSON.stringify(inputSnapshot, null, 2),
+          content: JSON.stringify(analysisUserPayload, null, 2),
         },
       ],
       maxOutputTokens: MAX_OUTPUT_TOKENS,

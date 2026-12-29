@@ -18,33 +18,14 @@ import {
 import { formatEmployeeDisplayName } from "./evaluation-assignment-ai-conversation.service.js";
 import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
 
-export const createEvaluationNotification = async (
-  tx,
-  {
-    companyId,
-    userId,
-    title,
-    body,
-    notificationType,
-    referenceType,
-    referenceId,
-  },
-) => {
-  if (!userId) {
+/** @deprecated Prefer createDedupedNotification with an explicit dedupeKey. */
+export const createEvaluationNotification = async (tx, params) => {
+  const { userId, dedupeKey } = params;
+  if (!userId || !dedupeKey) {
     return false;
   }
-  await tx.notification.create({
-    data: {
-      companyId,
-      userId,
-      title,
-      body,
-      notificationType,
-      referenceType,
-      referenceId,
-    },
-  });
-  return true;
+  const result = await createDedupedNotification(tx, params);
+  return result.created;
 };
 
 export const resolveUserIdsByEmployeeIds = async (
@@ -110,32 +91,44 @@ export const notifyParticipantsForActivatedCycle = async (
   for (const row of assignments) {
     const evaluateeUserId = userMap.get(row.evaluateeEmployeeId);
     if (evaluateeUserId) {
-      await createEvaluationNotification(tx, {
+      const result = await createDedupedNotification(tx, {
         companyId,
         userId: evaluateeUserId,
+        dedupeKey: evaluationNotificationDedupeKey.cycleActivated(
+          row.id,
+          "EVALUATEE",
+        ),
         title: `شروع دوره مدیریت عملکرد «${cycleName}»`,
         body: `شما در دوره «${cycleName}» با نقش ${EVALUATION_ROLE_FA.EVALUATEE} ثبت شده‌اید. از کارتابل مشارکت وارد تخصیص خود شوید و مراحل را دنبال کنید.`,
         notificationType: EVALUATION_NOTIFICATION_TYPES.CYCLE_ACTIVATED,
         referenceType: "EVALUATION_ASSIGNMENT",
         referenceId: row.id,
       });
-      sent += 1;
+      if (result.created) {
+        sent += 1;
+      }
     }
 
     const evaluatorUserId = row.evaluatorEmployeeId
       ? userMap.get(row.evaluatorEmployeeId)
       : null;
     if (evaluatorUserId) {
-      await createEvaluationNotification(tx, {
+      const result = await createDedupedNotification(tx, {
         companyId,
         userId: evaluatorUserId,
+        dedupeKey: evaluationNotificationDedupeKey.cycleActivated(
+          row.id,
+          "EVALUATOR",
+        ),
         title: `شروع دوره مدیریت عملکرد «${cycleName}»`,
         body: `شما در دوره «${cycleName}» با نقش ${EVALUATION_ROLE_FA.EVALUATOR} ثبت شده‌اید. از کارتابل مشارکت تخصیص‌های مربوط را ببینید.`,
         notificationType: EVALUATION_NOTIFICATION_TYPES.CYCLE_ACTIVATED,
         referenceType: "EVALUATION_ASSIGNMENT",
         referenceId: row.id,
       });
-      sent += 1;
+      if (result.created) {
+        sent += 1;
+      }
     }
   }
 
@@ -169,16 +162,22 @@ export const notifyParticipantsForAssignmentCompleted = async (
   let sent = 0;
   const evaluateeUserId = userMap.get(evaluateeEmployeeId);
   if (evaluateeUserId) {
-    await createEvaluationNotification(tx, {
+    const result = await createDedupedNotification(tx, {
       companyId,
       userId: evaluateeUserId,
+      dedupeKey: evaluationNotificationDedupeKey.assignmentCompleted(
+        assignmentId,
+        "EVALUATEE",
+      ),
       title: "پایان فرآیند ارزیابی",
       body: `فرآیند ارزیابی شما در دوره «${name}» به پایان رسید. اگر تحلیل هوش مصنوعی موفق باشد، نتیجه در کارتابل مشارکت نمایش داده می‌شود.`,
       notificationType: EVALUATION_NOTIFICATION_TYPES.ASSIGNMENT_COMPLETED,
       referenceType: "EVALUATION_ASSIGNMENT",
       referenceId: assignmentId,
     });
-    sent += 1;
+    if (result.created) {
+      sent += 1;
+    }
   }
 
   const evaluatorUserId = evaluatorEmployeeId
@@ -188,16 +187,22 @@ export const notifyParticipantsForAssignmentCompleted = async (
     const about = evaluateeLabel
       ? `ارزیابی «${evaluateeLabel}»`
       : "ارزیابی اختصاص‌یافته";
-    await createEvaluationNotification(tx, {
+    const result = await createDedupedNotification(tx, {
       companyId,
       userId: evaluatorUserId,
+      dedupeKey: evaluationNotificationDedupeKey.assignmentCompleted(
+        assignmentId,
+        "EVALUATOR",
+      ),
       title: "تکمیل ارزیابی",
       body: `${about} در دوره «${name}» تکمیل شد. تحلیل هوش مصنوعی در صورت موفقیت برای ارزیابی‌شونده ثبت می‌شود.`,
       notificationType: EVALUATION_NOTIFICATION_TYPES.ASSIGNMENT_COMPLETED,
       referenceType: "EVALUATION_ASSIGNMENT",
       referenceId: assignmentId,
     });
-    sent += 1;
+    if (result.created) {
+      sent += 1;
+    }
   }
 
   return sent;
@@ -211,6 +216,7 @@ export const notifyEvaluateeForGoalsSubmittedForAgreement = async (
     cycleName,
     evaluateeEmployeeId,
     evaluatorEmployeeId,
+    submitBatch,
   },
 ) => {
   const employeeIds = [evaluateeEmployeeId, evaluatorEmployeeId].filter(Boolean);
@@ -247,9 +253,14 @@ export const notifyEvaluateeForGoalsSubmittedForAgreement = async (
     recipientRole: "EVALUATEE",
   });
 
-  await createEvaluationNotification(tx, {
+  const batch = submitBatch ?? "unknown";
+  const result = await createDedupedNotification(tx, {
     companyId,
     userId: evaluateeUserId,
+    dedupeKey: evaluationNotificationDedupeKey.goalsSubmittedForAgreement(
+      assignmentId,
+      batch,
+    ),
     title: copy.title,
     body: copy.body,
     notificationType:
@@ -257,7 +268,7 @@ export const notifyEvaluateeForGoalsSubmittedForAgreement = async (
     referenceType: "EVALUATION_ASSIGNMENT",
     referenceId: assignmentId,
   });
-  return 1;
+  return result.created ? 1 : 0;
 };
 
 /** Evaluatee may approve after evaluator + company admin (deduped per submit batch). */
@@ -314,16 +325,20 @@ export const notifyEvaluateeForPublishedResult = async (
   }
 
   const name = cycleName ?? "دوره مدیریت عملکرد";
-  await createEvaluationNotification(tx, {
+  const result = await createDedupedNotification(tx, {
     companyId,
     userId,
+    dedupeKey: evaluationNotificationDedupeKey.resultPublished(
+      assignmentId,
+      userId,
+    ),
     title: "نتیجه ارزیابی منتشر شد",
     body: `نتیجه نهایی ارزیابی شما در دوره «${name}» منتشر شد و در کارتابل مشارکت قابل مشاهده است.`,
     notificationType: EVALUATION_NOTIFICATION_TYPES.RESULT_PUBLISHED,
     referenceType: "EVALUATION_ASSIGNMENT",
     referenceId: assignmentId,
   });
-  return 1;
+  return result.created ? 1 : 0;
 };
 
 export const notifyParticipantsForAssignmentExpired = async (
@@ -651,6 +666,7 @@ export const notifyGoalsApprovedByParty = async (
     assignmentId,
     approverRole,
     approverEmployeeId,
+    submitBatch,
     locked = false,
   },
 ) => {
@@ -705,12 +721,17 @@ export const notifyGoalsApprovedByParty = async (
     recipientRole,
     locked,
   });
+  const batch =
+    submitBatch ??
+    assignment.goalsSubmittedForAgreementAt?.toISOString?.() ??
+    "unknown";
   const result = await createDedupedNotification(tx, {
     companyId,
     userId: recipientUserId,
     dedupeKey: evaluationNotificationDedupeKey.goalsApprovedByParty(
       assignmentId,
       approverRole,
+      batch,
     ),
     title: copy.title,
     body: copy.body,
@@ -783,7 +804,7 @@ export const notifyGoalsFullyLocked = async (
     notificationType: EVALUATION_NOTIFICATION_TYPES.GOALS_APPROVED,
     referenceType: "EVALUATION_ASSIGNMENT",
     referenceId: assignmentId,
-    dedupeKey: `eval:goals-locked-admin:${assignmentId}`,
+    dedupeKey: evaluationNotificationDedupeKey.goalsLockedAdmin(assignmentId),
     actorUserId,
   });
   sent += 1;

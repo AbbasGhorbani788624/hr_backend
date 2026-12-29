@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { createError } from "../../errors/error.js";
 import {
   generateWithProvider,
-  ProviderAdapterError,
   resolveProviderAdapter,
-} from "../ai-studio/provider-adapters/index.js";
+} from "../ai-core/provider-adapters/index.js";
+import { mapEvaluationProviderError } from "../evaluations/evaluation-ai-provider-errors.js";
 import {
   GOAL_DEFINITION_ACTIONS,
   assertGoalDefinitionActor,
@@ -137,42 +137,6 @@ function authProfileForScope(companyId, scope, ownerId) {
     "پیشنهاد AI فقط برای پست یا شغل مجاز است",
     400,
     "GOAL_AI_SCOPE_FORBIDDEN",
-  );
-}
-
-function mapProviderError(error) {
-  if (!(error instanceof ProviderAdapterError)) {
-    return createError(
-      "تولید پیشنهاد اهداف با خطا مواجه شد",
-      502,
-      "GOAL_AI_PROVIDER_ERROR",
-    );
-  }
-  if (error.kind === "configuration") {
-    return createError(
-      "سرویس هوش مصنوعی پیکربندی نشده است (ANTHROPIC_API_KEY)",
-      503,
-      "AI_SERVICE_NOT_CONFIGURED",
-    );
-  }
-  if (error.kind === "rate_limit") {
-    return createError(
-      "محدودیت درخواست به سرویس AI؛ کمی بعد دوباره تلاش کنید",
-      429,
-      "AI_RATE_LIMIT",
-    );
-  }
-  if (error.kind === "timeout") {
-    return createError(
-      "زمان پاسخ سرویس AI به پایان رسید",
-      504,
-      "AI_TIMEOUT",
-    );
-  }
-  return createError(
-    "سرویس AI در دسترس نیست یا پاسخ نامعتبر بود",
-    502,
-    "GOAL_AI_PROVIDER_ERROR",
   );
 }
 
@@ -638,7 +602,7 @@ export async function generateGoalDefinitionsPreview(
       { fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS },
     );
   } catch (error) {
-    throw mapProviderError(error);
+    throw mapEvaluationProviderError(error, "goal");
   }
 
   const structured = providerResult?.structuredOutput;

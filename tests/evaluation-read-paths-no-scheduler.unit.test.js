@@ -131,6 +131,7 @@ const createReadPrisma = ({
       findMany: async () => [],
     },
     evaluationResult: { findMany: async () => [] },
+    evaluationDevelopmentPlan: { findMany: async () => [] },
     notification: { create: denyWrite },
     $transaction: denyWrite,
   };

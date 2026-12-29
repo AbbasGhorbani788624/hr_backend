@@ -1,5 +1,8 @@
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
-import { buildEvaluationAnalysisInputSnapshot } from "./evaluation-analysis-context.service.js";
+import {
+  prepareSynthesisInputSnapshot,
+  synthesisAuditCapturedAt,
+} from "./evaluation-synthesis-input-snapshot.service.js";
 import { runEvaluationAnalysisAgent } from "./evaluation-analysis-agents.service.js";
 import {
   publishEvaluationResult,
@@ -17,7 +20,7 @@ export const runAssignmentAnalysisPipeline = async (
   prisma,
   { companyId, assignmentId, userId, forceRetry = false, env, fetchImpl },
 ) => {
-  const inputSnapshot = await buildEvaluationAnalysisInputSnapshot(prisma, {
+  const inputSnapshot = await prepareSynthesisInputSnapshot(prisma, {
     companyId,
     assignmentId,
   });
@@ -35,7 +38,7 @@ export const runAssignmentAnalysisPipeline = async (
   });
 
   const draftSnapshot = {
-    inputCapturedAt: inputSnapshot.capturedAt,
+    inputCapturedAt: synthesisAuditCapturedAt(inputSnapshot),
     reviews: {},
     synthesis: {
       aiRunId: synthesis.aiRun.id,
@@ -96,6 +99,8 @@ export const scheduleAssignmentAnalysisPipeline = (prisma, params) => {
         companyId: params.companyId,
         assignmentId: params.assignmentId,
         userId: params.userId,
+        conversationId: params.conversationId,
+        humanMessageId: params.humanMessageId ?? null,
       });
     } catch {
       try {
@@ -103,12 +108,56 @@ export const scheduleAssignmentAnalysisPipeline = (prisma, params) => {
           companyId: params.companyId,
           assignmentId: params.assignmentId,
           userId: params.userId,
+          conversationId: params.conversationId,
+          humanMessageId: params.humanMessageId ?? null,
         });
       } catch {
         // Submit already succeeded; chat delivery is best-effort.
       }
     }
   });
+};
+
+/** تحلیل مجدد + انتشار + به‌روزرسانی پیام چت (جایگزینی پیام خطا در صورت موفقیت). */
+export const retryFinalEvaluationAnalysisAndChat = async (
+  prisma,
+  {
+    companyId,
+    assignmentId,
+    userId,
+    conversationId,
+    humanMessageId = null,
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+  },
+) => {
+  try {
+    await runAndPublishAssignmentAnalysis(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+      forceRetry: true,
+      env,
+      fetchImpl,
+    });
+    const row = await deliverFinalEvaluationAnalysisToChat(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+      conversationId,
+      humanMessageId,
+    });
+    return { phase: "delivered", messageId: row?.id ?? null };
+  } catch {
+    const row = await deliverFinalEvaluationAnalysisFailureToChat(prisma, {
+      companyId,
+      assignmentId,
+      userId,
+      conversationId,
+      humanMessageId,
+    });
+    return { phase: "failure_notified", messageId: row?.id ?? null };
+  }
 };
 
 /** همان pipeline تحلیل + چت برای همهٔ روش‌ها (جایگزین مسیر جداگانه TOP_DOWN). */

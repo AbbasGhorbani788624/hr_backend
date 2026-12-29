@@ -1,4 +1,6 @@
+import { backgroundLogger } from "../../logging/background-logger.js";
 import { runNarrativeGenerationForAssignment } from "./evaluation-development-plan.service.js";
+import { logDevelopmentPlanOperationFailure } from "./evaluation-development-plan-failure.js";
 
 /** پس از درخواست ارزیابی‌شونده — narrative در پس‌زمینه. */
 export const scheduleDevelopmentPlanNarrativeAfterRequest = (
@@ -14,8 +16,17 @@ export const scheduleDevelopmentPlanNarrativeAfterRequest = (
         env,
         fetchImpl,
       });
-    } catch {
-      // best-effort background generation
+    } catch (error) {
+      logDevelopmentPlanOperationFailure(
+        backgroundLogger,
+        {
+          operation: "development_plan_narrative_background_job",
+          companyId,
+          assignmentId,
+          userId,
+        },
+        error,
+      );
     }
   });
 };

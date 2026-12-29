@@ -66,6 +66,13 @@ test("notifyParticipantsForActivatedCycle sends role-specific bodies", async () 
         row.userId === "user-evaluator" && String(row.body).includes("ارزیاب"),
     ),
   );
+  assert.ok(
+    created.every(
+      (row) =>
+        row.dedupeKey?.startsWith("eval:cycle-activated:asg-1:") &&
+        row.dedupeKey?.length > 0,
+    ),
+  );
 });
 
 test("notifyEvaluateeForGoalsSubmittedForAgreement targets evaluatee user", async () => {
@@ -105,6 +112,7 @@ test("notifyEvaluateeForGoalsSubmittedForAgreement targets evaluatee user", asyn
     cycleName: "دوره ۱۴۰۴",
     evaluateeEmployeeId: "emp-evaluatee",
     evaluatorEmployeeId: "emp-evaluator",
+    submitBatch: "2026-01-01T00:00:00.000Z",
   });
 
   assert.equal(sent, 1);
@@ -116,6 +124,10 @@ test("notifyEvaluateeForGoalsSubmittedForAgreement targets evaluatee user", asyn
   );
   assert.match(String(created[0].body), /اهداف عملکردی/);
   assert.match(String(created[0].body), /علی رضایی/);
+  assert.equal(
+    created[0].dedupeKey,
+    "eval:goals-submitted:asg-1:2026-01-01T00:00:00.000Z",
+  );
 });
 
 test("notifyEvaluateeForPublishedResult skips without linked user", async () => {

@@ -1,4 +1,5 @@
 import { createError } from "../../errors/error.js";
+import { expandFormSnapshotResponses } from "./evaluation-rating-scale-response.js";
 import { mapInteractionForViewer } from "./evaluation-interaction.serialization.js";
 
 export const buildEvaluationAnalysisInputSnapshot = async (
@@ -28,8 +29,19 @@ export const buildEvaluationAnalysisInputSnapshot = async (
       },
     }),
     prisma.evaluationSelfAssessment.findFirst({
-      where: { companyId, assignmentId, status: "SUBMITTED" },
-      select: { responses: true, submittedAt: true },
+      where: {
+        companyId,
+        assignmentId,
+        status: { in: ["SUBMITTED", "ANALYZED"] },
+      },
+      select: {
+        status: true,
+        responses: true,
+        submittedResponsesSnapshot: true,
+        submittedAt: true,
+        analysisOutput: true,
+        formSnapshot: { select: { schema: true } },
+      },
     }),
     prisma.evaluationFormResponse.findFirst({
       where: { companyId, assignmentId, status: "SUBMITTED" },
@@ -82,6 +94,20 @@ export const buildEvaluationAnalysisInputSnapshot = async (
   };
 
   const formSchema = finalForm.formSnapshot?.schema;
+  const expandedFinalResponses = expandFormSnapshotResponses(
+    formSchema,
+    finalForm.submittedResponsesSnapshot ?? finalForm.responses ?? {},
+  );
+  const selfSchema = selfAssessment?.formSnapshot?.schema;
+  const expandedSelfResponses = selfAssessment
+    ? expandFormSnapshotResponses(
+        selfSchema,
+        selfAssessment.submittedResponsesSnapshot ??
+          selfAssessment.responses ??
+          {},
+      )
+    : null;
+
   const finalFormQuestions = Array.isArray(formSchema?.questions)
     ? formSchema.questions
         .slice()
@@ -103,7 +129,7 @@ export const buildEvaluationAnalysisInputSnapshot = async (
                   maxLabel: question.config?.maxLabel ?? null,
                 }
               : null,
-          answer: finalForm.responses?.[question.id] ?? null,
+          answer: expandedFinalResponses?.[question.id] ?? null,
         }))
     : [];
 
@@ -119,13 +145,19 @@ export const buildEvaluationAnalysisInputSnapshot = async (
     lockedGoals: goals,
     selfAssessment: selfAssessment
       ? {
+          status: selfAssessment.status,
           submittedAt: selfAssessment.submittedAt,
-          responses: selfAssessment.responses,
+          responses: expandedSelfResponses,
+          analysis:
+            selfAssessment.analysisOutput &&
+            typeof selfAssessment.analysisOutput === "object"
+              ? selfAssessment.analysisOutput
+              : null,
         }
       : null,
     finalForm: {
       submittedAt: finalForm.submittedAt,
-      responses: finalForm.responses,
+      responses: expandedFinalResponses,
       formSource: finalForm.formSnapshot?.formSource,
       schemaQuestionCount: finalFormQuestions.length,
       questions: finalFormQuestions,

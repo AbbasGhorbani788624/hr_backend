@@ -72,6 +72,7 @@ export const runFinalEvaluationAnalysisPublishForChat = async (
           "",
           failure.content,
         ].join("\n"),
+        { includePublishedFooter: false },
       ),
     };
   }

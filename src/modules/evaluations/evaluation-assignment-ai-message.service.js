@@ -805,6 +805,8 @@ export const postAssignmentAiMessage = async (
           companyId,
           assignmentId,
           userId,
+          conversationId: conversation.id,
+          humanMessageId: humanMessage.id,
         });
         aiPayload = {
           content:

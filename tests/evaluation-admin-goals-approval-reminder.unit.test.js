@@ -16,9 +16,10 @@ test("processAdminGoalsApprovalReminders notifies admins 3 days before initial e
           goalsSubmittedForAgreementAt: new Date(),
           evaluatorGoalsApprovedAt: new Date(),
           companyAdminGoalsApprovedAt: null,
-          cycle: { name: "دوره", initialEndsAt },
+          cycle: { name: "دوره", initialEndsAt, status: "ACTIVE" },
         },
       ],
+      count: async () => 1,
     },
     evaluationGoal: {
       count: async () => 2,
@@ -37,6 +38,8 @@ test("processAdminGoalsApprovalReminders notifies admins 3 days before initial e
         notifications.push(data);
         return data;
       },
+      deleteMany: async () => ({ count: 0 }),
+      upsert: async ({ create }) => create,
     },
   };
 

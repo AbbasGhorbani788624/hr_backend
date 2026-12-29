@@ -44,6 +44,29 @@ export const mapDevelopmentPlan = (plan, { actions = [], assignmentMeta = null }
   assignment: assignmentMeta,
 });
 
+export const mapDevelopmentPlanActionCatalogItem = (actionRow, planRow) => {
+  const assignment = planRow?.assignment;
+  const cycle = assignment?.cycle;
+  const evaluator = assignment?.evaluatorEmployee?.person;
+  return {
+    actionId: actionRow.id,
+    assignmentId: planRow.assignmentId,
+    planId: planRow.id,
+    planStatus: planRow.status,
+    cycleId: cycle?.id ?? null,
+    cycleTitle: cycle?.name ?? "دوره مدیریت عملکرد",
+    evaluatorName: evaluator
+      ? `${evaluator.firstName ?? ""} ${evaluator.lastName ?? ""}`.trim()
+      : "—",
+    sortOrder: actionRow.sortOrder,
+    title: actionRow.title,
+    startDate: toDateOnly(actionRow.startDate),
+    endDate: toDateOnly(actionRow.endDate),
+    progressPercent: actionRow.progressPercent ?? 0,
+    updatedAt: actionRow.updatedAt.toISOString(),
+  };
+};
+
 export const mapDevelopmentPlanSummary = (row) => {
   const assignment = row.assignment;
   const cycle = assignment?.cycle;

@@ -18,9 +18,9 @@ import {
   resetAssignmentGoalApprovals,
 } from "./evaluation-goal-agreement-reset.service.js";
 import { lockPendingGoalsAndComputeFingerprint } from "./evaluation-goal-lock-fingerprint.service.js";
-import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
-import { evaluationNotificationDedupeKey } from "./evaluation-notification-keys.js";
+import { syncAdminGoalsApprovalAggregatedNotifications } from "./evaluation-admin-goals-aggregated-notify.service.js";
 import {
+  notifyEvaluateeForGoalsSubmittedForAgreement,
   notifyEvaluateeGoalsReadyForFinalApproval,
   notifyGoalsApprovalPending,
   notifyGoalsFullyLocked,
@@ -91,17 +91,36 @@ export const submitGoalsForAgreement = async (
 
   });
 
-  await safeEvaluationNotify("goals-pending-company-admin", async () =>
-    notifyCompanyAdmins(prisma, {
-      companyId,
-      title: "اهداف عملکردی در انتظار تأیید مدیرعامل",
-      body: `اهداف عملکردی یک تخصیص در دوره «${assignment.cycle?.name ?? "دوره مدیریت عملکرد"}» برای بررسی و تأیید شما ارسال شده است.`,
-      notificationType: "EVALUATION_GOALS_ADMIN_APPROVAL_PENDING",
-      referenceType: "EVALUATION_ASSIGNMENT",
-      referenceId: assignmentId,
-      dedupeKey: `eval:goals-admin-pending:${assignmentId}:${now.toISOString()}`,
-    }),
+  const submitBatchIso = now.toISOString();
+  const cycleName = assignment.cycle?.name ?? "دوره مدیریت عملکرد";
+
+  await safeEvaluationNotify("admin-goals-aggregate-sync", async () =>
+    syncAdminGoalsApprovalAggregatedNotifications(prisma, { companyId }),
   );
+
+  if (editorRole === "EVALUATEE") {
+    await safeEvaluationNotify("goals-pending-evaluator-after-submit", async () =>
+      notifyGoalsApprovalPending(prisma, {
+        companyId,
+        assignmentId,
+        recipientRole: "EVALUATOR",
+        senderRole: "EVALUATEE",
+        senderEmployeeId: assignment.evaluateeEmployeeId,
+        submitBatch: submitBatchIso,
+      }),
+    );
+  } else if (editorRole === "EVALUATOR") {
+    await safeEvaluationNotify("goals-submitted-notify-evaluatee", async () =>
+      notifyEvaluateeForGoalsSubmittedForAgreement(prisma, {
+        companyId,
+        assignmentId,
+        cycleName,
+        evaluateeEmployeeId: assignment.evaluateeEmployeeId,
+        evaluatorEmployeeId: assignment.evaluatorEmployeeId,
+        submitBatch: submitBatchIso,
+      }),
+    );
+  }
 
   const goals = await prisma.evaluationGoal.findMany({
     where: { companyId, assignmentId },
@@ -194,19 +213,8 @@ const notifyTriPartyProgressAfterApproval = async (
   const cycleName = fresh.cycle?.name ?? assignment.cycle?.name ?? null;
 
   if (approverRole === "EVALUATOR" && !fresh.companyAdminGoalsApprovedAt) {
-    await safeEvaluationNotify("goals-admin-after-evaluator", async () =>
-      notifyCompanyAdmins(prisma, {
-        companyId,
-        title: "اهداف در انتظار تأیید مدیر شرکت",
-        body: `ارزیاب اهداف را تأیید کرد؛ تأیید شما در دوره «${cycleName ?? "دوره مدیریت عملکرد"}» باقی مانده است.`,
-        notificationType: "EVALUATION_GOALS_ADMIN_APPROVAL_PENDING",
-        referenceType: "EVALUATION_ASSIGNMENT",
-        referenceId: assignmentId,
-        dedupeKey: evaluationNotificationDedupeKey.goalsAdminPendingAfterEvaluator(
-          assignmentId,
-          batch,
-        ),
-      }),
+    await safeEvaluationNotify("admin-goals-aggregate-sync", async () =>
+      syncAdminGoalsApprovalAggregatedNotifications(prisma, { companyId }),
     );
   }
 
@@ -441,6 +449,10 @@ export const approveGoalsAsCompanyAdmin = async (
     locked,
   });
 
+  await safeEvaluationNotify("admin-goals-aggregate-sync", async () =>
+    syncAdminGoalsApprovalAggregatedNotifications(prisma, { companyId }),
+  );
+
   const status = await getAssignmentGoalAgreementStatus(prisma, {
     companyId,
     assignmentId,
@@ -459,19 +471,10 @@ export const rennotifyGoalApprovalsAfterContentChange = async (
   },
 ) => {
   const batch = submitBatch ?? new Date().toISOString();
-  const cycleName = assignment.cycle?.name ?? "دوره مدیریت عملکرد";
 
   if (editorRole === "COMPANY_ADMIN") {
-    await safeEvaluationNotify("goals-pending-admin-after-edit", async () =>
-      notifyCompanyAdmins(prisma, {
-        companyId,
-        title: "به‌روزرسانی اهداف — تأیید شما",
-        body: `اهداف ویرایش شد؛ پس از تأیید شما فقط ارزیابی‌شونده برای تأیید نهایی باقی می‌ماند. دوره: «${cycleName}».`,
-        notificationType: "EVALUATION_GOALS_ADMIN_APPROVAL_PENDING",
-        referenceType: "EVALUATION_ASSIGNMENT",
-        referenceId: assignmentId,
-        dedupeKey: `eval:goals-admin-pending:${assignmentId}:${batch}`,
-      }),
+    await safeEvaluationNotify("admin-goals-aggregate-sync", async () =>
+      syncAdminGoalsApprovalAggregatedNotifications(prisma, { companyId }),
     );
     return;
   }
@@ -486,15 +489,7 @@ export const rennotifyGoalApprovalsAfterContentChange = async (
       submitBatch: batch,
     }),
   );
-  await safeEvaluationNotify("goals-pending-admin-after-edit", async () =>
-    notifyCompanyAdmins(prisma, {
-      companyId,
-      title: "به‌روزرسانی اهداف — تأیید مجدد لازم است",
-      body: `پس از ویرایش اهداف توسط ارزیاب، تأیید شما در دوره «${cycleName}» دوباره لازم است.`,
-      notificationType: "EVALUATION_GOALS_ADMIN_APPROVAL_PENDING",
-      referenceType: "EVALUATION_ASSIGNMENT",
-      referenceId: assignmentId,
-      dedupeKey: `eval:goals-admin-pending:${assignmentId}:${batch}`,
-    }),
+  await safeEvaluationNotify("admin-goals-aggregate-sync", async () =>
+    syncAdminGoalsApprovalAggregatedNotifications(prisma, { companyId }),
   );
 };

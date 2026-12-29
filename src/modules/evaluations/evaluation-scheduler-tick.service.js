@@ -43,7 +43,10 @@ export const runEvaluationSchedulerTick = async (
 
   const outcomes = [];
 
+  const tickStartedAt = Date.now();
+
   for (const company of companies) {
+    const companyStartedAt = Date.now();
     log("company_start", { companyId: company.id });
     try {
       const outcome = await lockFn(company.id, async () =>
@@ -59,13 +62,21 @@ export const runEvaluationSchedulerTick = async (
       } else if (outcome.status === "failed") {
         logError("company_failed", {
           companyId: company.id,
+          durationMs: Date.now() - companyStartedAt,
           error:
             outcome.error instanceof Error
               ? outcome.error.message
               : String(outcome.error ?? "unknown"),
         });
       } else {
-        log("company_completed", { companyId: company.id });
+        const schedule = outcome.result ?? {};
+        log("company_completed", {
+          companyId: company.id,
+          durationMs: Date.now() - companyStartedAt,
+          scheduleDurationMs: schedule.durationMs,
+          deadlineReminders: schedule.deadlineReminders,
+          adminGoalsApprovalReminders: schedule.adminGoalsApprovalReminders,
+        });
       }
       outcomes.push({ companyId: company.id, ...outcome });
     } catch (error) {
@@ -79,6 +90,7 @@ export const runEvaluationSchedulerTick = async (
 
   return {
     asOf: now.toISOString(),
+    durationMs: Date.now() - tickStartedAt,
     activeCompanyCount: companies.length,
     outcomes,
   };

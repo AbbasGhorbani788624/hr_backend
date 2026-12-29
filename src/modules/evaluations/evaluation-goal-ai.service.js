@@ -17,7 +17,7 @@ import {
 } from "./evaluation-goal-suggestion-context.service.js";
 
 const STRUCTURED_OUTPUT_NAME = "submit_evaluation_cycle_goals";
-const PROMPT_VERSION = "evaluation-goals-v3";
+const PROMPT_VERSION = "evaluation-goals-v4";
 const MAX_GOALS = 20;
 const REQUEST_TIMEOUT_MS = 90_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
@@ -103,7 +103,15 @@ export const resolveGoalAiExtraRequestBody = (env = process.env) => {
 
 export const buildSystemPrompt = () =>
   `You are an HR performance assistant for a 360 evaluation INITIAL phase (goal agreement).
-Suggest measurable performance goals using only the JSON context in the user message.
+Suggest individualized, measurable performance goals for the evaluatee using ONLY the structured JSON in the user message.
+
+Context sections (read all before generating):
+- employee: evaluatee history (education, workExperience, trainingAndCourses).
+- department: the evaluatee's effective work unit (name, parent unit, type, organizational level, mission, process, descriptions).
+- job: the evaluatee's effective primary job (title, category, level, purpose, description, qualificationConditions).
+- position: the evaluatee's effective primary organizational position (parentPositionTitle, title, level, purpose, description).
+- company: company strategy and identity (activityRegion, strategicGoals, mission, vision, kpi).
+- companyGoals, departmentGoals, positionGoals, jobGoals: existing Expectations definitions (title and description only). Honor and align with them; do not duplicate or contradict without clear differentiation.
 
 Rules:
 - All user-facing text in Persian (Farsi).
@@ -116,9 +124,9 @@ Rules:
   4 = ${STANDARD_EVALUATION_RATING_LABELS[4]}
   5 = ${STANDARD_EVALUATION_RATING_LABELS[5]}
 - For each level, description must be a complete Persian sentence describing performance at that level for this goal (no placeholders like «...» or «TBD»).
-- Use ONLY facts present in the provided JSON. Never invent employers, roles, education, or strategic goals.
-- Align with companyGoals, departmentGoals, positionGoals, and jobGoals when listed; avoid duplicates.
-- Use job.title and position.title when present; use education, workExperience, and trainingAndCourses only when listed.
+- Use ONLY facts present in the JSON. Null or missing fields are unknown — do not invent employers, units, roles, education, or strategy.
+- Goals must be specific to this evaluatee's job, position, unit, and company strategy — not generic HR boilerplate repeated across unrelated roles.
+- When employee history or role context is present, tailor goals so they are achievable and relevant for this person in this organizational placement.
 - Produce exactly goalCount goals when goalCount is provided in the JSON.
 - Do not write long internal reasoning; call ${STRUCTURED_OUTPUT_NAME} promptly with complete Persian goal content.
 - Return only via function ${STRUCTURED_OUTPUT_NAME}.`;

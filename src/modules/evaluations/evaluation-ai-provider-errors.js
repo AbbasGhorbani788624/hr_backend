@@ -46,6 +46,20 @@ const PROFILES = {
     providerMessage: "سرویس AI در دسترس نیست",
     configMessage: "سرویس هوش مصنوعی پیکربندی نشده است (ANTHROPIC_API_KEY)",
   },
+  developmentPlan: {
+    genericMessage: "تولید برنامه توسعه ناموفق بود",
+    genericCode: "DEVELOPMENT_PLAN_AI_ERROR",
+    providerMessage: "سرویس هوش مصنوعی در تهیه برنامه توسعه در دسترس نبود",
+    configMessage: "سرویس هوش مصنوعی پیکربندی نشده است",
+    rateLimit: {
+      message: "محدودیت درخواست به سرویس هوش مصنوعی؛ کمی بعد دوباره تلاش کنید",
+      code: "AI_RATE_LIMIT",
+    },
+    timeout: {
+      message: "زمان پاسخ سرویس هوش مصنوعی به پایان رسید",
+      code: "AI_TIMEOUT",
+    },
+  },
 };
 
 export const mapEvaluationProviderError = (error, profileKey = "selfAssessmentForm") => {
@@ -56,14 +70,16 @@ export const mapEvaluationProviderError = (error, profileKey = "selfAssessmentFo
   if (error.kind === "configuration") {
     return createError(profile.configMessage, 503, "AI_SERVICE_NOT_CONFIGURED");
   }
-  if (profileKey === "goal" && error.kind === "rate_limit") {
+  const profileSupportsRateLimit =
+    profileKey === "goal" || profileKey === "developmentPlan";
+  if (profileSupportsRateLimit && error.kind === "rate_limit" && profile.rateLimit) {
     return createError(
       profile.rateLimit.message,
       429,
       profile.rateLimit.code,
     );
   }
-  if (profileKey === "goal" && error.kind === "timeout") {
+  if (profileSupportsRateLimit && error.kind === "timeout" && profile.timeout) {
     return createError(profile.timeout.message, 504, profile.timeout.code);
   }
   return createError(profile.providerMessage, 502, profile.genericCode);

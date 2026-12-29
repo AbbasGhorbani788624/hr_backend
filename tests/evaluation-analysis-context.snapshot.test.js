@@ -111,7 +111,11 @@ test("rebuilds each analysis answer from its question in the assignment snapshot
         questionId: "question-rating",
         text: "نسخهٔ Snapshot از سؤال",
         order: 2,
-        answer: 6,
+        answer: {
+          score: 6,
+          label: "6",
+          description: null,
+        },
         ratingScale: {
           min: 1,
           max: 7,
@@ -123,4 +127,79 @@ test("rebuilds each analysis answer from its question in the assignment snapshot
   );
   assert.equal(input.finalForm.schemaQuestionCount, 2);
   assert.deepEqual(queryAssignments, Array(5).fill("assignment-1"));
+});
+
+test("includes self-assessment when status is ANALYZED with analysis output", async () => {
+  const analysis = {
+    summary: "خلاصه",
+    strengths: ["نقطه قوت"],
+    growthAreas: ["رشد"],
+    goalAlignmentNotes: "هم‌راستایی",
+  };
+  const prisma = {
+    evaluationAssignment: {
+      findFirst: async () => ({
+        id: "assignment-1",
+        companyId: "company-1",
+        relationship: "PEER",
+        evaluateeEmployeeId: "employee-1",
+        evaluatorEmployeeId: "employee-2",
+        evaluatorExternalContactId: null,
+        orgSnapshot: {},
+        cycle: { id: "cycle-1", name: "سالانه", cycleNumber: 1 },
+      }),
+    },
+    evaluationGoal: { findMany: async () => [] },
+    evaluationSelfAssessment: {
+      findFirst: async ({ where }) => {
+        assert.deepEqual(where.status, { in: ["SUBMITTED", "ANALYZED"] });
+        return {
+          status: "ANALYZED",
+          submittedAt: new Date("2026-01-02T00:00:00Z"),
+          analysisOutput: analysis,
+          submittedResponsesSnapshot: { "goal-g1": 4 },
+          responses: { "goal-g1": 4 },
+          formSnapshot: {
+            schema: {
+              sections: [{ id: "goal-g1", title: "هدف", options: [] }],
+            },
+          },
+        };
+      },
+    },
+    evaluationFormResponse: {
+      findFirst: async () => ({
+        submittedAt: new Date("2026-03-01T00:00:00Z"),
+        responses: { "q1": "ok" },
+        formSnapshot: {
+          kind: "FINAL_EVALUATION",
+          formSource: "ADMIN_DEFINED",
+          schema: {
+            questions: [
+              {
+                id: "q1",
+                sortOrder: 1,
+                questionType: "TEXT",
+                prompt: "سؤال",
+                required: true,
+                config: {},
+              },
+            ],
+          },
+        },
+      }),
+    },
+    evaluationInteraction: { findMany: async () => [] },
+    evaluationEvidence: { findMany: async () => [] },
+  };
+
+  const input = await buildEvaluationAnalysisInputSnapshot(prisma, {
+    companyId: "company-1",
+    assignmentId: "assignment-1",
+  });
+
+  assert.equal(input.relationship, "PEER");
+  assert.equal(input.selfAssessment?.status, "ANALYZED");
+  assert.deepEqual(input.selfAssessment?.analysis, analysis);
+  assert.ok(input.selfAssessment?.responses);
 });

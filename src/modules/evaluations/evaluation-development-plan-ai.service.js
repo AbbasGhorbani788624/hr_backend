@@ -8,9 +8,10 @@ import {
 import { mapEvaluationProviderError } from "./evaluation-ai-provider-errors.js";
 import { HORIZON_DAY_BOUNDS, HORIZON_LABELS_FA } from "./evaluation-development-plan.horizon.js";
 import { calendarTodayIso } from "../../utils/dates.js";
+import { normalizeDevelopmentPlanContent } from "./evaluation-development-plan-content.js";
 
 const NARRATIVE_PROMPT_VERSION = "evaluation-development-plan-narrative-v1";
-const ACTIONS_PROMPT_VERSION = "evaluation-development-plan-actions-v2";
+const ACTIONS_PROMPT_VERSION = "evaluation-development-plan-actions-v3";
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_TOKENS = 8192;
 
@@ -57,7 +58,7 @@ const actionsJsonSchema = {
   properties: {
     actions: {
       type: "array",
-      minItems: 2,
+      minItems: 1,
       maxItems: 12,
       items: {
         type: "object",
@@ -77,22 +78,123 @@ const actionsJsonSchema = {
   },
 };
 
-const normalizeActionsStructuredOutput = (raw) => {
-  if (raw == null || typeof raw !== "object") {
+const coercePrerequisiteIndex = (value) => {
+  if (value == null || value === "") {
+    return null;
+  }
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isInteger(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return null;
+};
+
+const coerceActionItem = (item) => {
+  if (!item || typeof item !== "object" || Array.isArray(item)) {
+    return null;
+  }
+  const title = String(
+    item.title ?? item.name ?? item.actionTitle ?? item.label ?? "",
+  ).trim();
+  const description = String(
+    item.description ??
+      item.details ??
+      item.how ??
+      item.executionNotes ??
+      item.summary ??
+      "",
+  ).trim();
+  const startOffsetDays = Math.max(0, Number(item.startOffsetDays ?? item.startOffset ?? 0) || 0);
+  const durationDays = Math.max(
+    1,
+    Number(item.durationDays ?? item.duration ?? item.lengthDays ?? 7) || 7,
+  );
+  if (!title || !description) {
+    return null;
+  }
+  return {
+    title,
+    description,
+    prerequisiteIndex: coercePrerequisiteIndex(
+      item.prerequisiteIndex ?? item.prerequisite ?? item.dependsOnIndex,
+    ),
+    startOffsetDays,
+    durationDays,
+  };
+};
+
+const unwrapActionsEnvelope = (raw) => {
+  if (raw == null) {
+    return null;
+  }
+  if (typeof raw === "string") {
+    try {
+      return unwrapActionsEnvelope(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+  if (typeof raw !== "object") {
     return null;
   }
   let record = raw;
-  if (
-    record.structuredOutput &&
-    typeof record.structuredOutput === "object" &&
-    !Array.isArray(record.structuredOutput)
-  ) {
-    record = record.structuredOutput;
-  }
-  if (!Array.isArray(record.actions) || record.actions.length === 0) {
-    return null;
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (record == null || typeof record !== "object" || Array.isArray(record)) {
+      return null;
+    }
+    if (
+      record.structuredOutput &&
+      typeof record.structuredOutput === "object" &&
+      !Array.isArray(record.structuredOutput)
+    ) {
+      record = record.structuredOutput;
+      continue;
+    }
+    if (record.arguments && typeof record.arguments === "object") {
+      record = record.arguments;
+      continue;
+    }
+    if (record.function?.arguments != null) {
+      const args = record.function.arguments;
+      if (typeof args === "string") {
+        try {
+          record = JSON.parse(args);
+        } catch {
+          return null;
+        }
+      } else {
+        record = args;
+      }
+      continue;
+    }
+    const list =
+      (Array.isArray(record.actions) && record.actions) ||
+      (Array.isArray(record.items) && record.items) ||
+      (Array.isArray(record.developmentActions) && record.developmentActions) ||
+      null;
+    if (list) {
+      return { actions: list };
+    }
+    break;
   }
   return record;
+};
+
+export const normalizeActionsStructuredOutput = (raw) => {
+  const envelope = unwrapActionsEnvelope(raw);
+  if (!envelope || !Array.isArray(envelope.actions)) {
+    return null;
+  }
+  const actions = envelope.actions.map(coerceActionItem).filter(Boolean);
+  if (actions.length === 0) {
+    return null;
+  }
+  return { actions };
 };
 
 const hashPayload = (payload) =>
@@ -213,7 +315,11 @@ Output JSON only.`;
       cached: false,
     };
   } catch (error) {
-    await markEvaluationAiRunFailed(prisma, aiRun.id, mapEvaluationProviderError(error));
+    await markEvaluationAiRunFailed(
+      prisma,
+      aiRun.id,
+      mapEvaluationProviderError(error, "developmentPlan"),
+    );
     throw error;
   }
 };
@@ -233,9 +339,12 @@ export const generateDevelopmentPlanActions = async (
 ) => {
   const bounds = HORIZON_DAY_BOUNDS[horizon];
   const horizonLabel = HORIZON_LABELS_FA[horizon] ?? horizon;
+  const planNarrative =
+    normalizeDevelopmentPlanContent(planContent) ?? planContent ?? null;
+
   const inputSnapshot = {
     assignmentId,
-    planContent,
+    planNarrative,
     contextNotes,
     horizon,
     horizonLabelFa: horizonLabel,
@@ -267,7 +376,11 @@ export const generateDevelopmentPlanActions = async (
       },
     });
   } else if (aiRun.status === "COMPLETED" && aiRun.output) {
-    const cachedOutput = normalizeActionsStructuredOutput(aiRun.output);
+    const stalePrompt =
+      aiRun.promptVersion && aiRun.promptVersion !== ACTIONS_PROMPT_VERSION;
+    const cachedOutput = stalePrompt
+      ? null
+      : normalizeActionsStructuredOutput(aiRun.output);
     if (cachedOutput) {
       return { aiRun, output: cachedOutput, cached: true };
     }
@@ -277,15 +390,21 @@ export const generateDevelopmentPlanActions = async (
     });
   } else if (aiRun.status === "RUNNING") {
     return { aiRun, output: null, inProgress: true };
+  } else if (aiRun.status === "FAILED") {
+    await prisma.evaluationAiRun.update({
+      where: { id: aiRun.id },
+      data: { status: "RUNNING", output: null, error: null },
+    });
   }
 
-  const systemPrompt = `You are an HR action planner writing in Persian.
-Convert the development plan narrative into concrete measurable actions.
-Respect horizon window: all actions must fit within startOffsetDays + durationDays so that the last day is <= horizonMaxDays from anchorDate.
-Use contextNotes from HR/evaluatee when prioritizing.
-prerequisiteIndex refers to a prior action index (0-based) or null.
-Descriptions must explain HOW to execute the action and success criteria.
-Output JSON only.`;
+  const systemPrompt = `You are an HR action planner writing in Persian (Farsi).
+Convert planNarrative (title, summary, focusAreas, overallRecommendations) into concrete, measurable development actions.
+Produce at least 3 actions when the plan has multiple focus areas; each action needs a clear title and execution description with success criteria.
+Respect horizon window: for every action, startOffsetDays + durationDays - 1 must be <= horizonMaxDays (anchorDate is day 0).
+Use contextNotes when prioritizing or scoping activities.
+prerequisiteIndex is the 0-based index of a prior action, or null when there is no dependency.
+Call the provided function with a non-empty actions array — never return an empty list.
+Output JSON only via the function tool.`;
 
   try {
     const { structuredOutput, model } = await generateDomainStructuredOutput({
@@ -308,7 +427,12 @@ Output JSON only.`;
       fetchImpl,
     });
 
-    const actionsOutput = normalizeActionsStructuredOutput(structuredOutput);
+    let actionsOutput = normalizeActionsStructuredOutput(structuredOutput);
+    if (!actionsOutput) {
+      actionsOutput = normalizeActionsStructuredOutput(
+        structuredOutput?.arguments ?? structuredOutput,
+      );
+    }
     if (!actionsOutput) {
       throw createError("اقدامات تولیدشده خالی بود", 502, "DEVELOPMENT_ACTIONS_EMPTY");
     }
@@ -324,7 +448,11 @@ Output JSON only.`;
       cached: false,
     };
   } catch (error) {
-    await markEvaluationAiRunFailed(prisma, aiRun.id, mapEvaluationProviderError(error));
+    await markEvaluationAiRunFailed(
+      prisma,
+      aiRun.id,
+      mapEvaluationProviderError(error, "developmentPlan"),
+    );
     throw error;
   }
 };

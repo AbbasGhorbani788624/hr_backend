@@ -9,21 +9,95 @@ const FINAL_ANALYSIS_CHAT_MARKER = "تحلیل نهایی ارزیابی";
 const PUBLISHED_RESULT_FOOTER =
   "این تحلیل به‌عنوان نتیجهٔ رسمی ارزیابی برای ارزیابی‌شونده منتشر شد.";
 
+export const FINAL_EVALUATION_ANALYSIS_FAILURE_SIGNAL =
+  "تحلیل و انتشار نتیجه در این لحظه انجام نشد";
+
+export const isFinalEvaluationAnalysisFailureContent = (content) =>
+  String(content ?? "").includes(FINAL_EVALUATION_ANALYSIS_FAILURE_SIGNAL);
+
+export const stripMisleadingPublishedFooterFromFailure = (content) => {
+  const raw = String(content ?? "");
+  if (!isFinalEvaluationAnalysisFailureContent(raw)) {
+    return raw;
+  }
+  return raw
+    .split("\n")
+    .filter((line) => !line.includes(PUBLISHED_RESULT_FOOTER))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+};
+
+const shouldIncludePublishedFooter = (body, options = {}) => {
+  if (options.includePublishedFooter === false) {
+    return false;
+  }
+  if (options.includePublishedFooter === true) {
+    return true;
+  }
+  return !isFinalEvaluationAnalysisFailureContent(body);
+};
+
 /** Front-end / polling تشخیص تحلیل نهایی در تایم‌لاین چت به این پیشوند متکی است. */
-export const decorateFinalAnalysisChatContent = (body) => {
+export const decorateFinalAnalysisChatContent = (body, options = {}) => {
   const trimmed = String(body ?? "").trim();
+  const addFooter = shouldIncludePublishedFooter(trimmed, options);
   if (!trimmed) {
     return FINAL_ANALYSIS_CHAT_MARKER;
   }
   if (trimmed.startsWith(FINAL_ANALYSIS_CHAT_MARKER)) {
-    return trimmed.includes(PUBLISHED_RESULT_FOOTER)
+    if (!addFooter || trimmed.includes(PUBLISHED_RESULT_FOOTER)) {
+      return trimmed;
+    }
+    return `${trimmed}\n\n${PUBLISHED_RESULT_FOOTER}`;
+  }
+  const withFooter =
+    !addFooter || trimmed.includes(PUBLISHED_RESULT_FOOTER)
       ? trimmed
       : `${trimmed}\n\n${PUBLISHED_RESULT_FOOTER}`;
-  }
-  const withFooter = trimmed.includes(PUBLISHED_RESULT_FOOTER)
-    ? trimmed
-    : `${trimmed}\n\n${PUBLISHED_RESULT_FOOTER}`;
   return `${FINAL_ANALYSIS_CHAT_MARKER}\n\n${withFooter}`;
+};
+
+const findLatestFinalAnalysisChatMessage = async (
+  prisma,
+  { companyId, assignmentId, conversationId },
+) =>
+  prisma.evaluationAssignmentAiMessage.findFirst({
+    where: {
+      companyId,
+      assignmentId,
+      conversationId,
+      senderRole: "AI",
+      content: { startsWith: FINAL_ANALYSIS_CHAT_MARKER },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+const resolveFinalFormSubmitHumanMessageId = async (
+  prisma,
+  { companyId, assignmentId, conversationId, humanMessageId },
+) => {
+  if (humanMessageId) {
+    return humanMessageId;
+  }
+  const priorAnalysis = await findLatestFinalAnalysisChatMessage(prisma, {
+    companyId,
+    assignmentId,
+    conversationId,
+  });
+  const human = await prisma.evaluationAssignmentAiMessage.findFirst({
+    where: {
+      companyId,
+      assignmentId,
+      conversationId,
+      senderRole: "EVALUATOR",
+      ...(priorAnalysis?.createdAt
+        ? { createdAt: { lt: priorAnalysis.createdAt } }
+        : {}),
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  return human?.id ?? null;
 };
 
 export const isFinalEvaluationAnalysisAiContent = (content) =>
@@ -116,30 +190,30 @@ export const deliverFinalEvaluationAnalysisToChat = async (
     conversationId = conversation.id;
   }
 
-  const existing = await prisma.evaluationAssignmentAiMessage.findFirst({
-    where: {
-      companyId,
-      assignmentId,
-      conversationId,
-      senderRole: "AI",
-      OR: [
-        { content: { startsWith: FINAL_ANALYSIS_CHAT_MARKER } },
-        {
-          content: {
-            contains: "نتیجهٔ رسمی ارزیابی برای ارزیابی‌شونده منتشر شد",
-          },
-        },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
+  const existing = await findLatestFinalAnalysisChatMessage(prisma, {
+    companyId,
+    assignmentId,
+    conversationId,
   });
-  if (existing) {
-    return existing;
-  }
-
   const content = decorateFinalAnalysisChatContent(
     payload.content ?? FINAL_ANALYSIS_CHAT_MARKER,
+    { includePublishedFooter: true },
   );
+
+  if (existing) {
+    if (isFinalEvaluationAnalysisFailureContent(existing.content)) {
+      return prisma.evaluationAssignmentAiMessage.update({
+        where: { id: existing.id },
+        data: {
+          content,
+          responseBlocks: payload.responseBlocks ?? null,
+          humanMessageId:
+            humanMessageId ?? existing.humanMessageId ?? undefined,
+        },
+      });
+    }
+    return existing;
+  }
 
   return prisma.evaluationAssignmentAiMessage.create({
     data: {
@@ -158,17 +232,24 @@ export const deliverFinalEvaluationAnalysisToChat = async (
 /** وقتی pipeline تحلیل بعد از ارسال فرم نهایی (غیر TOP_DOWN) شکست می‌خورد. */
 export const deliverFinalEvaluationAnalysisFailureToChat = async (
   prisma,
-  { companyId, assignmentId, userId, conversationId: conversationIdInput },
+  {
+    companyId,
+    assignmentId,
+    userId,
+    conversationId: conversationIdInput,
+    humanMessageId: humanMessageIdInput = null,
+  },
 ) => {
   const body = [
     "ارزیابی نهایی ثبت شد، اما تحلیل و انتشار نتیجه در این لحظه انجام نشد.",
     "",
     EVALUATION_ASSIGNMENT_AI_PROVIDER_ERROR_USER_MESSAGE,
   ].join("\n");
-  const payload = {
-    content: decorateFinalAnalysisChatContent(body),
-    responseBlocks: null,
-  };
+  const content = stripMisleadingPublishedFooterFromFailure(
+    decorateFinalAnalysisChatContent(body, {
+      includePublishedFooter: false,
+    }),
+  );
 
   let conversationId = conversationIdInput;
   if (!conversationId) {
@@ -180,24 +261,28 @@ export const deliverFinalEvaluationAnalysisFailureToChat = async (
     conversationId = conversation.id;
   }
 
-  const existing = await prisma.evaluationAssignmentAiMessage.findFirst({
-    where: {
-      companyId,
-      assignmentId,
-      conversationId,
-      senderRole: "AI",
-      OR: [
-        { content: { startsWith: FINAL_ANALYSIS_CHAT_MARKER } },
-        {
-          content: {
-            contains: "نتیجهٔ رسمی ارزیابی برای ارزیابی‌شونده منتشر شد",
-          },
-        },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
+  const humanMessageId = await resolveFinalFormSubmitHumanMessageId(prisma, {
+    companyId,
+    assignmentId,
+    conversationId,
+    humanMessageId: humanMessageIdInput,
+  });
+
+  const existing = await findLatestFinalAnalysisChatMessage(prisma, {
+    companyId,
+    assignmentId,
+    conversationId,
   });
   if (existing) {
+    if (isFinalEvaluationAnalysisFailureContent(existing.content)) {
+      if (existing.content !== content) {
+        return prisma.evaluationAssignmentAiMessage.update({
+          where: { id: existing.id },
+          data: { content },
+        });
+      }
+      return existing;
+    }
     return existing;
   }
 
@@ -208,9 +293,9 @@ export const deliverFinalEvaluationAnalysisFailureToChat = async (
       assignmentId,
       conversationId,
       senderRole: "AI",
-      content: payload.content,
+      content,
       responseBlocks: null,
-      humanMessageId: null,
+      humanMessageId,
     },
   });
 };

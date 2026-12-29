@@ -1,5 +1,9 @@
 import { createError } from "../../errors/error.js";
 import { validateQuestionConfig } from "./evaluation-form-question.validation.js";
+import {
+  isNormalizedRatingScaleAnswer,
+  normalizeRatingScaleAnswer,
+} from "./evaluation-rating-scale-response.js";
 
 export const getQuestionsFromFormSchema = (schema, emptyCode = "FORM_SCHEMA_INVALID") => {
   const questions = schema?.questions;
@@ -9,7 +13,7 @@ export const getQuestionsFromFormSchema = (schema, emptyCode = "FORM_SCHEMA_INVA
   return questions;
 };
 
-const normalizeAnswer = (questionType, raw) => {
+const normalizeAnswer = (question, questionType, raw) => {
   switch (questionType) {
     case "TEXT":
       return typeof raw === "string" ? raw.trim() : "";
@@ -22,10 +26,8 @@ const normalizeAnswer = (questionType, raw) => {
       return typeof raw === "string" ? raw : null;
     case "MULTIPLE_CHOICE":
       return Array.isArray(raw) ? raw.filter((v) => typeof v === "string") : [];
-    case "RATING_SCALE": {
-      const n = Number(raw);
-      return Number.isInteger(n) ? n : null;
-    }
+    case "RATING_SCALE":
+      return normalizeRatingScaleAnswer(question, raw);
     default:
       return raw;
   }
@@ -37,7 +39,9 @@ const isAnswerEmpty = (questionType, value) => {
   if (questionType === "MULTIPLE_CHOICE") return value.length === 0;
   if (questionType === "YES_NO") return value === null;
   if (questionType === "SINGLE_CHOICE") return !value;
-  if (questionType === "RATING_SCALE") return value === null;
+  if (questionType === "RATING_SCALE") {
+    return !isNormalizedRatingScaleAnswer(value);
+  }
   return false;
 };
 
@@ -53,7 +57,11 @@ export const validateFormSnapshotResponses = (
 
   for (const question of questions) {
     validateQuestionConfig(question.questionType, question.config ?? {});
-    const answer = normalizeAnswer(question.questionType, responses[question.id]);
+    const answer = normalizeAnswer(
+      question,
+      question.questionType,
+      responses[question.id],
+    );
     if (question.required && isAnswerEmpty(question.questionType, answer)) {
       throw createError(
         `پاسخ سؤال «${question.prompt.slice(0, 40)}» الزامی است`,
@@ -77,9 +85,7 @@ export const validateFormSnapshotResponses = (
         }
       }
       if (question.questionType === "RATING_SCALE") {
-        const min = question.config?.min ?? 1;
-        const max = question.config?.max ?? 5;
-        if (answer < min || answer > max) {
+        if (!isNormalizedRatingScaleAnswer(answer)) {
           throw createError("امتیاز خارج از بازه مجاز است", 422, "INVALID_ANSWER");
         }
       }

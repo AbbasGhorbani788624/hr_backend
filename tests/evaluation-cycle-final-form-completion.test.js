@@ -3,16 +3,18 @@ import test from "node:test";
 import { submitFinalForm } from "../src/modules/evaluations/evaluation-final-form.service.js";
 import { submitFinalFormForExternalContext } from "../src/modules/evaluations/evaluation-external-final-form.service.js";
 
-const createSubmissionState = () => {
+const createSubmissionState = ({ relationship = "TOP_DOWN" } = {}) => {
   const assignment = {
     id: "assignment-1",
     companyId: "company-1",
     cycleId: "cycle-1",
     status: "ACTIVE",
     currentPhase: "FINAL",
-    relationship: "TOP_DOWN",
+    relationship,
     evaluateeEmployeeId: "employee-1",
-    evaluatorEmployeeId: "employee-2",
+    evaluatorEmployeeId: relationship === "EXTERNAL_CUSTOMER" ? null : "employee-2",
+    evaluatorExternalContactId:
+      relationship === "EXTERNAL_CUSTOMER" ? "external-contact-1" : null,
     phases: [
       {
         phase: "FINAL",
@@ -50,7 +52,6 @@ const createSubmissionState = () => {
     aiRun: null,
   };
   const events = [];
-  let phaseUpdates = 0;
   const tx = {
     evaluationFormResponse: {
       update: async ({ data }) => {
@@ -59,21 +60,9 @@ const createSubmissionState = () => {
       },
     },
     evaluationAssignment: {
-      updateMany: async ({ where, data }) => {
-        events.push("assignment");
-        assert.deepEqual(where, {
-          id: assignment.id,
-          companyId: assignment.companyId,
-          status: "ACTIVE",
-          currentPhase: "FINAL",
-        });
-        assignment.status = data.status;
-        return { count: 1 };
-      },
-    },
-    evaluationAssignmentPhase: {
       updateMany: async () => {
-        phaseUpdates += 1;
+        events.push("assignment");
+        assignment.status = "COMPLETED";
         return { count: 1 };
       },
     },
@@ -91,40 +80,40 @@ const createSubmissionState = () => {
     evaluationFormResponse: {
       findFirst: async () => row,
     },
-    evaluationCycle: {
-      updateMany: async ({ where, data }) => {
-        events.push("cycle");
-        assert.equal(where.id, assignment.cycleId);
-        assert.equal(where.companyId, assignment.companyId);
-        assert.equal(where.status, "ACTIVE");
-        assert.equal(data.status, "COMPLETED");
-        return { count: 1 };
-      },
+    evaluationResult: {
+      findFirst: async () => null,
     },
     user: {
       findUnique: async () => ({
-        person: { employee: { id: assignment.evaluateeEmployeeId, companyId: "company-1" } },
+        person: {
+          employee: {
+            id: assignment.evaluatorEmployeeId ?? assignment.evaluateeEmployeeId,
+            companyId: "company-1",
+          },
+        },
       }),
+    },
+    userCompanyRole: {
+      findFirst: async () => null,
     },
     $transaction: async (callback) => callback(tx),
   };
   const context = {
     assignment,
     externalContact: { id: "external-contact-1" },
-    grant: { id: "grant-1" },
+    grant: { id: "grant-1", createdById: "admin-user-1" },
   };
 
   return {
     assignment,
     events,
-    phaseUpdates: () => phaseUpdates,
     prisma,
     context,
   };
 };
 
-test("internal final submission completes its assignment and checks its cycle", async () => {
-  const state = createSubmissionState();
+test("internal final submission does not synchronously complete assignment", async () => {
+  const state = createSubmissionState({ relationship: "TOP_DOWN" });
 
   const result = await submitFinalForm(state.prisma, {
     companyId: "company-1",
@@ -134,13 +123,12 @@ test("internal final submission completes its assignment and checks its cycle", 
   });
 
   assert.equal(result.status, "SUBMITTED");
-  assert.equal(state.assignment.status, "COMPLETED");
-  assert.deepEqual(state.events, ["form", "assignment", "audit", "cycle"]);
-  assert.equal(state.phaseUpdates(), 0);
+  assert.equal(state.assignment.status, "ACTIVE");
+  assert.deepEqual(state.events, ["form", "audit"]);
 });
 
-test("external final submission completes its assignment and checks its cycle", async () => {
-  const state = createSubmissionState();
+test("external final submission does not synchronously complete assignment", async () => {
+  const state = createSubmissionState({ relationship: "EXTERNAL_CUSTOMER" });
 
   const result = await submitFinalFormForExternalContext(state.prisma, {
     context: state.context,
@@ -148,7 +136,6 @@ test("external final submission completes its assignment and checks its cycle", 
   });
 
   assert.equal(result.finalForm.status, "SUBMITTED");
-  assert.equal(state.assignment.status, "COMPLETED");
-  assert.deepEqual(state.events, ["form", "assignment", "audit", "cycle"]);
-  assert.equal(state.phaseUpdates(), 0);
+  assert.equal(state.assignment.status, "ACTIVE");
+  assert.deepEqual(state.events, ["form", "audit"]);
 });

@@ -1,1 +1,1 @@
-﻿UI Draft نسخه: همان ۶ تب/استپر و همان کامپوننت‌های /structure (StructureDesignSteps) با draftVersionId؛ editor پیش‌نویس دیگر VersionDraft* جدا ندارد.
+﻿

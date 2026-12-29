@@ -42,6 +42,7 @@ import {
   ensureFinalEvaluationAnalysisChatDelivered,
   getAssignmentAnalysisStatus,
   listAssignmentAgentReports,
+  retryFinalEvaluationAnalysisAndChat,
   runAssignmentAnalysisPipeline,
 } from "./evaluation-analysis-orchestrator.service.js";
 import {
@@ -1036,14 +1037,35 @@ export const submitAssignmentFinalForm = async (request, reply) => {
 };
 
 export const syncAssignmentFinalAnalysisChat = async (request, reply) => {
-  const data = await ensureFinalEvaluationAnalysisChatDelivered(
-    request.server.prisma,
-    {
-      companyId: request.params.companyId,
-      assignmentId: request.params.assignmentId,
+  const prisma = request.server.prisma;
+  const { companyId, assignmentId } = request.params;
+  const assignment = await prisma.evaluationAssignment.findFirst({
+    where: { id: assignmentId, companyId },
+  });
+  if (!assignment) {
+    throw createError("تخصیص ارزیابی یافت نشد", 404, "EVALUATION_ASSIGNMENT_NOT_FOUND");
+  }
+
+  if (request.body?.forceRetry === true) {
+    await assertCanPublishEvaluationResult(
+      prisma,
+      request.auth.userId,
+      companyId,
+      assignment,
+    );
+    const data = await retryFinalEvaluationAnalysisAndChat(prisma, {
+      companyId,
+      assignmentId,
       userId: request.auth.userId,
-    },
-  );
+    });
+    return reply.send({ success: true, data });
+  }
+
+  const data = await ensureFinalEvaluationAnalysisChatDelivered(prisma, {
+    companyId,
+    assignmentId,
+    userId: request.auth.userId,
+  });
   return reply.send({ success: true, data });
 };
 
@@ -1330,6 +1352,21 @@ export const listDevelopmentPlanSummaries = async (request, reply) => {
     {
       companyId: request.params.companyId,
       userId: request.auth.userId,
+    },
+  );
+  return reply.send({ success: true, data });
+};
+
+export const listDevelopmentPlanActionCatalog = async (request, reply) => {
+  const data = await developmentPlanService.listDevelopmentPlanActionCatalog(
+    request.server.prisma,
+    {
+      companyId: request.params.companyId,
+      userId: request.auth.userId,
+      q: request.query?.q,
+      planStatus: request.query?.planStatus,
+      page: request.query?.page,
+      pageSize: request.query?.pageSize,
     },
   );
   return reply.send({ success: true, data });

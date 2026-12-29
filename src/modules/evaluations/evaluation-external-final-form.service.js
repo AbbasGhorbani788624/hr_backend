@@ -6,8 +6,35 @@ import {
 } from "./evaluation-form-snapshot-response.validation.js";
 import { assertAssignmentFinalPhaseOpen } from "./evaluation-final-phase.js";
 import { mapFinalFormResponse } from "./evaluation.serialization.js";
-import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
-import { notifyParticipantsForAssignmentCompleted } from "./evaluation-participant-notify.service.js";
+import { scheduleFinalEvaluationAnalysisAndPublish } from "./evaluation-analysis-orchestrator.service.js";
+import { isFinalEvaluationResultPublished } from "./evaluation-final-interaction-guard.service.js";
+
+/** userId for evaluationAiRun.requestedById — grant issuer (company admin) or fallback admin. */
+export const resolveExternalFinalAnalysisPipelineUserId = async (
+  prisma,
+  { grant, companyId },
+) => {
+  if (grant?.createdById) {
+    return grant.createdById;
+  }
+  const adminAssignment = await prisma.userCompanyRole.findFirst({
+    where: {
+      companyId,
+      company: { is: { isActive: true } },
+      role: { is: { companyId: null, code: "COMPANY_ADMIN" } },
+    },
+    select: { userId: true },
+    orderBy: { id: "asc" },
+  });
+  if (adminAssignment?.userId) {
+    return adminAssignment.userId;
+  }
+  throw createError(
+    "کاربر مسئول اجرای تحلیل نهایی برای ارسال خارجی یافت نشد",
+    500,
+    "EXTERNAL_ANALYSIS_ACTOR_MISSING",
+  );
+};
 
 const loadFinalFormRow = async (prisma, { companyId, assignmentId }) =>
   prisma.evaluationFormResponse.findFirst({
@@ -88,6 +115,19 @@ export const submitFinalFormForExternalContext = async (
   const { assignment, externalContact, grant } = context;
   assertAssignmentFinalPhaseOpen(assignment);
 
+  if (
+    await isFinalEvaluationResultPublished(prisma, {
+      companyId: assignment.companyId,
+      assignmentId: assignment.id,
+    })
+  ) {
+    throw createError(
+      "نتیجه ارزیابی نهایی منتشر شده است؛ ارسال مجدد فرم مجاز نیست",
+      409,
+      "FINAL_EVALUATION_PUBLISHED_LOCKED",
+    );
+  }
+
   const row = await loadFinalFormRow(prisma, {
     companyId: assignment.companyId,
     assignmentId: assignment.id,
@@ -127,22 +167,9 @@ export const submitFinalFormForExternalContext = async (
       },
     });
 
-    const assignmentCompletion = await tx.evaluationAssignment.updateMany({
-      where: {
-        id: assignment.id,
-        companyId: assignment.companyId,
-        status: "ACTIVE",
-        currentPhase: "FINAL",
-      },
-      data: { status: "COMPLETED" },
-    });
-    if (assignmentCompletion.count !== 1) {
-      throw createError("وضعیت تخصیص تغییر کرده است", 409, "ASSIGNMENT_NOT_ACTIVE");
-    }
-
     await writeAuditLog(tx, {
       companyId: assignment.companyId,
-      userId: null,
+      userId: grant.createdById ?? null,
       action: "EVALUATION_FINAL_FORM_SUBMITTED_EXTERNAL",
       entityType: "EVALUATION_ASSIGNMENT",
       entityId: assignment.id,
@@ -151,24 +178,20 @@ export const submitFinalFormForExternalContext = async (
         externalContactId: externalContact.id,
         grantId: grant.id,
         submittedAt: now.toISOString(),
-        assignmentStatus: "COMPLETED",
       },
-    });
-
-    await notifyParticipantsForAssignmentCompleted(tx, {
-      companyId: assignment.companyId,
-      assignmentId: assignment.id,
-      cycleName: assignment.cycle?.name ?? null,
-      evaluateeEmployeeId: assignment.evaluateeEmployeeId,
-      evaluatorEmployeeId: assignment.evaluatorEmployeeId,
     });
 
     return form;
   });
 
-  await completeEvaluationCycleIfResolved(prisma, {
+  const pipelineUserId = await resolveExternalFinalAnalysisPipelineUserId(
+    prisma,
+    { grant, companyId: assignment.companyId },
+  );
+  scheduleFinalEvaluationAnalysisAndPublish(prisma, {
     companyId: assignment.companyId,
-    cycleId: assignment.cycleId,
+    assignmentId: assignment.id,
+    userId: pipelineUserId,
   });
 
   return {

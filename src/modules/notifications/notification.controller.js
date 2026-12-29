@@ -11,6 +11,7 @@ export const list = async (request, reply) => {
     userId: request.auth.userId,
     limit: request.query.limit,
     cursor: request.query.cursor,
+    filter: request.query.filter,
   });
   return success(reply, data);
 };

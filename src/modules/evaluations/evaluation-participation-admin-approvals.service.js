@@ -1,4 +1,5 @@
 import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
+import { adminGoalsApprovalQueueWhere } from "./evaluation-admin-goals-approval-queue.query.js";
 import { mapAssignment, mapCycle } from "./evaluation.serialization.js";
 import {
   buildAssignmentPhaseTimeline,
@@ -22,16 +23,7 @@ export const getParticipationAdminGoalApprovals = async (
   await assertCompanyAdmin(prisma, userId, companyId);
 
   const rows = await prisma.evaluationAssignment.findMany({
-    where: {
-      companyId,
-      status: "ACTIVE",
-      currentPhase: "INITIAL",
-      goalsSubmittedForAgreementAt: { not: null },
-      evaluatorGoalsApprovedAt: { not: null },
-      companyAdminGoalsApprovedAt: null,
-      goalsWorkflowStatus: "PENDING_APPROVAL",
-      cycle: { status: "ACTIVE" },
-    },
+    where: adminGoalsApprovalQueueWhere(companyId),
     include: {
       evaluatee: {
         select: {
@@ -50,7 +42,7 @@ export const getParticipationAdminGoalApprovals = async (
       phases: { orderBy: { phase: "asc" } },
       cycle: true,
     },
-    orderBy: [{ goalsSubmittedForAgreementAt: "asc" }],
+    orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
   });
 
   return {

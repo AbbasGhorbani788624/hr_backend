@@ -1,34 +1,55 @@
-import { calendarTodayIso } from "../../utils/dates.js";
 import { EVALUATION_NOTIFICATION_TYPES } from "./evaluation-notification-types.js";
-import { evaluationNotificationDedupeKey } from "./evaluation-notification-keys.js";
 import {
-  buildDeadlineReminderCopy,
-} from "./evaluation-notification-copy.service.js";
+  EVALUATION_DEADLINE_REMINDER_DAYS_BEFORE,
+  evaluationNotificationDedupeKey,
+} from "./evaluation-notification-keys.js";
+import { buildDeadlineReminderCopy } from "./evaluation-notification-copy.service.js";
 import { createDedupedNotification } from "./evaluation-notification-dedupe.service.js";
 import { formatEmployeeDisplayName } from "./evaluation-assignment-ai-conversation.service.js";
+import {
+  addCalendarDaysIso,
+  calendarTodayInZone,
+  dateTimeBoundsForCalendarSpan,
+  daysBeforeDeadline,
+  deadlineMatchesCalendarDay,
+  DEFAULT_REMINDER_TZ,
+} from "./evaluation-reminder-calendar.js";
 
-const DEFAULT_TZ = "Asia/Tehran";
-const REMINDER_DAYS_BEFORE = 3;
+const REMINDER_DAYS_BEFORE = EVALUATION_DEADLINE_REMINDER_DAYS_BEFORE;
 
-const isoDateInTimeZone = (date, timeZone = DEFAULT_TZ) => {
-  if (!date) {
-    return null;
-  }
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(date));
+const PHASE_CYCLE_DEADLINE_FIELD = {
+  INITIAL: "initialEndsAt",
+  DURING: "duringEndsAt",
+  FINAL: "finalEndsAt",
 };
 
-const calendarDayDiff = (fromIso, toIso) => {
-  if (!fromIso || !toIso) {
-    return null;
-  }
-  const from = new Date(`${fromIso}T00:00:00.000Z`);
-  const to = new Date(`${toIso}T00:00:00.000Z`);
-  return Math.round((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000));
+const loadAssignmentsInDeadlineWindow = async (
+  prisma,
+  { companyId, phase, gte, lt },
+) => {
+  const deadlineField = PHASE_CYCLE_DEADLINE_FIELD[phase];
+  return prisma.evaluationAssignment.findMany({
+    where: {
+      companyId,
+      status: "ACTIVE",
+      currentPhase: phase,
+      cycle: {
+        status: "ACTIVE",
+        [deadlineField]: { gte, lt },
+      },
+    },
+    include: {
+      cycle: {
+        select: {
+          id: true,
+          name: true,
+          initialEndsAt: true,
+          duringEndsAt: true,
+          finalEndsAt: true,
+        },
+      },
+    },
+  });
 };
 
 const phaseDeadline = (cycle, phase) => {
@@ -42,32 +63,6 @@ const phaseDeadline = (cycle, phase) => {
     return cycle?.finalEndsAt ?? null;
   }
   return null;
-};
-
-const isReminderDue = (now, deadline, timeZone = DEFAULT_TZ) => {
-  const deadlineDay = isoDateInTimeZone(deadline, timeZone);
-  const today = calendarTodayIso(timeZone);
-  const diff = calendarDayDiff(today, deadlineDay);
-  return diff === REMINDER_DAYS_BEFORE;
-};
-
-const phaseNeedsReminder = async (prisma, { companyId, assignment, phase }) => {
-  if (assignment.status !== "ACTIVE") {
-    return false;
-  }
-  if (assignment.currentPhase !== phase) {
-    return false;
-  }
-  if (phase === "FINAL") {
-    const submitted = await prisma.evaluationFormResponse.findFirst({
-      where: { companyId, assignmentId: assignment.id, status: "SUBMITTED" },
-      select: { id: true },
-    });
-    if (submitted) {
-      return false;
-    }
-  }
-  return true;
 };
 
 const loadEmployees = async (tx, companyId, assignment) => {
@@ -91,44 +86,70 @@ const loadEmployees = async (tx, companyId, assignment) => {
   return rows;
 };
 
+const loadFinalSubmittedAssignmentIds = async (prisma, companyId, assignmentIds) => {
+  if (assignmentIds.length === 0) {
+    return new Set();
+  }
+  const rows = await prisma.evaluationFormResponse.findMany({
+    where: {
+      companyId,
+      assignmentId: { in: assignmentIds },
+      status: "SUBMITTED",
+    },
+    select: { assignmentId: true },
+  });
+  return new Set(rows.map((row) => row.assignmentId));
+};
+
 export const processEvaluationDeadlineReminders = async (
   prisma,
-  { companyId, now = new Date(), timeZone = DEFAULT_TZ },
+  { companyId, now = new Date(), timeZone = DEFAULT_REMINDER_TZ },
 ) => {
-  const assignments = await prisma.evaluationAssignment.findMany({
-    where: { companyId, status: "ACTIVE" },
-    include: {
-      cycle: {
-        select: {
-          id: true,
-          name: true,
-          initialEndsAt: true,
-          duringEndsAt: true,
-          finalEndsAt: true,
-        },
-      },
-    },
-  });
+  const today = calendarTodayInZone(now, timeZone);
+  const targetDeadlineDay = addCalendarDaysIso(today, REMINDER_DAYS_BEFORE);
+  const { gte, lt } = dateTimeBoundsForCalendarSpan(
+    targetDeadlineDay,
+    targetDeadlineDay,
+  );
 
-  let sent = 0;
+  let sentCount = 0;
+  let deduplicatedCount = 0;
+  let notificationsAttempted = 0;
+  let examinedAssignments = 0;
   const phases = ["INITIAL", "DURING", "FINAL"];
 
-  for (const assignment of assignments) {
-    for (const phase of phases) {
+  for (const phase of phases) {
+    const candidates = await loadAssignmentsInDeadlineWindow(prisma, {
+      companyId,
+      phase,
+      gte,
+      lt,
+    });
+
+    let finalSubmittedIds = new Set();
+    if (phase === "FINAL" && candidates.length > 0) {
+      finalSubmittedIds = await loadFinalSubmittedAssignmentIds(
+        prisma,
+        companyId,
+        candidates.map((row) => row.id),
+      );
+    }
+
+    for (const assignment of candidates) {
       const deadline = phaseDeadline(assignment.cycle, phase);
-      if (!deadline || !isReminderDue(now, deadline, timeZone)) {
+      if (
+        !deadline ||
+        !deadlineMatchesCalendarDay(deadline, targetDeadlineDay, timeZone) ||
+        daysBeforeDeadline(now, deadline, timeZone) !== REMINDER_DAYS_BEFORE
+      ) {
         continue;
       }
-      const needs = await phaseNeedsReminder(prisma, {
-        companyId,
-        assignment,
-        phase,
-      });
-      if (!needs) {
+      if (phase === "FINAL" && finalSubmittedIds.has(assignment.id)) {
         continue;
       }
 
-      const deadlineDay = isoDateInTimeZone(deadline, timeZone);
+      examinedAssignments += 1;
+      const deadlineDay = targetDeadlineDay;
       const employees = await loadEmployees(prisma, companyId, assignment);
       const evaluateeLabel = formatEmployeeDisplayName(
         employees.find((row) => row.id === assignment.evaluateeEmployeeId),
@@ -154,8 +175,10 @@ export const processEvaluationDeadlineReminders = async (
           role,
           evaluateeLabel,
           deadlineLabel: deadlineDay,
+          daysBefore: REMINDER_DAYS_BEFORE,
         });
 
+        notificationsAttempted += 1;
         const result = await createDedupedNotification(prisma, {
           companyId,
           userId,
@@ -163,6 +186,8 @@ export const processEvaluationDeadlineReminders = async (
             assignment.id,
             phase,
             deadlineDay,
+            userId,
+            REMINDER_DAYS_BEFORE,
           ),
           title: copy.title,
           body: copy.body,
@@ -171,11 +196,19 @@ export const processEvaluationDeadlineReminders = async (
           referenceId: assignment.id,
         });
         if (result.created) {
-          sent += 1;
+          sentCount += 1;
+        } else if (result.reason === "DUPLICATE") {
+          deduplicatedCount += 1;
         }
       }
     }
   }
 
-  return { sentCount: sent };
+  return {
+    sentCount,
+    examinedAssignments,
+    notificationsAttempted,
+    deduplicatedCount,
+    reminderTargetDeadlineDay: targetDeadlineDay,
+  };
 };

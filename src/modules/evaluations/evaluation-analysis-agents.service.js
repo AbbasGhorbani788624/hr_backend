@@ -8,7 +8,7 @@ import {
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_TOKENS = 6144;
-const PROMPT_VERSION = "evaluation-analysis-agents-v3-single-synthesis";
+const PROMPT_VERSION = "evaluation-analysis-agents-v5-compact-all-relationships";
 
 const findingSchema = {
   type: "object",
@@ -101,9 +101,14 @@ const AGENT_CONFIG = {
     description: "Single-pass final evaluation analysis for HR and evaluatee.",
     systemPrompt:
       "You produce the complete final evaluation analysis in ONE pass (no separate sub-agents). Internally consider fairness, completeness, and realism of goals, self-assessment, during-phase notes, evidence, and the submitted final form—but output one cohesive Persian narrative suitable for HR and the evaluatee. Use finalForm.questions to interpret each answer against the immutable assignment snapshot; never infer or fetch a live template. Do NOT change or invent submitted scores/answers. Populate reviewHighlights.fairness, reviewHighlights.completeness, and reviewHighlights.realism with brief Persian bullets when helpful. Respect all relationship types (TOP_DOWN, BOTTOM_UP, PEER, etc.).",
+    compactSynthesisSystemPrompt:
+      "You produce the complete final evaluation analysis in ONE pass for any 360 relationship (TOP_DOWN, PEER, BOTTOM_UP, etc.). Use ONLY: evaluateeSelfAssessment (INITIAL AI analysis + goal-aligned self-assessment form with sections), conversation (initial, during, final chat and during-phase published notes), and evaluatorFinalAssessment. If evaluatorFinalAssessment has sections, it is goal-derived (TOP_DOWN): use goal ratings and supplementaryNote. If it has questions, it is an admin cycle template: each item has type, text (question wording), config from the frozen snapshot, and answer (TEXT string, RATING_SCALE score object, choice value/label, etc.)—interpret answers using config, not goal sections. Compare self-assessment goals vs evaluator goal ratings only when both use sections. In conversation.final, evaluatee chat messages are excluded by design. All output text in Persian (Farsi). Do NOT invent scores, messages, or goals. Populate reviewHighlights when helpful. Return structured output only.",
     schema: synthesisReportSchema,
   },
 };
+
+const isCompactSynthesisInput = (kind, inputSnapshot) =>
+  kind === "SYNTHESIS_REPORT" && Boolean(inputSnapshot?.synthesisUserPayload);
 
 const isIdempotencyConflict = (error) => error?.code === "P2002";
 
@@ -126,11 +131,25 @@ export const runEvaluationAnalysisAgent = async (
     throw createError("نوع agent نامعتبر است", 422, "INVALID_ANALYSIS_AGENT");
   }
 
-  const agentInput = {
-    ...inputSnapshot,
-    priorReports: kind === "SYNTHESIS_REPORT" ? priorReports : undefined,
-  };
-  const inputHash = hashAnalysisInput(agentInput);
+  const compactSynthesis = isCompactSynthesisInput(kind, inputSnapshot);
+  const agentInput = compactSynthesis
+    ? {
+        audit: inputSnapshot.audit,
+        synthesisUserPayload: inputSnapshot.synthesisUserPayload,
+        priorReports: priorReports ?? {},
+      }
+  : {
+        ...inputSnapshot,
+        priorReports: kind === "SYNTHESIS_REPORT" ? priorReports : undefined,
+      };
+  const providerUserPayload = compactSynthesis
+    ? inputSnapshot.synthesisUserPayload
+    : agentInput;
+  const inputHash = hashAnalysisInput(
+    compactSynthesis
+      ? { synthesisUserPayload: inputSnapshot.synthesisUserPayload }
+      : agentInput,
+  );
   const idempotencyKey = buildAnalysisIdempotencyKey({
     assignmentId,
     kind,
@@ -187,6 +206,11 @@ export const runEvaluationAnalysisAgent = async (
     }
   }
 
+  const systemPrompt =
+    compactSynthesis && config.compactSynthesisSystemPrompt
+      ? config.compactSynthesisSystemPrompt
+      : config.systemPrompt;
+
   const providerResult = await generateEvaluationDomainStructuredOutput({
     prisma,
     aiRunId: aiRun.id,
@@ -194,11 +218,11 @@ export const runEvaluationAnalysisAgent = async (
     env,
     fetchImpl,
     timeoutMs: REQUEST_TIMEOUT_MS,
-    systemPrompt: config.systemPrompt,
+    systemPrompt,
     messages: [
       {
         role: "user",
-        content: JSON.stringify(agentInput, null, 2),
+        content: JSON.stringify(providerUserPayload, null, 2),
       },
     ],
     maxOutputTokens: MAX_OUTPUT_TOKENS,

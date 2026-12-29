@@ -48,6 +48,9 @@ const attachSelfAssessment = (prisma, status = "SUBMITTED") => {
 
 const basePrisma = (overrides = {}) => {
   const prisma = {
+    evaluationAssignment: {
+      count: async () => 0,
+    },
     evaluationAssignmentPhase: {
       updateMany: async () => ({ count: 1 }),
     },
@@ -59,6 +62,7 @@ const basePrisma = (overrides = {}) => {
     },
     notification: {
       create: async ({ data }) => data,
+      deleteMany: async () => ({ count: 0 }),
     },
     employee: {
       findMany: async () => [],
@@ -171,6 +175,7 @@ test("initial expiry: idempotent second tick does not close or notify again", as
     attachGoalCounts(
       basePrisma({
         evaluationAssignment: {
+          count: async () => 0,
           findMany: async () =>
             assignmentStatus === "ACTIVE" ? [row()] : [],
           findFirst: async () =>
@@ -187,6 +192,7 @@ test("initial expiry: idempotent second tick does not close or notify again", as
             notifications.push(data);
             return data;
           },
+          deleteMany: async () => ({ count: 0 }),
         },
       }),
       { locked: 0, unlocked: 1 },
@@ -231,6 +237,7 @@ test("initial expiry: goals agreed with self-assessment submitted → advance to
     attachGoalCounts(
       basePrisma({
         evaluationAssignment: {
+          count: async () => 0,
           findMany: async () => [assignmentRow()],
           findFirst: async () => assignmentRow(),
           update: async ({ data }) => {
@@ -261,6 +268,7 @@ test("initial expiry: goals agreed with self-assessment submitted → still adva
   const prisma = attachGoalCounts(
     basePrisma({
       evaluationAssignment: {
+        count: async () => 0,
         findMany: async () => [assignmentRow()],
         findFirst: async () => assignmentRow(),
         update: async ({ data }) => {
@@ -292,6 +300,7 @@ test("initial expiry: goals not agreed → close assignment and notify admin", a
     attachGoalCounts(
       basePrisma({
         evaluationAssignment: {
+          count: async () => 0,
           findMany: async () => [
             assignmentRow({
               evaluateeGoalsApprovedAt: null,
@@ -313,6 +322,7 @@ test("initial expiry: goals not agreed → close assignment and notify admin", a
             notifications.push(data);
             return data;
           },
+          deleteMany: async () => ({ count: 0 }),
         },
       }),
       { locked: 0, unlocked: 2 },

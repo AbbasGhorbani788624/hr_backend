@@ -7,6 +7,7 @@ import {
   buildAssignmentCloseAttribution,
 } from "./evaluation-assignment-close-attribution.service.js";
 import { notifyParticipantsForAssignmentExpired } from "./evaluation-participant-notify.service.js";
+import { syncAdminGoalsApprovalAggregatedNotifications } from "./evaluation-admin-goals-aggregated-notify.service.js";
 import { completeEvaluationCycleIfResolved } from "./evaluation-cycle-completion.service.js";
 import { advanceAssignmentToDuringPhase } from "./evaluation-phase-transition.service.js";
 
@@ -232,6 +233,8 @@ export const processInitialPhaseExpirations = async (
     });
     closed.push(assignment.id);
   }
+
+  await syncAdminGoalsApprovalAggregatedNotifications(prisma, { companyId });
 
   return {
     processedCount: closed.length,

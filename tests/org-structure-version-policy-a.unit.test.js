@@ -59,6 +59,11 @@ test("Policy A: publish uses operational preflight date (today) in transaction",
 test("Policy A: future validFrom error code documented for publish/approve path", () => {
   const workflowSrc = readFileSync(join(backendSrc, "org-structure-version-workflow.service.js"), "utf8");
   const activateSrc = readFileSync(join(backendSrc, "org-structure-version-activate.service.js"), "utf8");
-  assert.match(workflowSrc, new RegExp(ORG_STRUCTURE_VERSION_VALID_FROM_FUTURE));
+  const decreeSrc = readFileSync(
+    join(backendSrc, "org-structure-version-decree-valid-from.js"),
+    "utf8",
+  );
+  assert.match(workflowSrc, /assertDecreeValidFromNotFuture/);
   assert.match(activateSrc, /assertDecreeValidFromNotFuture/);
+  assert.match(decreeSrc, new RegExp(ORG_STRUCTURE_VERSION_VALID_FROM_FUTURE));
 });

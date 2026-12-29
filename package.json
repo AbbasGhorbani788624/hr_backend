@@ -2,6 +2,7 @@
   "type": "module",
   "scripts": {
     "worker:evaluation": "node src/workers/evaluation-scheduler.worker.js",
+    "worker:notification-retention": "node src/workers/notification-retention.worker.js",
     "seed": "node seed.js",
     "seed:demo": "node seed/index.js",
     "seed:demo:verify": "node seed/demo-verification.js",
@@ -29,7 +30,8 @@
     "fastify-plugin": "^6.0.1",
     "ioredis": "^6.0.0",
     "node-cron": "^4.6.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "pino": "^10.4.0"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

@@ -116,8 +116,15 @@ export const generateTopDownFinalFormWithAi = async (
       orderBy: { sortOrder: "asc" },
     }),
     prisma.evaluationSelfAssessment.findFirst({
-      where: { companyId, assignmentId: assignment.id, status: "SUBMITTED" },
-      select: { responses: true },
+      where: {
+        companyId,
+        assignmentId: assignment.id,
+        status: { in: ["SUBMITTED", "ANALYZED"] },
+      },
+      select: {
+        responses: true,
+        submittedResponsesSnapshot: true,
+      },
     }),
   ]);
 
@@ -135,7 +142,10 @@ export const generateTopDownFinalFormWithAi = async (
       },
       ratingScale: g.ratingScale,
     })),
-    selfAssessmentResponses: submittedSelf?.responses ?? null,
+    selfAssessmentResponses:
+      submittedSelf?.submittedResponsesSnapshot ??
+      submittedSelf?.responses ??
+      null,
     userPrompt: userPrompt?.trim() || null,
     capturedAt: new Date().toISOString(),
   };

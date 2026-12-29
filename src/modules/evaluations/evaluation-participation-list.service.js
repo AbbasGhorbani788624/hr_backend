@@ -7,6 +7,7 @@ import {
   resolveAssignmentFailedPhase,
   resolveCurrentPhaseRemainingMs,
 } from "./evaluation-participation-phase-display.js";
+import { sortParticipationAssignmentsNewestFirst } from "./evaluation-participation-cartable-sort.js";
 const getActorEmployeeId = async (prisma, userId, companyId) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -61,7 +62,7 @@ export const listParticipationAssignments = async (
       phases: { orderBy: { phase: "asc" } },
       cycle: true,
     },
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
   });
 
   const selfAssessmentRows = await prisma.evaluationSelfAssessment.findMany({
@@ -80,7 +81,7 @@ export const listParticipationAssignments = async (
     selfAssessmentRows.map((item) => [item.assignmentId, item]),
   );
 
-  return rows.map((row) => {
+  const items = rows.map((row) => {
     const mapped = mapAssignment(row);
     const role =
       row.evaluateeEmployeeId === employeeId
@@ -101,4 +102,5 @@ export const listParticipationAssignments = async (
       ),
     };
   });
+  return sortParticipationAssignmentsNewestFirst(items);
 };

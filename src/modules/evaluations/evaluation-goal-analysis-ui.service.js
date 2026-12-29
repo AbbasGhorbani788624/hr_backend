@@ -6,6 +6,7 @@ import {
 import { packGenerativeUiResponseBlocks } from "./evaluation-assignment-ai-response-storage.js";
 import { formatSelfAssessmentAnalysisChatContent } from "./evaluation-self-assessment-analysis-chat.service.js";
 import { truncateForGenerativeUiString } from "./evaluation-final-form-chat.service.js";
+import { parseRatingScaleScore } from "./evaluation-rating-scale-response.js";
 
 const GOAL_CHART_LABEL_MAX = 48;
 
@@ -20,6 +21,17 @@ const shortenGoalLabel = (title, index) => {
 const formatSnapshotAnswer = (question, value) => {
   if (value === null || value === undefined || value === "") {
     return "—";
+  }
+  if (
+    question?.questionType === "RATING_SCALE" &&
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof value.label === "string"
+  ) {
+    const label = value.label.trim();
+    const desc = value.description ? String(value.description).trim() : "";
+    return desc ? `${label} — ${desc}` : label;
   }
   if (Array.isArray(value)) {
     return value.map((item) => String(item)).join("، ");
@@ -64,8 +76,8 @@ export const extractGoalRatingRowsFromSchema = (schema, responses) => {
     )
     .map((question, index) => {
       const raw = answers[question.id];
-      const score = Number(raw);
-      if (!Number.isFinite(score)) {
+      const score = parseRatingScaleScore(raw);
+      if (score == null) {
         return null;
       }
       const title =

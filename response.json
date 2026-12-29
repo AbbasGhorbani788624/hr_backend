@@ -1,0 +1,215 @@
+{
+    "formTitle": "خودارزیابی",
+    "sections": [
+      {
+        "goalId": "goal-001",
+        "title": "انجام به‌موقع و دقیق وظایف سرپرستی منابع انسانی",
+        "description": "در طول دوره ارزیابی، دست‌کم ۹۰ درصد وظایف… انجام شود.",
+        "options": [
+          { "score": 1, "title": "۱. بسیار کمتر از حد انتظار", "description": "سطح ۱" },
+          { "score": 2, "title": "۲. کمتر از حد انتظار", "description": "سطح ۲" },
+          { "score": 3, "title": "۳. در حد انتظار", "description": "سطح ۳" },
+          { "score": 4, "title": "۴. فراتر از حد انتظار", "description": "سطح ۴" },
+          { "score": 5, "title": "۵. بسیار فراتر از حد انتظار", "description": "سطح ۵" }
+        ],
+        "selection": {
+          "score": 4,
+          "title": "۴. فراتر از حد انتظار",
+          "description": "سطح ۴"
+        }
+      }
+    ],
+    "supplementaryNote": "یادداشت تکمیلی"
+  }
+
+
+
+
+  ////////////////////
+
+
+  {
+    "evaluateeSelfAssessment": {
+      "analysis": {
+        "summary": "ارزیابی‌شونده عملکرد خود را در اکثر اهداف در سطح خوب تا عالی ارزیابی کرده و روی بهبود مستندسازی تأکید دارد.",
+        "strengths": [
+          "انجام منظم وظایف سرپرستی منابع انسانی",
+          "همکاری مؤثر در پروژه onboarding"
+        ],
+        "growthAreas": [
+          "گزارش‌دهی هفتگی پایدار",
+          "تکمیل مستندسازی در همه اقدامات"
+        ],
+        "goalAlignmentNotes": "خودارزیابی با معیارهای توافق‌شده هر دو هدف هم‌خوان است."
+      },
+      "form": {
+        "formTitle": "خودارزیابی",
+        "sections": [
+          {
+            "goalId": "goal-001",
+            "title": "انجام به‌موقع و دقیق وظایف سرپرستی منابع انسانی",
+            "description": "در طول دوره ارزیابی، دست‌کم ۹۰ درصد وظایف…",
+            "options": [
+              { "score": 1, "title": "۱. بسیار کمتر از حد انتظار", "description": "…" },
+              { "score": 2, "title": "۲. کمتر از حد انتظار", "description": "…" },
+              { "score": 3, "title": "۳. در حد انتظار", "description": "…" },
+              { "score": 4, "title": "۴. فراتر از حد انتظار", "description": "…" },
+              { "score": 5, "title": "۵. بسیار فراتر از حد انتظار", "description": "…" }
+            ],
+            "selection": {
+              "score": 4,
+              "title": "۴. فراتر از حد انتظار",
+              "description": "وظایف سرپرستی… بالاتر از انتظار."
+            }
+          }
+        ],
+        "supplementaryNote": "در سه‌ماهه دوم روی چک‌لیست onboarding کار کردم."
+      }
+    },
+    "conversation": {
+      "initial": [
+        {
+          "role": "EVALUATEE",
+          "at": "2026-02-05T09:12:00.000Z",
+          "text": "درباره معیار موفقیت هدف اول توضیح می‌خواهم."
+        },
+        {
+          "role": "AI",
+          "at": "2026-02-05T09:12:03.000Z",
+          "text": "پاسخ دستیار درباره معیار…"
+        }
+      ],
+      "during": [
+        {
+          "role": "EVALUATOR",
+          "at": "2026-02-20T11:00:00.000Z",
+          "text": "یادداشت منتشرشده مدیر در مرحله میانی (رسمی‌شده)."
+        },
+        {
+          "role": "EVALUATEE",
+          "at": "2026-02-22T08:30:00.000Z",
+          "text": "پاسخ ارزیابی‌شونده در چت میانی."
+        },
+        {
+          "role": "EVALUATOR",
+          "at": "2026-02-25T14:00:00.000Z",
+          "text": "یادداشت میانی",
+          "source": "duringInteraction"
+        }
+      ],
+      "final": [
+        {
+          "role": "EVALUATOR",
+          "at": "2026-03-18T10:00:00.000Z",
+          "text": "توضیح ارزیاب قبل از تکمیل فرم نهایی."
+        },
+        {
+          "role": "AI",
+          "at": "2026-03-20T14:05:00.000Z",
+          "text": "متن تحلیل نهایی / پاسخ دستیار پس از ارسال فرم."
+        }
+      ]
+    },
+    "evaluatorFinalAssessment": {
+      "formTitle": "ارزیابی نهایی بر اساس اهداف عملکردی",
+      "sections": [
+        {
+          "goalId": "goal-001",
+          "title": "انجام به‌موقع و دقیق وظایف سرپرستی منابع انسانی",
+          "description": "در طول دوره ارزیابی، دست‌کم ۹۰ درصد وظایف…",
+          "options": [
+            { "score": 1, "title": "۱. بسیار کمتر از حد انتظار", "description": "…" },
+            { "score": 2, "title": "۲. کمتر از حد انتظار", "description": "…" },
+            { "score": 3, "title": "۳. در حد انتظار", "description": "…" },
+            { "score": 4, "title": "۴. فراتر از حد انتظار", "description": "…" },
+            { "score": 5, "title": "۵. بسیار فراتر از حد انتظار", "description": "…" }
+          ],
+          "selection": {
+            "score": 4,
+            "title": "۴. فراتر از حد انتظار",
+            "description": "همان توضیح سطح ۴ از snapshot فرم."
+          }
+        }
+      ],
+      "supplementaryNote": "در تعاملات فصلی بازخورد منظم داده شده است."
+    }
+  }
+
+
+
+  /////////////
+
+
+
+
+  {
+    "evaluateeSelfAssessment": {
+      "analysis": {
+        "summary": "…",
+        "strengths": ["…"],
+        "growthAreas": ["…"],
+        "goalAlignmentNotes": "…"
+      },
+      "form": {
+        "formTitle": "خودارزیابی",
+        "sections": [
+          {
+            "goalId": "g1",
+            "title": "هدف …",
+            "description": "معیار …",
+            "options": [{ "score": 1, "title": "…", "description": "…" }],
+            "selection": { "score": 3, "title": "…", "description": "…" }
+          }
+        ],
+        "supplementaryNote": "…"
+      }
+    },
+    "conversation": {
+      "initial": [{ "role": "EVALUATEE", "at": "…", "text": "…" }],
+      "during": [
+        {
+          "role": "EVALUATOR",
+          "at": "…",
+          "text": "…",
+          "source": "duringInteraction"
+        }
+      ],
+      "final": [{ "role": "EVALUATOR", "at": "…", "text": "…" }]
+    },
+    "evaluatorFinalAssessment": {
+      "questions": [
+        {
+          "questionId": "fe9334e7-92ba-4170-9c0f-9b361c37e8df",
+          "type": "RATING_SCALE",
+          "text": "میزان همکاری …",
+          "required": true,
+          "order": 0,
+          "config": { "min": 1, "max": 5, "minLabel": "…", "maxLabel": "…" },
+          "answer": { "score": 4, "label": "۴. فراتر از حد انتظار", "description": null }
+        },
+        {
+          "questionId": "0434c64e-bafb-48f1-be6a-ff2c53a396e8",
+          "type": "SINGLE_CHOICE",
+          "text": "آیا تعهدات تیمی رعایت شد؟",
+          "required": true,
+          "order": 1,
+          "config": {
+            "options": [
+              { "id": "yes-id", "label": "بله، به‌طور کامل" },
+              { "id": "partial-id", "label": "تا حدی" }
+            ]
+          },
+          "answer": { "value": "yes-id", "label": "بله، به‌طور کامل" }
+        },
+        {
+          "questionId": "734eed71-430d-4c28-9360-2a075884945a",
+          "type": "TEXT",
+          "text": "جمع‌بندی کیفی",
+          "required": true,
+          "order": 3,
+          "config": {},
+          "answer": "…"
+        }
+      ]
+    }
+  }

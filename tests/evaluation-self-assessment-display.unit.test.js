@@ -54,7 +54,9 @@ test("evaluator cannot view draft; can view submitted snapshot", () => {
   );
   assert.equal(mapped.responses.q1, "final");
   assert.equal(mapped.analysis, null);
-  assert.equal("conversationId" in mapped, false);
+  assert.equal(mapped.conversationId, null);
+  assert.equal(mapped.aiRun, undefined);
+  assert.equal(mapped.aiRunId, undefined);
 });
 
 test("evaluatee receives analysis payload", () => {

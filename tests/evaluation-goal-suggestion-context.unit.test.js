@@ -4,7 +4,16 @@ import {
   assertEvaluationGoalAiInputShape,
   buildEvaluationGoalAiInputDto,
   buildEvaluationGoalSuggestionContext,
+  EVALUATION_GOAL_AI_COMPANY_KEYS,
+  EVALUATION_GOAL_AI_DEPARTMENT_KEYS,
   EVALUATION_GOAL_AI_INPUT_KEYS,
+  EVALUATION_GOAL_AI_JOB_KEYS,
+  EVALUATION_GOAL_AI_POSITION_KEYS,
+  emptyCompanySection,
+  mapCompanyRowForGoalAi,
+  mapDepartmentRowForGoalAi,
+  mapJobRowForGoalAi,
+  mapPositionRowForGoalAi,
   pruneEmptyContext,
 } from "../src/modules/evaluations/evaluation-goal-suggestion-context.service.js";
 import {
@@ -23,6 +32,9 @@ const FORBIDDEN_TOP_LEVEL_KEYS = [
   "personalProfile",
   "evaluateeName",
   "evaluateeEmployeeId",
+  "education",
+  "workExperience",
+  "trainingAndCourses",
 ];
 
 function collectAllKeys(value, keys = new Set()) {
@@ -57,24 +69,33 @@ test("pruneEmptyContext removes empty branches", () => {
   });
 });
 
-test("buildEvaluationGoalAiInputDto whitelists only allowed top-level keys", () => {
+test("buildEvaluationGoalAiInputDto includes structured sections", () => {
   const dto = buildEvaluationGoalAiInputDto({
-    jobTitle: "سرپرست منابع انسانی",
-    positionTitle: "سرپرست منابع انسانی",
-    userPrompt: "تمرکز بر جذب",
     goalCount: 3,
+    userPrompt: "تمرکز بر جذب",
+    job: mapJobRowForGoalAi({ title: "سرپرست منابع انسانی" }),
+    position: mapPositionRowForGoalAi(
+      { title: "سرپرست منابع انسانی" },
+      "مدیر عامل",
+    ),
+    department: mapDepartmentRowForGoalAi({
+      name: "منابع انسانی",
+      parent: { name: "ستاد" },
+      unitRole: "SUPPORT",
+      mission: "مأموریت",
+    }),
+    company: mapCompanyRowForGoalAi({
+      region: "IRAN",
+      mission: "مأموریت شرکت",
+    }),
     companyGoals: [{ title: "هدف شرکت", description: "توضیح" }],
   });
-  assert.deepEqual(Object.keys(dto).sort(), [
-    "companyGoals",
-    "goalCount",
-    "job",
-    "position",
-    "userPrompt",
-  ]);
+  assert.deepEqual(Object.keys(dto).sort(), [...EVALUATION_GOAL_AI_INPUT_KEYS].sort());
   assert.equal(dto.goalCount, 3);
   assert.equal(dto.job.title, "سرپرست منابع انسانی");
-  assert.equal(dto.position.title, "سرپرست منابع انسانی");
+  assert.equal(dto.position.parentPositionTitle, "مدیر عامل");
+  assert.equal(dto.department.name, "منابع انسانی");
+  assert.equal(dto.company.mission, "مأموریت شرکت");
   assert.deepEqual(dto.companyGoals[0], {
     title: "هدف شرکت",
     description: "توضیح",
@@ -82,9 +103,31 @@ test("buildEvaluationGoalAiInputDto whitelists only allowed top-level keys", () 
   assertEvaluationGoalAiInputShape(dto);
 });
 
-test("buildEvaluationGoalSuggestionContext loads employee history and titles only", async () => {
+test("structured sections expose all required field keys", () => {
+  const dto = buildEvaluationGoalAiInputDto({ goalCount: 4 });
+  assert.deepEqual(Object.keys(dto.department).sort(), [
+    ...EVALUATION_GOAL_AI_DEPARTMENT_KEYS,
+  ].sort());
+  assert.deepEqual(Object.keys(dto.job).sort(), [...EVALUATION_GOAL_AI_JOB_KEYS].sort());
+  assert.deepEqual(
+    Object.keys(dto.position).sort(),
+    [...EVALUATION_GOAL_AI_POSITION_KEYS].sort(),
+  );
+  assert.deepEqual(
+    Object.keys(dto.company).sort(),
+    [...EVALUATION_GOAL_AI_COMPANY_KEYS].sort(),
+  );
+  assert.ok(Array.isArray(dto.employee.education));
+});
+
+test("buildEvaluationGoalSuggestionContext loads full evaluatee and org context", async () => {
   let employeeWhere;
   let goalWhere;
+  let departmentWhere;
+  let jobWhere;
+  let positionWhere;
+  let relationWhere;
+
   const prisma = {
     employee: {
       findFirst: async ({ where }) => {
@@ -95,7 +138,7 @@ test("buildEvaluationGoalSuggestionContext loads employee history and titles onl
     employeeEducation: {
       findMany: async () => [
         {
-          degree: "کارشناسی",
+          degree: "BACHELOR",
           fieldOfStudy: "مدیریت",
           institution: "دانشگاه",
           country: "IR",
@@ -142,15 +185,74 @@ test("buildEvaluationGoalSuggestionContext loads employee history and titles onl
         },
       ],
     },
+    company: {
+      findFirst: async ({ where }) => {
+        assert.equal(where.id, "company-1");
+        return {
+          region: "IRAN",
+          country: "Iran",
+          province: "Tehran",
+          strategicGoals: "رشد",
+          mission: "مأموریت",
+          vision: "چشم‌انداز",
+          kpi: "KPI-1",
+        };
+      },
+    },
+    department: {
+      findFirst: async ({ where }) => {
+        departmentWhere = where;
+        return {
+          id: "dept-work-1",
+          name: "منابع انسانی عملیاتی",
+          unitRole: "OPERATIONAL",
+          mission: "هدف واحد",
+          process: "فرایند",
+          description: "توضیح",
+          supplementaryDescription: "شرح تکمیلی",
+          parent: { name: "ستاد منابع انسانی" },
+          organizationalLevel: { name: "رده A", rank: 2 },
+        };
+      },
+    },
+    job: {
+      findFirst: async ({ where }) => {
+        jobWhere = where;
+        return {
+          title: "کارشناس منابع انسانی",
+          employmentCategory: "اداری",
+          purpose: "هدف شغل",
+          supplementaryDescription: "شرح شغل",
+          qualificationConditions: "شرایط",
+          jobFamily: { name: "HR" },
+          jobLevel: { name: "کارشناسی", rank: 3 },
+        };
+      },
+    },
+    position: {
+      findFirst: async ({ where }) => {
+        positionWhere = where;
+        return {
+          title: "سرپرست منابع انسانی",
+          purpose: "هدف پست",
+          description: "شرح پست",
+          managementLevel: "MIDDLE",
+          positionType: "MANAGERIAL",
+        };
+      },
+    },
+    positionRelation: {
+      findMany: async ({ where }) => {
+        relationWhere = where;
+        return [{ parentPosition: { title: "مدیر منابع انسانی" } }];
+      },
+    },
     entityProfile: {
       findMany: async ({ where }) => {
         const clauses = Array.isArray(where?.OR) ? where.OR : [where ?? {}];
         const profiles = [];
         for (const clause of clauses) {
-          if (
-            clause.scope === "COMPANY" &&
-            clause.companyId === "company-1"
-          ) {
+          if (clause.scope === "COMPANY" && clause.companyId === "company-1") {
             profiles.push({
               id: "profile-company",
               version: 1,
@@ -237,19 +339,31 @@ test("buildEvaluationGoalSuggestionContext loads employee history and titles onl
 
   assert.deepEqual(employeeWhere, { id: "emp-1", companyId: "company-1" });
   assert.equal(goalWhere.companyId, "company-1");
+  assert.equal(departmentWhere.id, "dept-work-1");
+  assert.equal(departmentWhere.companyId, "company-1");
+  assert.equal(jobWhere.id, "job-1");
+  assert.equal(positionWhere.id, "position-1");
+  assert.equal(relationWhere.childPositionId, "position-1");
+  assert.notEqual(departmentWhere.id, "dept-struct-1");
+
   assert.equal(context.goalCount, 3);
   assert.equal(context.userPrompt, "تمرکز بر جذب");
-  assert.equal(context.education.length, 1);
-  assert.equal(context.job.title, "سرپرست منابع انسانی");
-  assert.equal(context.position.title, "سرپرست منابع انسانی");
+  assert.equal(context.employee.education.length, 1);
+  assert.equal(context.department.name, "منابع انسانی عملیاتی");
+  assert.equal(context.department.parentUnitName, "ستاد منابع انسانی");
+  assert.equal(context.job.title, "کارشناس منابع انسانی");
+  assert.equal(context.position.parentPositionTitle, "مدیر منابع انسانی");
+  assert.equal(context.company.vision, "چشم‌انداز");
   assert.equal(context.companyGoals[0].title, "هدف شرکت");
   assert.equal(context.departmentGoals[0].title, "هدف واحد");
   assert.equal(context.companyGoals[0].kpi, undefined);
-  assert.equal(context.departmentGoals[0].weight, undefined);
 
-  const allKeys = collectAllKeys(context);
   for (const forbidden of FORBIDDEN_TOP_LEVEL_KEYS) {
-    assert.equal(allKeys.has(forbidden), false, `forbidden key ${forbidden}`);
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(context, forbidden),
+      false,
+      `forbidden top-level key ${forbidden}`,
+    );
   }
   for (const key of Object.keys(context)) {
     assert.equal(
@@ -260,21 +374,21 @@ test("buildEvaluationGoalSuggestionContext loads employee history and titles onl
   }
 });
 
-test("system and user messages must not reference removed context fields", () => {
+test("system prompt references structured context sections", () => {
   const system = buildSystemPrompt();
-  assert.equal(system.includes("positionContext"), false);
-  assert.equal(system.includes("organizationalContext"), false);
-  assert.equal(system.includes("historicalOrgSnapshot"), false);
+  assert.equal(system.includes("employee"), true);
+  assert.equal(system.includes("department"), true);
   assert.equal(system.includes("companyGoals"), true);
-  assert.equal(system.includes("departmentGoals"), true);
+  assert.equal(system.includes("organizationalContext"), false);
 });
 
 test("buildUserMessage JSON contains only whitelisted keys", () => {
   const sample = buildEvaluationGoalAiInputDto({
     goalCount: 4,
     userPrompt: "راهنما",
-    jobTitle: "شغل",
-    positionTitle: "پست",
+    job: mapJobRowForGoalAi({ title: "شغل" }),
+    position: mapPositionRowForGoalAi({ title: "پست" }),
+    company: emptyCompanySection(),
   });
   const userContent = buildUserMessage(sample);
   const jsonPart = userContent.slice(userContent.indexOf("{"));

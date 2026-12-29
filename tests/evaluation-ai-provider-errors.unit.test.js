@@ -23,6 +23,7 @@ describe("mapEvaluationProviderError", () => {
   it("maps configuration for each profile", () => {
     for (const profile of [
       "goal",
+      "developmentPlan",
       "selfAssessmentForm",
       "selfAssessmentAnalysis",
       "finalForm",
@@ -36,6 +37,22 @@ describe("mapEvaluationProviderError", () => {
       assert.equal(err.statusCode, 503);
       assert.equal(err.code, "AI_SERVICE_NOT_CONFIGURED");
     }
+  });
+
+  it("maps developmentPlan rate_limit and timeout", () => {
+    const rate = mapEvaluationProviderError(
+      new ProviderAdapterError("rate_limit", "limit"),
+      "developmentPlan",
+    );
+    assert.equal(rate.statusCode, 429);
+    assert.equal(rate.code, "AI_RATE_LIMIT");
+
+    const timeout = mapEvaluationProviderError(
+      new ProviderAdapterError("timeout", "slow"),
+      "developmentPlan",
+    );
+    assert.equal(timeout.statusCode, 504);
+    assert.equal(timeout.code, "AI_TIMEOUT");
   });
 
   it("preserves domain error codes for generic provider failures", () => {

@@ -25,8 +25,8 @@ const workerLogError = (message, extra = {}) => {
   );
 };
 
-/** Every minute (Asia/Tehran) — phase transitions follow cycle deadlines without hourly gaps. */
-export const CRON_EXPRESSION = "* * * * *";
+/** Every 5 minutes (Asia/Tehran). */
+export const CRON_EXPRESSION = "*/5 * * * *";
 export const CRON_TIMEZONE = "Asia/Tehran";
 
 export const createEvaluationSchedulerWorker = ({
@@ -58,6 +58,7 @@ export const createEvaluationSchedulerWorker = ({
         });
         workerLog("tick_end", {
           reason,
+          durationMs: summary.durationMs,
           activeCompanyCount: summary.activeCompanyCount,
         });
         return summary;

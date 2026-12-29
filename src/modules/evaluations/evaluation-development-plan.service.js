@@ -12,6 +12,7 @@ import {
 import {
   isDevelopmentPlanActionsPhaseRequested,
   mapDevelopmentPlan,
+  mapDevelopmentPlanActionCatalogItem,
   mapDevelopmentPlanSummary,
 } from "./evaluation-development-plan.serialization.js";
 import {
@@ -21,6 +22,11 @@ import {
 import { HORIZON_DAY_BOUNDS } from "./evaluation-development-plan.horizon.js";
 import { assertCompanyAdmin } from "../../middleware/companyAdmin.js";
 import { scheduleDevelopmentPlanNarrativeAfterRequest } from "./evaluation-development-plan-schedule.service.js";
+import { backgroundLogger } from "../../logging/background-logger.js";
+import {
+  logDevelopmentPlanOperationFailure,
+  userFacingDevelopmentPlanErrorMessage,
+} from "./evaluation-development-plan-failure.js";
 
 const planInclude = {
   actions: { orderBy: { sortOrder: "asc" } },
@@ -156,12 +162,22 @@ export const runNarrativeGenerationForAssignment = async (
       include: planInclude,
     });
   } catch (error) {
+    logDevelopmentPlanOperationFailure(
+      backgroundLogger,
+      {
+        operation: "development_plan_narrative_generation",
+        companyId,
+        assignmentId,
+        planId: plan.id,
+        userId,
+      },
+      error,
+    );
     await prisma.evaluationDevelopmentPlan.update({
       where: { id: plan.id },
       data: {
         status: "FAILED",
-        narrativeError:
-          error?.message ?? "تولید برنامه توسعه ناموفق بود",
+        narrativeError: userFacingDevelopmentPlanErrorMessage(error, "narrative"),
       },
     });
     throw error;
@@ -463,14 +479,6 @@ export const generateActionsForDevelopmentPlan = async (
   if (!isDevelopmentPlanContentRenderable(plan.planContent)) {
     throw createError("متن برنامه توسعه موجود نیست", 409, "DEVELOPMENT_PLAN_CONTENT_MISSING");
   }
-  if (!isDevelopmentPlanActionsPhaseRequested(plan)) {
-    throw createError(
-      "ابتدا درخواست تولید اقدامات را ثبت کنید",
-      409,
-      "DEVELOPMENT_PLAN_ACTIONS_NOT_REQUESTED",
-    );
-  }
-
   await prisma.evaluationDevelopmentPlan.update({
     where: { id: plan.id },
     data: {
@@ -493,6 +501,14 @@ export const generateActionsForDevelopmentPlan = async (
       env,
       fetchImpl,
     });
+
+    if (generated.inProgress && !generated.output) {
+      return loadPlanForAssignment(prisma, { companyId, assignmentId });
+    }
+
+    if (!generated.output?.actions?.length) {
+      throw createError("اقدامات تولیدشده خالی بود", 502, "DEVELOPMENT_ACTIONS_EMPTY");
+    }
 
     const items = generated.output.actions;
     validateActionGraph(
@@ -561,11 +577,22 @@ export const generateActionsForDevelopmentPlan = async (
 
     return mapDevelopmentPlan(created, { actions: created.actions });
   } catch (error) {
+    logDevelopmentPlanOperationFailure(
+      backgroundLogger,
+      {
+        operation: "development_plan_actions_generation",
+        companyId,
+        assignmentId,
+        planId: plan.id,
+        userId,
+      },
+      error,
+    );
     await prisma.evaluationDevelopmentPlan.update({
       where: { id: plan.id },
       data: {
         status: "NARRATIVE_READY",
-        actionsError: error?.message ?? "تولید اقدامات ناموفق بود",
+        actionsError: userFacingDevelopmentPlanErrorMessage(error, "actions"),
       },
     });
     throw error;
@@ -600,6 +627,24 @@ export const updateDevelopmentActionDates = async (
     throw createError("لیست به‌روزرسانی خالی است", 422, "VALIDATION_ERROR");
   }
 
+  const wouldCreatePrerequisiteCycle = (actionId, candidatePrerequisiteId) => {
+    if (!candidatePrerequisiteId) {
+      return false;
+    }
+    if (candidatePrerequisiteId === actionId) {
+      return true;
+    }
+    const byId = new Map(plan.actions.map((row) => [row.id, row]));
+    let cursor = candidatePrerequisiteId;
+    while (cursor) {
+      if (cursor === actionId) {
+        return true;
+      }
+      cursor = byId.get(cursor)?.prerequisiteActionId ?? null;
+    }
+    return false;
+  };
+
   await prisma.$transaction(async (tx) => {
     for (const item of updates) {
       const action = plan.actions.find((row) => row.id === item.actionId);
@@ -612,11 +657,27 @@ export const updateDevelopmentActionDates = async (
       if (item.startDate > item.endDate) {
         throw createError("تاریخ پایان باید بعد از شروع باشد", 422, "INVALID_DATE_RANGE");
       }
+
+      let prerequisiteActionId = action.prerequisiteActionId;
+      if (Object.prototype.hasOwnProperty.call(item, "prerequisiteActionId")) {
+        prerequisiteActionId = item.prerequisiteActionId ?? null;
+        if (prerequisiteActionId) {
+          const prereq = plan.actions.find((row) => row.id === prerequisiteActionId);
+          if (!prereq) {
+            throw createError("پیش‌نیاز یافت نشد", 422, "INVALID_PREREQUISITE");
+          }
+        }
+        if (wouldCreatePrerequisiteCycle(action.id, prerequisiteActionId)) {
+          throw createError("انتخاب پیش‌نیاز باعث حلقه وابستگی می‌شود", 422, "INVALID_PREREQUISITE");
+        }
+      }
+
       await tx.evaluationDevelopmentAction.update({
         where: { id: action.id },
         data: {
           startDate: new Date(`${item.startDate}T00:00:00.000Z`),
           endDate: new Date(`${item.endDate}T00:00:00.000Z`),
+          prerequisiteActionId,
         },
       });
     }
@@ -765,4 +826,68 @@ export const listDevelopmentPlanSummaries = async (
   });
 
   return rows.map(mapDevelopmentPlanSummary);
+};
+
+const DEVELOPMENT_PLAN_STATUSES = new Set([
+  "NOT_REQUESTED",
+  "GENERATING_NARRATIVE",
+  "NARRATIVE_READY",
+  "GENERATING_ACTIONS",
+  "ACTIONS_DRAFT",
+  "LOCKED",
+  "FAILED",
+]);
+
+export const listDevelopmentPlanActionCatalog = async (
+  prisma,
+  { companyId, userId, q, planStatus, page, pageSize },
+) => {
+  const planScope = await listSummariesWhereForUser(prisma, { companyId, userId });
+  const planFilter = { ...planScope };
+  if (planStatus && DEVELOPMENT_PLAN_STATUSES.has(planStatus)) {
+    planFilter.status = planStatus;
+  }
+
+  const pageNum = Math.max(1, Number(page) || 1);
+  const size = Math.min(50, Math.max(5, Number(pageSize) || 20));
+  const term = typeof q === "string" ? q.trim() : "";
+
+  const actionWhere = {
+    companyId,
+    plan: planFilter,
+    ...(term
+      ? {
+          OR: [
+            { title: { contains: term, mode: "insensitive" } },
+            { description: { contains: term, mode: "insensitive" } },
+          ],
+        }
+      : {}),
+  };
+
+  const [total, rows] = await prisma.$transaction([
+    prisma.evaluationDevelopmentAction.count({ where: actionWhere }),
+    prisma.evaluationDevelopmentAction.findMany({
+      where: actionWhere,
+      include: {
+        plan: {
+          include: {
+            assignment: { select: assignmentMetaInclude },
+          },
+        },
+      },
+      orderBy: [{ updatedAt: "desc" }],
+      skip: (pageNum - 1) * size,
+      take: size,
+    }),
+  ]);
+
+  return {
+    items: rows.map((row) =>
+      mapDevelopmentPlanActionCatalogItem(row, row.plan),
+    ),
+    total,
+    page: pageNum,
+    pageSize: size,
+  };
 };

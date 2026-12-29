@@ -22,6 +22,10 @@ export default async function notificationRoutes(fastify) {
           properties: {
             limit: { type: "integer", minimum: 1, maximum: 100 },
             cursor: { type: "string", format: "uuid" },
+            filter: {
+              type: "string",
+              enum: ["all", "unread", "action_required"],
+            },
           },
         },
       },

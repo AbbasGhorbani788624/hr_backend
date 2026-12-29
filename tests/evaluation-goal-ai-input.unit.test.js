@@ -35,16 +35,26 @@ test("serializeEvaluationGoalAiInputJson produces valid JSON", () => {
   const dto = buildEvaluationGoalAiInputDto({
     goalCount: 3,
     userPrompt: "راهنما",
-    jobTitle: "شغل",
+    job: { title: "شغل", category: null, level: null, purpose: null, description: null, qualificationConditions: null },
   });
   const serialized = serializeEvaluationGoalAiInputJson(dto);
   const parsed = JSON.parse(serialized);
   assert.equal(parsed.goalCount, 3);
   assert.equal(parsed.userPrompt, "راهنما");
+  assert.equal(parsed.job.title, "شغل");
 });
 
 test("buildUserMessage embeds parseable goal input JSON only", () => {
-  const dto = buildEvaluationGoalAiInputDto({ goalCount: 4 });
+  const dto = buildEvaluationGoalAiInputDto({
+    goalCount: 4,
+    position: {
+      parentPositionTitle: null,
+      title: null,
+      level: null,
+      purpose: null,
+      description: null,
+    },
+  });
   const message = buildUserMessage(dto);
   const jsonPart = message.slice(message.indexOf("{"));
   assert.doesNotThrow(() => JSON.parse(jsonPart));

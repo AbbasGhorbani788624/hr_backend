@@ -15,6 +15,7 @@ import {
   companyAssignmentsNeedScheduleCatchUp,
   runEvaluationScheduleCatchUpForCompany,
 } from "./evaluation-scheduler-catchup.service.js";
+import { sortParticipationAssignmentsNewestFirst } from "./evaluation-participation-cartable-sort.js";
 const getActorEmployeeId = async (prisma, userId, companyId) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -136,7 +137,7 @@ const loadWorkbenchAssignmentRows = (prisma, { companyId, employeeId }) =>
       phases: { orderBy: { phase: "asc" } },
       cycle: true,
     },
-    orderBy: [{ updatedAt: "desc" }],
+    orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
   });
 
 export const getParticipationWorkbench = async (
@@ -207,16 +208,22 @@ export const getParticipationWorkbench = async (
       hasAiSuggestion: cartable.hasAiSuggestion,
       finalFormStatus: cartable.finalFormStatus,
       resultPublishedAt: cartable.resultPublishedAt,
+      resultStatus: cartable.resultStatus,
+      developmentPlanStatus: cartable.developmentPlanStatus,
+      developmentPlanHasOpenProgress: cartable.developmentPlanHasOpenProgress,
+      developmentPlanActionsRequested: cartable.developmentPlanActionsRequested,
     };
     enriched.participationBucket = categorizeAssignment(enriched);
     return enriched;
   });
 
+  const sortedAssignments = sortParticipationAssignmentsNewestFirst(assignments);
+
   const cycleContext = await resolveCycleContext(prisma, companyId);
-  const summary = buildSummary(assignments);
+  const summary = buildSummary(sortedAssignments);
 
   const primaryEvaluateeAssignment =
-    assignments.find(
+    sortedAssignments.find(
       (item) =>
         item.participationRole === "EVALUATEE" &&
         item.cycle?.status === "ACTIVE",
@@ -228,6 +235,6 @@ export const getParticipationWorkbench = async (
     summary,
     cycleContext,
     primaryEvaluateeAssignment,
-    assignments,
+    assignments: sortedAssignments,
   };
 };

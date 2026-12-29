@@ -1,6 +1,9 @@
 import { createError } from "../../errors/error.js";
 import { writeAuditLog } from "../audit-log/audit-log.writer.js";
-import { buildEvaluationAnalysisInputSnapshot } from "./evaluation-analysis-context.service.js";
+import {
+  prepareSynthesisInputSnapshot,
+  synthesisAuditCapturedAt,
+} from "./evaluation-synthesis-input-snapshot.service.js";
 import { runEvaluationAnalysisAgent } from "./evaluation-analysis-agents.service.js";
 import {
   getEvaluationResultForAssignment,
@@ -110,7 +113,7 @@ export const runTopDownFinalEvaluationSynthesisAndPublish = async (
     };
   }
 
-  const inputSnapshot = await buildEvaluationAnalysisInputSnapshot(prisma, {
+  const inputSnapshot = await prepareSynthesisInputSnapshot(prisma, {
     companyId,
     assignmentId,
   });
@@ -133,7 +136,7 @@ export const runTopDownFinalEvaluationSynthesisAndPublish = async (
   }
 
   const draftSnapshot = {
-    inputCapturedAt: inputSnapshot.capturedAt,
+    inputCapturedAt: synthesisAuditCapturedAt(inputSnapshot),
     reviews: {},
     synthesis: {
       aiRunId: synthesis.aiRun.id,

@@ -70,6 +70,7 @@ test("workbench runs schedule catch-up once then reloads assignments", async () 
     evaluationGoal: { groupBy: async () => [], findMany: async () => [] },
     evaluationFormResponse: { findMany: async () => [] },
     evaluationResult: { findMany: async () => [] },
+    evaluationDevelopmentPlan: { findMany: async () => [] },
   };
 
   const data = await getParticipationWorkbench(enrichPrisma, {
@@ -103,6 +104,7 @@ test("workbench skips catch-up when no assignment needs it", async () => {
     evaluationGoal: { groupBy: async () => [], findMany: async () => [] },
     evaluationFormResponse: { findMany: async () => [] },
     evaluationResult: { findMany: async () => [] },
+    evaluationDevelopmentPlan: { findMany: async () => [] },
   };
 
   await getParticipationWorkbench(prisma, {
@@ -137,6 +139,7 @@ test("multiple overdue assignments still trigger a single company catch-up", asy
     evaluationGoal: { groupBy: async () => [], findMany: async () => [] },
     evaluationFormResponse: { findMany: async () => [] },
     evaluationResult: { findMany: async () => [] },
+    evaluationDevelopmentPlan: { findMany: async () => [] },
   };
 
   await getParticipationWorkbench(prisma, {

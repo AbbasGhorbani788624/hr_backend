@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { LogController } from "fastify";
 import prismaPlugin from "./plugins/prisma.js";
 import jwtPlugin from "./plugins/jwt.js";
 import cookiePlugin from "./plugins/cookie.js";
@@ -40,12 +40,16 @@ import notificationRoutes from "./modules/notifications/notification.routes.js";
 import evaluationExternalAccessRoutes from "./modules/evaluations/evaluation-external-access.routes.js";
 import authPlugin from "./plugins/auth.js";
 import rateLimit from "@fastify/rate-limit";
+import { tryMapPrismaError } from "./errors/prisma-errors.js";
 
 // import redisPlugin from "./plugins/redis.js";
 
+/** پیش‌فرض `warn`: بدون لاگ هر درخواست و بدون `info` (مثل Server listening). برای جزئیات: `LOG_LEVEL=info` */
+const logLevel = process.env.LOG_LEVEL ?? "warn";
+
 const app = Fastify({
-  logger: true,
-  disableRequestLogging: true,
+  logger: { level: logLevel },
+  logController: new LogController({ disableRequestLogging: true }),
   trustProxy: 0,
 });
 
@@ -222,6 +226,23 @@ app.setErrorHandler((error, request, reply) => {
     });
   }
 
+  if (error.code === "FST_ERR_VALIDATION") {
+    request.log.warn(
+      {
+        validationContext: error.validationContext,
+        validation: error.validation,
+      },
+      "Request schema validation failed",
+    );
+
+    return reply.code(400).send({
+      success: false,
+      message:
+        "برخی فیلدهای درخواست کامل یا صحیح نیست. لطفاً ورودی‌ها را بررسی و دوباره ارسال کنید.",
+      code: "VALIDATION_ERROR",
+    });
+  }
+
   if (error.statusCode) {
     return reply.code(error.statusCode).send({
       success: false,
@@ -235,6 +256,24 @@ app.setErrorHandler((error, request, reply) => {
         : error.details
           ? { details: error.details }
           : {}),
+    });
+  }
+
+  const prismaMapped = tryMapPrismaError(error);
+  if (prismaMapped) {
+    const { logPrismaCode, ...payload } = prismaMapped;
+    request.log.error(
+      {
+        err: error,
+        prismaCode: logPrismaCode ?? error.code,
+      },
+      "Prisma client error",
+    );
+
+    return reply.code(payload.statusCode).send({
+      success: false,
+      message: payload.message,
+      code: payload.code,
     });
   }
 

@@ -103,15 +103,17 @@ export const buildDeadlineReminderCopy = ({
   role,
   evaluateeLabel,
   deadlineLabel,
+  daysBefore = 1,
 }) => {
   const ph = phaseFa[phase] ?? phase;
   const subject =
     role === "EVALUATOR" && evaluateeLabel
       ? `ارزیابی «${evaluateeLabel}»`
       : "تخصیص ارزیابی شما";
+  const daysLabel = daysBefore === 1 ? "۱ روز" : `${daysBefore} روز`;
   return {
     title: `یادآوری مهلت مرحله ${ph}`,
-    body: `۳ روز تا پایان مهلت مرحله ${ph} دوره «${cycleName(cycleLabel)}» برای ${subject} باقی مانده است (مهلت: ${deadlineLabel}). نقش شما: ${EVALUATION_ROLE_FA[role]}. لطفاً کارهای باقی‌مانده را در تخصیص تکمیل کنید.`,
+    body: `${daysLabel} تا پایان مهلت مرحله ${ph} دوره «${cycleName(cycleLabel)}» برای ${subject} باقی مانده است (مهلت: ${deadlineLabel}). نقش شما: ${EVALUATION_ROLE_FA[role]}. لطفاً کارهای باقی‌مانده را در تخصیص تکمیل کنید.`,
   };
 };
 

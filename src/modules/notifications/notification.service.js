@@ -1,4 +1,10 @@
 import { createError } from "../../errors/error.js";
+import {
+  buildNotificationListWhere,
+  isActionRequiredNotificationType,
+  normalizeNotificationListFilter,
+} from "./notification-action-required.js";
+import { ADMIN_GOALS_APPROVAL_QUEUE_REFERENCE_TYPE } from "../evaluations/evaluation-admin-goals-aggregated-notify.service.js";
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
@@ -14,16 +20,21 @@ const mapNotificationForApi = (row) => ({
   isRead: row.isRead,
   readAt: row.readAt?.toISOString?.() ?? row.readAt ?? null,
   createdAt: row.createdAt.toISOString(),
+  actionRequired: isActionRequiredNotificationType(row.notificationType),
+  aggregated:
+    row.referenceType === ADMIN_GOALS_APPROVAL_QUEUE_REFERENCE_TYPE,
 });
 
 export const listNotificationsForUser = async (
   prisma,
-  { userId, limit = DEFAULT_LIMIT, cursor = null },
+  { userId, limit = DEFAULT_LIMIT, cursor = null, filter = "all" },
 ) => {
   const take = Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const listFilter = normalizeNotificationListFilter(filter);
+  const where = buildNotificationListWhere(userId, listFilter);
 
   const rows = await prisma.notification.findMany({
-    where: { userId },
+    where,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: take + 1,
     ...(cursor

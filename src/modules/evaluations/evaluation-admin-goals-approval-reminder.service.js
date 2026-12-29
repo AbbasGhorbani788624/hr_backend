@@ -1,37 +1,23 @@
 import { EVALUATION_NOTIFICATION_TYPES } from "./evaluation-notification-types.js";
 import { evaluationNotificationDedupeKey } from "./evaluation-notification-keys.js";
 import { notifyCompanyAdmins } from "./evaluation-admin-notify.service.js";
+import { syncAdminGoalsApprovalAggregatedNotifications } from "./evaluation-admin-goals-aggregated-notify.service.js";
 import { formatEmployeeDisplayName } from "./evaluation-assignment-ai-conversation.service.js";
+import {
+  addCalendarDaysIso,
+  calendarTodayInZone,
+  dateTimeBoundsForCalendarSpan,
+  daysBeforeDeadline,
+  DEFAULT_REMINDER_TZ,
+  isoDateInTimeZone,
+} from "./evaluation-reminder-calendar.js";
 
-const DEFAULT_TZ = "Asia/Tehran";
+const DEFAULT_TZ = DEFAULT_REMINDER_TZ;
 /** Days before initial phase end to remind company admins (inclusive of deadline day). */
 const ADMIN_GOAL_APPROVAL_REMINDER_DAYS = [3, 1, 0];
 
-const isoDateInTimeZone = (date, timeZone = DEFAULT_TZ) => {
-  if (!date) {
-    return null;
-  }
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(date));
-};
-
-const calendarDayDiff = (fromIso, toIso) => {
-  if (!fromIso || !toIso) {
-    return null;
-  }
-  const from = new Date(`${fromIso}T00:00:00.000Z`);
-  const to = new Date(`${toIso}T00:00:00.000Z`);
-  return Math.round((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000));
-};
-
 const reminderDaysBeforeForDeadline = (now, deadline, timeZone = DEFAULT_TZ) => {
-  const deadlineDay = isoDateInTimeZone(deadline, timeZone);
-  const today = isoDateInTimeZone(now, timeZone);
-  const diff = calendarDayDiff(today, deadlineDay);
+  const diff = daysBeforeDeadline(now, deadline, timeZone);
   if (diff == null || diff < 0) {
     return null;
   }
@@ -62,6 +48,10 @@ export const processAdminGoalsApprovalReminders = async (
   prisma,
   { companyId, now = new Date(), timeZone = DEFAULT_TZ },
 ) => {
+  const today = calendarTodayInZone(now, timeZone);
+  const maxDeadlineDay = addCalendarDaysIso(today, Math.max(...ADMIN_GOAL_APPROVAL_REMINDER_DAYS));
+  const { gte, lt } = dateTimeBoundsForCalendarSpan(today, maxDeadlineDay);
+
   const assignments = await prisma.evaluationAssignment.findMany({
     where: {
       companyId,
@@ -70,7 +60,10 @@ export const processAdminGoalsApprovalReminders = async (
       goalsSubmittedForAgreementAt: { not: null },
       evaluatorGoalsApprovedAt: { not: null },
       companyAdminGoalsApprovedAt: null,
-      cycle: { status: "ACTIVE" },
+      cycle: {
+        status: "ACTIVE",
+        initialEndsAt: { gte, lt },
+      },
     },
     include: {
       cycle: {
@@ -80,6 +73,9 @@ export const processAdminGoalsApprovalReminders = async (
   });
 
   let sent = 0;
+  let deduplicatedCount = 0;
+  let notificationsAttempted = 0;
+  let examinedAssignments = 0;
 
   for (const assignment of assignments) {
     const deadline = assignment.cycle?.initialEndsAt;
@@ -105,6 +101,8 @@ export const processAdminGoalsApprovalReminders = async (
       continue;
     }
 
+    examinedAssignments += 1;
+
     let evaluateeLabel = null;
     if (assignment.evaluateeEmployeeId) {
       const employee = await prisma.employee.findFirst({
@@ -129,7 +127,8 @@ export const processAdminGoalsApprovalReminders = async (
       deadlineDay,
     });
 
-    const count = await notifyCompanyAdmins(prisma, {
+    notificationsAttempted += 1;
+    const notifyResult = await notifyCompanyAdmins(prisma, {
       companyId,
       title,
       body,
@@ -142,8 +141,16 @@ export const processAdminGoalsApprovalReminders = async (
         deadlineDay,
       ),
     });
-    sent += count;
+    sent += notifyResult.sentCount;
+    deduplicatedCount += notifyResult.deduplicatedCount;
   }
 
-  return { sentCount: sent };
+  await syncAdminGoalsApprovalAggregatedNotifications(prisma, { companyId });
+
+  return {
+    sentCount: sent,
+    examinedAssignments,
+    notificationsAttempted,
+    deduplicatedCount,
+  };
 };

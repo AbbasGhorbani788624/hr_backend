@@ -555,6 +555,14 @@ export const runAnalysisBodySchema = {
   },
 };
 
+export const syncFinalAnalysisChatBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    forceRetry: { type: "boolean" },
+  },
+};
+
 export const issueExternalAccessBodySchema = {
   type: "object",
   additionalProperties: false,
@@ -641,9 +649,33 @@ export const patchDevelopmentActionDatesBodySchema = {
           actionId: uuid,
           startDate: dateOnly,
           endDate: dateOnly,
+          prerequisiteActionId: {
+            anyOf: [{ type: "null" }, uuid],
+          },
         },
       },
     },
+  },
+};
+
+const developmentPlanStatuses = [
+  "NOT_REQUESTED",
+  "GENERATING_NARRATIVE",
+  "NARRATIVE_READY",
+  "GENERATING_ACTIONS",
+  "ACTIONS_DRAFT",
+  "LOCKED",
+  "FAILED",
+];
+
+export const listDevelopmentPlanActionCatalogQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    q: { type: "string", maxLength: 200 },
+    planStatus: { type: "string", enum: developmentPlanStatuses },
+    page: { type: "integer", minimum: 1, maximum: 500 },
+    pageSize: { type: "integer", minimum: 5, maximum: 50 },
   },
 };
 

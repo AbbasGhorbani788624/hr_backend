@@ -19,6 +19,7 @@ export const processEvaluationPhaseSchedule = async (
     fetchImpl = globalThis.fetch,
   },
 ) => {
+  const startedAt = Date.now();
   const phaseOpens = await processEvaluationPhaseOpens(prisma, {
     companyId,
     userId,
@@ -59,6 +60,7 @@ export const processEvaluationPhaseSchedule = async (
 
   return {
     asOf: now.toISOString(),
+    durationMs: Date.now() - startedAt,
     phaseOpens,
     initialExpired,
     duringExpired,
