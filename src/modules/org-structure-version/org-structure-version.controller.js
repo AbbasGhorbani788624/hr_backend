@@ -11,6 +11,7 @@ import {
   approveOrgStructureVersion,
   getOrgStructureVersionStatusHistory,
   publishOrgStructureVersion,
+  returnOrgStructureVersionForCorrection,
 } from "./org-structure-version-workflow.service.js";
 import { compareOrgStructureVersions } from "./org-structure-version-compare.service.js";
 import { getOrgStructureVersionRestorePreview } from "./org-structure-version-restore-preview.service.js";
@@ -43,9 +44,15 @@ export const workflowCapabilities = async (request, reply) => {
 };
 
 export const list = async (request, reply) => {
+  const { page, pageSize, search, status, companyRole } = request.query ?? {};
   const result = await listOrgStructureVersions(request.server.prisma, {
     companyId: request.params.companyId,
     actorUserId: actorUserId(request),
+    page,
+    pageSize,
+    search,
+    status,
+    companyRole,
   });
   return success(reply, result);
 };
@@ -104,6 +111,16 @@ export const approve = async (request, reply) => {
     ...request.body,
   });
   return success(reply, result, "نسخه ساختار تصویب شد");
+};
+
+export const returnForCorrection = async (request, reply) => {
+  const result = await returnOrgStructureVersionForCorrection(request.server.prisma, {
+    companyId: request.params.companyId,
+    versionId: request.params.versionId,
+    actorUserId: actorUserId(request),
+    correctionReason: request.body?.correctionReason,
+  });
+  return success(reply, result, "نسخه برای اصلاح بازگردانده شد");
 };
 
 export const publish = async (request, reply) => {

@@ -80,6 +80,7 @@ export const resolveOrgStructureVersionWorkflowCapabilities = async (
       canApprove: true,
       canPublish: true,
       canActivate: true,
+      canReturnForCorrection: true,
     };
   }
   if (await isCompanyAdmin(prisma, userId, companyId)) {
@@ -88,6 +89,7 @@ export const resolveOrgStructureVersionWorkflowCapabilities = async (
       canApprove: true,
       canPublish: true,
       canActivate: true,
+      canReturnForCorrection: true,
     };
   }
   const [
@@ -114,5 +116,6 @@ export const resolveOrgStructureVersionWorkflowCapabilities = async (
     canApprove,
     canPublish,
     canActivate: canPublish,
+    canReturnForCorrection: canApprove,
   };
 };

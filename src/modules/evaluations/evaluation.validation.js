@@ -698,6 +698,16 @@ export const participationAdminGoalHistoryQuerySchema = {
   },
 };
 
+export const stoppedAssignmentsQuerySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    cycleId: { type: "string", format: "uuid" },
+    page: { type: "integer", minimum: 1, maximum: 10_000 },
+    pageSize: { type: "integer", minimum: 5, maximum: 50 },
+  },
+};
+
 export const developmentActionIdParamsSchema = {
   type: "object",
   required: ["companyId", "assignmentId", "actionId"],

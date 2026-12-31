@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyEmployeeJobChange,
-  assertActiveCareerPathBetweenJobs,
   findActiveJobAssignmentWithDifferentJob,
 } from "../src/modules/employee-assignments/job-change.service.js";
 import {
@@ -164,51 +163,31 @@ test("applyEmployeeJobChange succeeds when active career path exists", async () 
   assert.equal(result.newAssignmentId, "new-id");
 });
 
-test("applyEmployeeJobChange rejects missing active career path", async () => {
+test("applyEmployeeJobChange succeeds without career path", async () => {
+  let createRan = false;
   const tx = {
     employeeJobAssignment: {
       findFirst: async () => activeAssignment(),
+      update: async () => {},
+      updateMany: async () => ({ count: 0 }),
+      create: async () => {
+        createRan = true;
+        return { id: "new-id" };
+      },
     },
     job: {
       findFirst: async () => ({ id: jobB }),
     },
-    jobCareerPath: {
-      findFirst: async () => null,
-    },
   };
 
-  await assert.rejects(
-    () =>
-      applyEmployeeJobChange(tx, {
-        companyId,
-        employeeId,
-        assignmentId,
-        newJobId: jobB,
-        effectiveDate: "2025-06-01",
-      }),
-    (error) => error.code === "JOB_CHANGE_CAREER_PATH_REQUIRED",
-  );
-});
-
-test("inactive career path is not accepted for job change", async () => {
-  const tx = {
-    employeeJobAssignment: {
-      findFirst: async () => activeAssignment(),
-    },
-    job: {
-      findFirst: async () => ({ id: jobB }),
-    },
-    jobCareerPath: {
-      findFirst: async ({ where }) =>
-        where.status === "ACTIVE" ? null : { id: "inactive" },
-    },
-  };
-
-  await assert.rejects(
-    () =>
-      assertActiveCareerPathBetweenJobs(tx, companyId, jobA, jobB),
-    (error) => error.code === "JOB_CHANGE_CAREER_PATH_REQUIRED",
-  );
+  await applyEmployeeJobChange(tx, {
+    companyId,
+    employeeId,
+    assignmentId,
+    newJobId: jobB,
+    effectiveDate: "2025-06-01",
+  });
+  assert.equal(createRan, true);
 });
 
 test("job change rejects inactive destination job", async () => {
@@ -218,9 +197,6 @@ test("job change rejects inactive destination job", async () => {
     },
     job: {
       findFirst: async () => null,
-    },
-    jobCareerPath: {
-      findFirst: async () => ({ id: "path" }),
     },
   };
 
@@ -235,24 +211,6 @@ test("job change rejects inactive destination job", async () => {
       }),
     (error) => error.code === "INVALID_JOB",
   );
-});
-
-test("career path assertion uses same company scope", async () => {
-  let companyFilter = null;
-  const tx = {
-    jobCareerPath: {
-      findFirst: async ({ where }) => {
-        companyFilter = where.companyId;
-        return null;
-      },
-    },
-  };
-
-  await assert.rejects(
-    () => assertActiveCareerPathBetweenJobs(tx, companyId, jobA, jobB),
-    (error) => error.code === "JOB_CHANGE_CAREER_PATH_REQUIRED",
-  );
-  assert.equal(companyFilter, companyId);
 });
 
 test("applyEmployeeJobChange preserves previous assignment history in place", async () => {
@@ -317,47 +275,7 @@ test("createAdminJobAssignment rejects when another active job exists", async ()
   );
 });
 
-test("changeAdminJobAssignment rejects without career path", async () => {
-  const prisma = {
-    ...makeAuthPrisma({ permissions: [PERMISSIONS.EMPLOYEES_WRITE] }),
-    $transaction: async (cb) => {
-      const tx = {
-        employee: { findFirst: async () => ({ id: employeeId }) },
-        $queryRaw: async () => [],
-        employeeJobAssignment: {
-          findFirst: async () => activeAssignment(),
-          update: async () => {
-            throw new Error("should not update");
-          },
-          create: async () => {
-            throw new Error("should not create");
-          },
-        },
-        job: { findFirst: async () => ({ id: jobB }) },
-        jobCareerPath: { findFirst: async () => null },
-        auditLog: { create: async () => {} },
-      };
-      return cb(tx);
-    },
-  };
-
-  await assert.rejects(
-    () =>
-      changeAdminJobAssignment(prisma, {
-        userId,
-        companyId,
-        employeeId,
-        assignmentId,
-        input: {
-          newJobId: jobB,
-          effectiveDate: "2025-06-01",
-        },
-      }),
-    (error) => error.code === "JOB_CHANGE_CAREER_PATH_REQUIRED",
-  );
-});
-
-test("changeAdminJobAssignment succeeds with active career path", async () => {
+test("changeAdminJobAssignment succeeds without career path", async () => {
   const createdId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
   const previous = activeAssignment();
 
@@ -402,7 +320,6 @@ test("changeAdminJobAssignment succeeds with active career path", async () => {
           create: async () => ({ id: createdId }),
         },
         job: { findFirst: async () => ({ id: jobB }) },
-        jobCareerPath: { findFirst: async () => ({ id: "path" }) },
         auditLog: { create: async () => {} },
       };
       return cb(tx);
@@ -482,7 +399,7 @@ test("reactivating career path that creates cycle is rejected", async () => {
   );
 });
 
-test("failed career path check does not mutate assignments", async () => {
+test("invalid destination job does not mutate assignments", async () => {
   const stored = activeAssignment();
   const tx = {
     employeeJobAssignment: {
@@ -494,8 +411,7 @@ test("failed career path check does not mutate assignments", async () => {
         throw new Error("create should not run");
       },
     },
-    job: { findFirst: async () => ({ id: jobB }) },
-    jobCareerPath: { findFirst: async () => null },
+    job: { findFirst: async () => null },
   };
 
   await assert.rejects(
@@ -507,7 +423,7 @@ test("failed career path check does not mutate assignments", async () => {
         newJobId: jobB,
         effectiveDate: "2025-06-01",
       }),
-    (error) => error.code === "JOB_CHANGE_CAREER_PATH_REQUIRED",
+    (error) => error.code === "INVALID_JOB",
   );
   assert.equal(stored.status, "ACTIVE");
   assert.equal(stored.endDate, null);

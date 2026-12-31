@@ -1,7 +1,7 @@
 import { toDateOnly } from "../profile-resolution/assignment-resolution.js";
 import { isIntervalValidOnDate } from "../shared/date-interval.js";
 import {
-  closeOpenInterval,
+  closeOpenIntervalAtStructuralEffective,
   resolveStructuralEffectiveFrom,
   rolloverInterval,
 } from "./structure-intervals.service.js";
@@ -119,8 +119,12 @@ export const closePositionFacetInterval = async (
     effectiveFrom,
   },
 ) => {
-  const eff = resolveStructuralEffectiveFrom(effectiveFrom);
-  return closeOpenInterval(tx, delegate, { companyId, entityIdField, entityId }, eff);
+  return closeOpenIntervalAtStructuralEffective(
+    tx,
+    delegate,
+    { companyId, entityIdField, entityId },
+    effectiveFrom,
+  );
 };
 
 const pickFacetRowsOnDate = (rows, asOfDate, facetIdField, { statusFilter = null } = {}) => {

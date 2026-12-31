@@ -1,8 +1,6 @@
 import requireGoalDefinitionTenantGate from "../../middleware/goalDefinitionTenantGate.js";
 import * as controller from "./org-structure-version.controller.js";
 import * as draftController from "./org-structure-version-draft.controller.js";
-import * as importController from "./org-structure-version-import.controller.js";
-
 const companyParams = {
   type: "object",
   required: ["companyId"],
@@ -69,12 +67,26 @@ const createBody = {
   },
 };
 
+const versionStatuses = ["PROPOSED", "APPROVED", "PUBLISHED", "SUPERSEDED", "ARCHIVED"];
+
+const listVersionsQuery = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    page: { type: "integer", minimum: 1 },
+    pageSize: { type: "integer", minimum: 1, maximum: 100 },
+    search: { type: "string", maxLength: 200 },
+    status: { type: "string", enum: versionStatuses },
+    companyRole: { type: "string", enum: ["operational", "published"] },
+  },
+};
+
 export default async function orgStructureVersionRoutes(fastify) {
   const preHandler = [fastify.authenticate, requireGoalDefinitionTenantGate];
 
   fastify.get(
     "/org-structure/versions",
-    { schema: { params: companyParams }, preHandler },
+    { schema: { params: companyParams, querystring: listVersionsQuery }, preHandler },
     controller.list,
   );
 
@@ -188,6 +200,25 @@ export default async function orgStructureVersionRoutes(fastify) {
       preHandler,
     },
     controller.approve,
+  );
+
+  fastify.post(
+    "/org-structure/versions/:versionId/return-for-correction",
+    {
+      schema: {
+        params: versionIdParams,
+        body: {
+          type: "object",
+          required: ["correctionReason"],
+          additionalProperties: false,
+          properties: {
+            correctionReason: { type: "string", minLength: 1, maxLength: 5000 },
+          },
+        },
+      },
+      preHandler,
+    },
+    controller.returnForCorrection,
   );
 
   fastify.get(
@@ -426,12 +457,45 @@ export default async function orgStructureVersionRoutes(fastify) {
   );
 
   fastify.post(
+    "/org-structure/versions/:versionId/draft/org-levels",
+    {
+      schema: { params: versionIdParams, body: { type: "object", additionalProperties: true } },
+      preHandler,
+    },
+    draftController.createOrgLevel,
+  );
+
+  fastify.patch(
+    "/org-structure/versions/:versionId/draft/org-levels/:entityId",
+    {
+      schema: { params: entityIdParams, body: { type: "object", additionalProperties: true } },
+      preHandler,
+    },
+    draftController.updateOrgLevel,
+  );
+
+  fastify.delete(
+    "/org-structure/versions/:versionId/draft/org-levels/:entityId",
+    { schema: { params: entityIdParams }, preHandler },
+    draftController.deleteOrgLevel,
+  );
+
+  fastify.post(
     "/org-structure/versions/:versionId/draft/jobs",
     {
       schema: { params: versionIdParams, body: { type: "object", additionalProperties: true } },
       preHandler,
     },
     draftController.createJob,
+  );
+
+  fastify.patch(
+    "/org-structure/versions/:versionId/draft/jobs/:entityId",
+    {
+      schema: { params: entityIdParams, body: { type: "object", additionalProperties: true } },
+      preHandler,
+    },
+    draftController.updateJob,
   );
 
   fastify.delete(
@@ -539,48 +603,4 @@ export default async function orgStructureVersionRoutes(fastify) {
     draftController.changeJobAssignment,
   );
 
-  fastify.get(
-    "/org-structure/versions/:versionId/draft/import/sources",
-    { schema: { params: versionIdParams }, preHandler },
-    importController.importSources,
-  );
-
-  fastify.get(
-    "/org-structure/versions/:versionId/draft/import/catalog",
-    {
-      schema: {
-        params: versionIdParams,
-        querystring: {
-          type: "object",
-          required: ["source"],
-          additionalProperties: false,
-          properties: {
-            source: { type: "string", enum: ["LIVE", "VERSION"] },
-            sourceVersionId: { type: "string", format: "uuid" },
-            captureAsOfDate: { type: "string", format: "date" },
-          },
-        },
-      },
-      preHandler,
-    },
-    importController.importCatalog,
-  );
-
-  fastify.post(
-    "/org-structure/versions/:versionId/draft/import/preview",
-    {
-      schema: { params: versionIdParams, body: { type: "object", additionalProperties: true } },
-      preHandler,
-    },
-    importController.importPreview,
-  );
-
-  fastify.post(
-    "/org-structure/versions/:versionId/draft/import",
-    {
-      schema: { params: versionIdParams, body: { type: "object", additionalProperties: true } },
-      preHandler,
-    },
-    importController.importApply,
-  );
 }

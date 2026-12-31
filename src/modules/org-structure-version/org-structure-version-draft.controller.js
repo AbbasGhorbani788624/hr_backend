@@ -5,11 +5,13 @@ import {
   createDraftJob,
   createDraftJobFamily,
   createDraftJobLevel,
+  createDraftOrgLevel,
   createDraftPosition,
   deleteDraftDepartment,
   deleteDraftJob,
   deleteDraftJobFamily,
   deleteDraftJobLevel,
+  deleteDraftOrgLevel,
   deleteDraftPosition,
   deleteDraftPositionJobLink,
   deleteProposedOrgStructureVersion,
@@ -19,6 +21,8 @@ import {
   reparentDraftDepartment,
   replaceDraftPositionRelations,
   updateDraftDepartment,
+  updateDraftJob,
+  updateDraftOrgLevel,
   updateDraftPosition,
   upsertDraftPositionJobLink,
 } from "./org-structure-version-draft.service.js";
@@ -176,6 +180,25 @@ export const createJobLevel = async (request, reply) => {
   return created(reply, result, "رده شغلی در نسخه ایجاد شد");
 };
 
+export const createOrgLevel = async (request, reply) => {
+  const result = await createDraftOrgLevel(request.server.prisma, {
+    ...params(request),
+    actorUserId: actorUserId(request),
+    input: request.body,
+  });
+  return created(reply, result, "رده سازمانی در نسخه ایجاد شد");
+};
+
+export const updateOrgLevel = async (request, reply) => {
+  const result = await updateDraftOrgLevel(request.server.prisma, {
+    ...params(request),
+    entityId: request.params.entityId,
+    actorUserId: actorUserId(request),
+    input: request.body,
+  });
+  return success(reply, result, "رده سازمانی در نسخه به‌روز شد");
+};
+
 export const createJob = async (request, reply) => {
   const result = await createDraftJob(request.server.prisma, {
     ...params(request),
@@ -183,6 +206,16 @@ export const createJob = async (request, reply) => {
     input: request.body,
   });
   return created(reply, result, "شغل در نسخه ایجاد شد");
+};
+
+export const updateJob = async (request, reply) => {
+  const result = await updateDraftJob(request.server.prisma, {
+    ...params(request),
+    entityId: request.params.entityId,
+    actorUserId: actorUserId(request),
+    input: request.body,
+  });
+  return success(reply, result, "شغل در نسخه پیشنهادی به‌روز شد");
 };
 
 export const deleteJobFamily = async (request, reply) => {
@@ -201,6 +234,15 @@ export const deleteJobLevel = async (request, reply) => {
     actorUserId: actorUserId(request),
   });
   return success(reply, result, "رده شغلی از نسخه حذف شد");
+};
+
+export const deleteOrgLevel = async (request, reply) => {
+  const result = await deleteDraftOrgLevel(request.server.prisma, {
+    ...params(request),
+    entityId: request.params.entityId,
+    actorUserId: actorUserId(request),
+  });
+  return success(reply, result, "رده سازمانی از نسخه حذف شد");
 };
 
 export const deleteJob = async (request, reply) => {

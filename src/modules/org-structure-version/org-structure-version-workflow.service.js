@@ -321,6 +321,132 @@ export const publishOrgStructureVersion = async (
   );
 };
 
+/** رویداد ثابت در metadata تاریخچه — بازگرداندن نسخه تأییدشده برای اصلاح */
+export const ORG_STRUCTURE_VERSION_RETURNED_FOR_CORRECTION_EVENT =
+  "RETURNED_FOR_CORRECTION";
+
+export const returnOrgStructureVersionForCorrection = async (
+  prisma,
+  { companyId, versionId, actorUserId, correctionReason },
+) => {
+  await assertOrgStructureVersionApprove(prisma, actorUserId, companyId);
+
+  const reason = typeof correctionReason === "string" ? correctionReason.trim() : "";
+  if (!reason) {
+    throw createError(
+      "دلیل بازگرداندن برای اصلاح الزامی است",
+      400,
+      "ORG_STRUCTURE_VERSION_CORRECTION_REASON_REQUIRED",
+    );
+  }
+  if (reason.length > 5000) {
+    throw createError(
+      "دلیل بازگرداندن بیش از حد مجاز است",
+      400,
+      "ORG_STRUCTURE_VERSION_CORRECTION_REASON_TOO_LONG",
+    );
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.orgStructureVersion.findFirst({
+      where: { id: versionId, companyId },
+      select: versionWorkflowSelect,
+    });
+    if (!current) {
+      throw createError("نسخه ساختار سازمانی پیدا نشد", 404, "ORG_STRUCTURE_VERSION_NOT_FOUND");
+    }
+
+    if (current.status === "ARCHIVED") {
+      throw createError(
+        "نسخه بایگانی‌شده قابل بازگرداندن برای اصلاح نیست",
+        409,
+        "ORG_STRUCTURE_VERSION_ARCHIVED",
+      );
+    }
+
+    assertOrgStructureVersionNotLocked(current, "بازگرداندن برای اصلاح");
+
+    if (current.status === "PROPOSED") {
+      throw createError(
+        "این نسخه هم‌اکنون پیشنهادی است و قابل ویرایش است",
+        409,
+        "ORG_STRUCTURE_VERSION_ALREADY_EDITABLE",
+      );
+    }
+
+    if (current.status !== "APPROVED") {
+      throw createError(
+        "فقط نسخه‌های تأییدشده و منتشرنشده قابل بازگرداندن برای اصلاح هستند",
+        409,
+        "ORG_STRUCTURE_VERSION_INVALID_STATUS_FOR_CORRECTION",
+        { status: current.status },
+      );
+    }
+
+    if (current.publishedAt) {
+      throw createError(
+        "نسخه منتشرشده قابل بازگرداندن برای اصلاح نیست",
+        409,
+        "ORG_STRUCTURE_VERSION_ALREADY_PUBLISHED",
+      );
+    }
+
+    const previousApproval = {
+      approvedAt: current.approvedAt ? current.approvedAt.toISOString() : null,
+      approvedById: current.approvedById,
+      validFrom: current.validFrom ? toDateOnly(current.validFrom) : null,
+      resolutionReference: current.resolutionReference,
+      approvalNote: current.approvalNote,
+    };
+
+    const updated = await tx.orgStructureVersion.update({
+      where: { id: versionId },
+      data: {
+        status: "PROPOSED",
+        approvedAt: null,
+        approvedById: null,
+        validFrom: null,
+        approvalNote: null,
+      },
+      select: versionWorkflowSelect,
+    });
+
+    await recordOrgStructureVersionStatusChange(tx, {
+      companyId,
+      versionId,
+      fromStatus: "APPROVED",
+      toStatus: "PROPOSED",
+      changedById: actorUserId,
+      note: reason,
+      metadata: {
+        eventType: ORG_STRUCTURE_VERSION_RETURNED_FOR_CORRECTION_EVENT,
+        correctionReason: reason,
+        correctionRequestedById: actorUserId,
+        correctionRequestedAt: new Date().toISOString(),
+        invalidatedApproval: previousApproval,
+      },
+    });
+
+    await auditOrgStructureLifecycle(tx, {
+      companyId,
+      userId: actorUserId,
+      action: "ORG_STRUCTURE_VERSION_RETURNED_FOR_CORRECTION",
+      entityType: "ORG_STRUCTURE_VERSION",
+      entityId: versionId,
+      oldValues: {
+        status: "APPROVED",
+        ...previousApproval,
+      },
+      newValues: {
+        status: "PROPOSED",
+        correctionReason: reason,
+      },
+    });
+
+    return formatWorkflowVersion(updated);
+  });
+};
+
 export const assertOrgStructureVersionDeletable = (version) => {
   assertOrgStructureVersionNotLocked(version, "حذف");
 };

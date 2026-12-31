@@ -90,7 +90,15 @@ const nextVersionNumber = async (tx, companyId) => {
 
 export const listOrgStructureVersions = async (
   prisma,
-  { companyId, actorUserId },
+  {
+    companyId,
+    actorUserId,
+    page = 1,
+    pageSize = 20,
+    search,
+    status,
+    companyRole,
+  },
 ) => {
   await assertOrgStructureVersionRead(prisma, actorUserId, companyId);
 
@@ -102,27 +110,71 @@ export const listOrgStructureVersions = async (
     },
   });
 
-  const rows = await prisma.orgStructureVersion.findMany({
-    where: { companyId },
-    orderBy: [{ versionNumber: "desc" }],
-    select: {
-      ...versionMetaSelect,
-      createdBy: {
-        select: { person: { select: { firstName: true, lastName: true } } },
+  const safePage = Math.max(parseInt(page, 10) || 1, 1);
+  const safePageSize = Math.min(Math.max(parseInt(pageSize, 10) || 20, 1), 100);
+  const skip = (safePage - 1) * safePageSize;
+
+  const where = { companyId };
+
+  if (status) {
+    where.status = status;
+  }
+
+  const term = typeof search === "string" ? search.trim() : "";
+  if (term) {
+    where.OR = [
+      { title: { contains: term, mode: "insensitive" } },
+      { description: { contains: term, mode: "insensitive" } },
+    ];
+  }
+
+  if (companyRole === "operational") {
+    if (company?.operationalOrgStructureVersionId) {
+      where.id = company.operationalOrgStructureVersionId;
+    } else {
+      where.id = { in: [] };
+    }
+  } else if (companyRole === "published") {
+    if (company?.publishedOrgStructureVersionId) {
+      where.id = company.publishedOrgStructureVersionId;
+    } else {
+      where.id = { in: [] };
+    }
+  }
+
+  const [total, rows] = await prisma.$transaction([
+    prisma.orgStructureVersion.count({ where }),
+    prisma.orgStructureVersion.findMany({
+      where,
+      orderBy: [{ versionNumber: "desc" }],
+      skip,
+      take: safePageSize,
+      select: {
+        ...versionMetaSelect,
+        createdBy: {
+          select: { person: { select: { firstName: true, lastName: true } } },
+        },
+        approvedBy: {
+          select: { person: { select: { firstName: true, lastName: true } } },
+        },
       },
-      approvedBy: {
-        select: { person: { select: { firstName: true, lastName: true } } },
-      },
-    },
-  });
+    }),
+  ]);
 
   const operationalVersionId = company?.operationalOrgStructureVersionId ?? null;
+  const totalPages = Math.max(1, Math.ceil(total / safePageSize));
 
   return {
     operationalVersionId,
     publishedVersionId: company?.publishedOrgStructureVersionId ?? null,
     currentVersionId: operationalVersionId,
     versions: rows.map((row) => enrichVersionWithCompanyPointers(row, company)),
+    meta: {
+      page: safePage,
+      pageSize: safePageSize,
+      total,
+      totalPages,
+    },
   };
 };
 

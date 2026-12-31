@@ -63,6 +63,13 @@ const SNAPSHOT_CODE_SOURCES = {
         select: { code: true },
       }).then((rows) => rows.map((row) => row.code)),
   },
+  OL: {
+    loadCodes: (tx, { companyId, versionId }) =>
+      tx.orgStructureVersionOrgLevel.findMany({
+        where: { companyId, versionId },
+        select: { code: true },
+      }).then((rows) => rows.map((row) => row.code)),
+  },
 };
 
 /**

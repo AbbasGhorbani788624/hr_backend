@@ -106,6 +106,19 @@ export const rolloverInterval = async (
     return open;
   }
 
+  const openFrom = toDateOnly(open.validFrom);
+  const effDate = toDateOnly(eff);
+
+  if (openFrom === effDate) {
+    return tx[delegate].update({
+      where: { id: open.id },
+      data: {
+        ...snapshot,
+        recordedAt: new Date(),
+      },
+    });
+  }
+
   await closeOpenInterval(
     tx,
     delegate,
@@ -122,6 +135,47 @@ export const rolloverInterval = async (
       validTo: null,
     },
   });
+};
+
+/**
+ * بستن بازهٔ باز در تاریخ اثر ساختاری.
+ * اگر شروع بازه همان روز اثر باشد، validTo = همان روز (پایان غیرشامل → دیگر در آن روز معتبر نیست)
+ * و از close با validTo برابر شروع جلوگیری می‌شود.
+ */
+export const closeOpenIntervalAtStructuralEffective = async (
+  tx,
+  delegate,
+  { companyId, entityIdField, entityId },
+  effectiveFrom,
+) => {
+  const eff = resolveStructuralEffectiveFrom(effectiveFrom);
+  const open = await findOpenInterval(tx, delegate, {
+    companyId,
+    entityIdField,
+    entityId,
+  });
+  if (!open) {
+    return null;
+  }
+
+  const openFrom = toDateOnly(open.validFrom);
+  const effDate = toDateOnly(eff);
+
+  if (openFrom === effDate) {
+    assertValidIntervalBounds({
+      validFrom: open.validFrom,
+      validTo: eff,
+    });
+    return tx[delegate].update({
+      where: { id: open.id },
+      data: {
+        validTo: parseDate(eff),
+        recordedAt: new Date(),
+      },
+    });
+  }
+
+  return closeOpenInterval(tx, delegate, { companyId, entityIdField, entityId }, eff);
 };
 
 export const findIntervalOnDate = async (

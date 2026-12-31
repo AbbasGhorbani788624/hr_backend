@@ -1,6 +1,19 @@
 import { createError } from "../../errors/error.js";
 import { PERMISSIONS } from "../rbac/permissions.catalog.js";
 import { assertOrganizationPermission } from "../rbac/organization.authorization.js";
+import {
+  getPersonCompetenciesProfile,
+  updatePersonCompetenciesProfile,
+} from "../person-profile/person-competencies.service.js";
+import {
+  removePersonResume,
+  uploadPersonResume,
+} from "../person-profile/person-basic.service.js";
+import { sendResumeFileKeyAsDownload } from "../person-profile/resume-download.service.js";
+import {
+  buildEmployeeResumeDownloadApiPath,
+  toResumeFileResponse,
+} from "../person-profile/resume-storage-path.service.js";
 
 const assertEmployeeInCompany = async (tx, companyId, employeeId) => {
   const employee = await tx.employee.findFirst({
@@ -11,22 +24,12 @@ const assertEmployeeInCompany = async (tx, companyId, employeeId) => {
     throw createError("کارمند در این شرکت یافت نشد", 404, "COMPANY_EMPLOYEE_NOT_FOUND");
   }
 };
-import {
-  getPersonCompetenciesProfile,
-  updatePersonCompetenciesProfile,
-} from "../person-profile/person-competencies.service.js";
-import {
-  removePersonResume,
-  uploadPersonResume,
-} from "../person-profile/person-basic.service.js";
 
-const toResumeFile = (resumeFileKey) =>
-  resumeFileKey
-    ? {
-        url: `/uploads/${resumeFileKey}`,
-        key: resumeFileKey,
-      }
-    : null;
+const toResumeFile = (resumeFileKey, companyId, employeeId) =>
+  toResumeFileResponse(
+    resumeFileKey,
+    buildEmployeeResumeDownloadApiPath(companyId, employeeId),
+  );
 
 const resolveEmployeeAuth = async (prisma, companyId, employeeId) => {
   const row = await prisma.employee.findFirst({
@@ -53,11 +56,11 @@ const resolveEmployeeAuth = async (prisma, companyId, employeeId) => {
   };
 };
 
-const pickCollections = (profile, resumeFileKey) => ({
+const pickCollections = (profile, resumeFileKey, companyId, employeeId) => ({
   educations: profile.educations,
   experiences: profile.experiences,
   trainings: profile.trainings,
-  resumeFile: toResumeFile(resumeFileKey),
+  resumeFile: toResumeFile(resumeFileKey, companyId, employeeId),
 });
 
 export const getEmployeePersonCollections = async (
@@ -75,7 +78,12 @@ export const getEmployeePersonCollections = async (
   const auth = await resolveEmployeeAuth(fastify.prisma, companyId, employeeId);
   const profile = await getPersonCompetenciesProfile(fastify, auth.userId);
 
-  return pickCollections(profile, auth.resumeFileKey);
+  return pickCollections(
+    profile,
+    auth.resumeFileKey,
+    companyId,
+    employeeId,
+  );
 };
 
 export const patchEmployeePersonCollections = async (
@@ -102,7 +110,12 @@ export const patchEmployeePersonCollections = async (
     select: { resumeFileKey: true },
   });
 
-  return pickCollections(profile, person?.resumeFileKey ?? auth.resumeFileKey);
+  return pickCollections(
+    profile,
+    person?.resumeFileKey ?? auth.resumeFileKey,
+    companyId,
+    employeeId,
+  );
 };
 
 export const uploadEmployeePersonResume = async (
@@ -118,7 +131,9 @@ export const uploadEmployeePersonResume = async (
   await assertEmployeeInCompany(fastify.prisma, companyId, employeeId);
 
   const auth = await resolveEmployeeAuth(fastify.prisma, companyId, employeeId);
-  return uploadPersonResume(fastify, auth.userId, file);
+  return uploadPersonResume(fastify, auth.userId, file, {
+    downloadApiPath: buildEmployeeResumeDownloadApiPath(companyId, employeeId),
+  });
 };
 
 export const deleteEmployeePersonResume = async (
@@ -135,4 +150,26 @@ export const deleteEmployeePersonResume = async (
 
   const auth = await resolveEmployeeAuth(fastify.prisma, companyId, employeeId);
   return removePersonResume(fastify, auth.userId);
+};
+
+export const downloadEmployeePersonResume = async (
+  fastify,
+  { userId, companyId, employeeId },
+  reply,
+) => {
+  await assertOrganizationPermission(
+    fastify.prisma,
+    userId,
+    companyId,
+    PERMISSIONS.EMPLOYEES_READ,
+  );
+  await assertEmployeeInCompany(fastify.prisma, companyId, employeeId);
+
+  const auth = await resolveEmployeeAuth(fastify.prisma, companyId, employeeId);
+  const person = await fastify.prisma.person.findUnique({
+    where: { id: auth.personId },
+    select: { resumeFileKey: true },
+  });
+
+  return sendResumeFileKeyAsDownload(reply, person?.resumeFileKey ?? null);
 };

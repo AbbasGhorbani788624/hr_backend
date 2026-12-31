@@ -1,6 +1,7 @@
 import { success } from "../../utils/response.js";
 import {
   deleteEmployeePersonResume,
+  downloadEmployeePersonResume,
   getEmployeePersonCollections,
   patchEmployeePersonCollections,
   uploadEmployeePersonResume,
@@ -23,6 +24,18 @@ export const patchPersonCollections = async (request, reply) => {
     input: request.body,
   });
   return success(reply, result, "سوابق شخصی کارمند ذخیره شد");
+};
+
+export const downloadPersonResume = async (request, reply) => {
+  return downloadEmployeePersonResume(
+    request.server,
+    {
+      userId: request.auth.userId,
+      companyId: request.params.companyId,
+      employeeId: request.params.employeeId,
+    },
+    reply,
+  );
 };
 
 export const uploadPersonResume = async (request, reply) => {

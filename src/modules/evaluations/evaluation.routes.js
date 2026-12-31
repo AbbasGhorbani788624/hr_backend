@@ -45,6 +45,7 @@ import {
   listDevelopmentPlanActionCatalogQuerySchema,
   developmentActionIdParamsSchema,
   participationAdminGoalHistoryQuerySchema,
+  stoppedAssignmentsQuerySchema,
 } from "./evaluation.validation.js";
 
 const evaluationRoutes = async (fastify) => {
@@ -115,6 +116,18 @@ const evaluationRoutes = async (fastify) => {
       preHandler: companyAdminAuth,
     },
     evaluationController.getParticipationAdminGoalApprovalHistoryHandler,
+  );
+
+  fastify.get(
+    "/evaluation/stopped-assignments",
+    {
+      schema: {
+        params: companyIdParamsSchema,
+        querystring: stoppedAssignmentsQuerySchema,
+      },
+      preHandler: companyAdminAuth,
+    },
+    evaluationController.listStoppedEvaluationAssignmentsHandler,
   );
 
   fastify.get(

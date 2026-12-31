@@ -4,7 +4,9 @@ import fastifyStatic from "@fastify/static";
 import path from "path";
 
 const isBlockedPrivateUploadPath = (urlPath) =>
-  /^\/uploads\/users\/[^/]+\/media\//.test(urlPath);
+  /^\/uploads\/users\/[^/]+\/media\//.test(urlPath) ||
+  /^\/uploads\/users\/[^/]+\/resume\//.test(urlPath) ||
+  /^\/uploads\/[^/]+\/resumes\//.test(urlPath);
 
 export default fp(async function staticPlugin(fastify) {
   fastify.addHook("onRequest", async (request, reply) => {

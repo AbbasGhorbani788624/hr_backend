@@ -37,6 +37,7 @@ import orgStructureVersionRoutes from "./modules/org-structure-version/org-struc
 import aiStudioRoutes from "./modules/ai-studio/chat.routes.js";
 import evaluationRoutes from "./modules/evaluations/evaluation.routes.js";
 import notificationRoutes from "./modules/notifications/notification.routes.js";
+import tenantHomeRoutes from "./modules/tenant-home/tenant-home.routes.js";
 import evaluationExternalAccessRoutes from "./modules/evaluations/evaluation-external-access.routes.js";
 import authPlugin from "./plugins/auth.js";
 import rateLimit from "@fastify/rate-limit";
@@ -147,6 +148,10 @@ await app.register(goalDefinitionRoutes, {
 });
 
 await app.register(evaluationRoutes, {
+  prefix: "/api/companies/:companyId",
+});
+
+await app.register(tenantHomeRoutes, {
   prefix: "/api/companies/:companyId",
 });
 

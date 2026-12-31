@@ -2,8 +2,25 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
 import { PERMISSION_CATALOG, SYSTEM_ROLE_CODES } from "../src/modules/rbac/permissions.catalog.js";
-import { DEMO_MARKER, date, decimal, demoEmail, fakeNationalCode, getDemoPassword } from "./demo-utils.js";
+import {
+  COMPANY_ADMIN_USERNAME,
+  DEMO_MARKER,
+  date,
+  decimal,
+  demoEmail,
+  fakeNationalCode,
+  DEFAULT_DEMO_PASSWORD,
+  getDemoPassword,
+} from "./demo-utils.js";
 import { seedDemoGoalHierarchy } from "./demo-goals.seed.js";
+import {
+  ensureManagerialRelations,
+  ensurePositionJobRequirement,
+  seedKeyPositionFacets,
+  syncAllDepartmentIntervals,
+  syncAllJobIntervals,
+  syncAllPositionIntervals,
+} from "./demo-structural.seed.js";
 import { DEFAULT_DEPARTMENT_ORGANIZATIONAL_LEVELS } from "../src/modules/departments/department-organizational-level.defaults.js";
 
 const prisma = new PrismaClient();
@@ -52,7 +69,8 @@ async function seed() {
   }
 
   const asOf = date(process.env.SEED_DEMO_AS_OF_DATE || "2026-01-15");
-  const password = getDemoPassword();
+  const structuralFrom = date("2025-01-01");
+  const demoPassword = getDemoPassword();
   let goalSeedContext;
 
   await prisma.$transaction(async (tx) => {
@@ -60,6 +78,7 @@ async function seed() {
     const companyAdminRole = await ensureSystemRole(tx, SYSTEM_ROLE_CODES.COMPANY_ADMIN);
     const employeeRole = await ensureSystemRole(tx, SYSTEM_ROLE_CODES.EMPLOYEE);
     await ensurePermissions(tx);
+    await ensureCompanyAdminPermissions(tx, companyAdminRole);
 
     let company = await tx.company.findFirst({
       where: { name: "شرکت فناوری راتور" },
@@ -204,6 +223,7 @@ async function seed() {
         update: { title, jobFamilyId: jobFamilies[familyCode].id, jobLevelId: jobLevels[levelCode].id, purpose, supplementaryDescription, minimumExperience, status: "ACTIVE" },
       });
     }
+    await syncAllJobIntervals(tx, companyId, jobs, structuralFrom);
 
     const positionSpecs = [
       ["CEO", "مدیرعامل", "CEO-OFFICE", "CEO", "MANAGERIAL", "TOP", "CEO"],
@@ -231,12 +251,17 @@ async function seed() {
     ];
     const positions = {};
     for (const [code, title, deptCode, jobCode, positionType, managementLevel, jobRequirementCode] of positionSpecs) {
+      const structuralJobKey = jobRequirementCode || jobCode;
+      const linkedJob =
+        structuralJobKey && jobs[structuralJobKey] ? jobs[structuralJobKey] : null;
+      const purposeText = linkedJob?.purpose ?? null;
       positions[code] = await tx.position.upsert({
         where: { companyId_positionCode: { companyId, positionCode: code } },
         create: {
           companyId, positionCode: code, title,
           departmentId: departments[deptCode].id,
           positionType, managementLevel,
+          purpose: purposeText,
           isManagerial: positionType === "MANAGERIAL" || positionType === "SUPERVISORY",
           capacity: 1,
           status: "ACTIVE",
@@ -244,6 +269,7 @@ async function seed() {
         },
         update: {
           title, departmentId: departments[deptCode].id, positionType, managementLevel,
+          purpose: purposeText,
           isManagerial: positionType === "MANAGERIAL" || positionType === "SUPERVISORY",
           capacity: 1,
           status: "ACTIVE",
@@ -268,6 +294,24 @@ async function seed() {
         await tx.department.update({ where: { id: departments[deptCode].id }, data: { managerPositionId: positionId } });
       }
     }
+    await syncAllDepartmentIntervals(tx, companyId, departments, structuralFrom);
+    await syncAllPositionIntervals(tx, companyId, positions, structuralFrom);
+
+    for (const [code, , , jobCode, , , jobRequirementCode] of positionSpecs) {
+      const jobKey = jobRequirementCode || jobCode;
+      if (!jobKey || !jobs[jobKey]) {
+        continue;
+      }
+      const requiredExp = jobs[jobKey].minimumExperience ?? null;
+      await ensurePositionJobRequirement(tx, {
+        companyId,
+        positionId: positions[code].id,
+        jobId: jobs[jobKey].id,
+        validFrom: structuralFrom,
+        requiredExperience: requiredExp,
+      });
+    }
+    await seedKeyPositionFacets(tx, companyId, positions, structuralFrom);
 
     const relations = [
       ["CEO", "HR-VP"], ["CEO", "FINANCE-VP"], ["CEO", "IT-VP"], ["CEO", "SALES-MANAGER"],
@@ -281,24 +325,10 @@ async function seed() {
       ["SOFTWARE-MANAGER", "FRONTEND-DEVELOPER"], ["SOFTWARE-MANAGER", "QA-SPECIALIST"],
       ["SALES-MANAGER", "SALES-SPECIALIST"],
     ];
-    for (const [parentCode, childCode] of relations) {
-      const existing = await tx.positionRelation.findFirst({
-        where: { companyId, parentPositionId: positions[parentCode].id, childPositionId: positions[childCode].id, relationType: "MANAGERIAL", status: "ACTIVE" },
-      });
-      if (!existing) {
-        await tx.positionRelation.create({
-          data: {
-            companyId, parentPositionId: positions[parentCode].id, childPositionId: positions[childCode].id,
-            relationType: "MANAGERIAL", startDate: date("2025-01-01"), isPrimary: true, status: "ACTIVE",
-            description: "رابطه گزارش‌دهی مدیریتی",
-          },
-        });
-      }
-    }
+    await ensureManagerialRelations(tx, companyId, positions, relations, structuralFrom);
 
     const people = [
-      ["ratoor.admin", "آریا", "همتی", "مدیر سیستم شرکت", "CEO", "CEO"],
-      ["ratoor.ceo", "سامان", "راد", "مدیرعامل", "CEO", "CEO"],
+      [COMPANY_ADMIN_USERNAME, "آلیس", "رحیمی ندا", "مدیر شرکت و مدیرعامل", "CEO", "CEO"],
       ["ratoor.hrmgr", "مهسا", "کرمانی", "مدیر منابع انسانی", "HR-MANAGER", "HR-MANAGER"],
       ["ratoor.hrlead", "نیلوفر", "حسینی", "سرپرست منابع انسانی", "HR-LEAD", "HR-LEAD"],
       ["ratoor.specialist", "پریسا", "احمدی", "کارشناس منابع انسانی", "HR-SPECIALIST", "HR-SPECIALIST"],
@@ -335,14 +365,15 @@ async function seed() {
       }
       employees[username] = employee;
 
-      const passwordHash = await bcrypt.hash(password, 12);
+      const isCompanyAdmin = username === COMPANY_ADMIN_USERNAME;
+      const passwordHash = await bcrypt.hash(demoPassword, 12);
       let user = await tx.user.findUnique({ where: { username } });
       if (user) {
         user = await tx.user.update({ where: { id: user.id }, data: { personId: person.id, email: demoEmail(username), passwordHash, isActive: true } });
       } else {
         user = await tx.user.create({ data: { personId: person.id, username, email: demoEmail(username), passwordHash, isActive: true } });
       }
-      const role = username === "ratoor.admin" ? companyAdminRole : employeeRole;
+      const role = isCompanyAdmin ? companyAdminRole : employeeRole;
       const roleAssignment = await tx.userCompanyRole.findFirst({
         where: { userId: user.id, companyId, roleId: role.id },
       });
@@ -658,7 +689,10 @@ async function seed() {
       ],
     });
 
-    const adminUser = await tx.user.findUnique({ where: { username: "ratoor.admin" } });
+    const adminUser = await tx.user.findUnique({ where: { username: COMPANY_ADMIN_USERNAME } });
+    if (!adminUser) {
+      throw new Error(`Company admin user ${COMPANY_ADMIN_USERNAME} was not created`);
+    }
     goalSeedContext = {
       companyId,
       departments,
@@ -675,7 +709,8 @@ async function seed() {
     companyId: goalSeedContext.companyId,
     companyCode: goalSeedContext.companyCode,
     demoUsers: goalSeedContext.people.map(([username]) => username),
-    passwordSource: "SEED_DEMO_PASSWORD or SUPER_ADMIN_PASSWORD",
+    demoPassword: process.env.SEED_DEMO_PASSWORD?.trim() || DEFAULT_DEMO_PASSWORD,
+    passwordOverrideEnv: "SEED_DEMO_PASSWORD (optional SEED_DEMO_ADMIN_PASSWORD for admin only)",
     goalSeedResult,
   });
 }

@@ -136,6 +136,12 @@ export default async function employeePersonCollectionsRoutes(fastify) {
     controller.patchPersonCollections,
   );
 
+  fastify.get(
+    "/employees/:employeeId/person-collections/resume/download",
+    { schema: { params: employeeParams }, preHandler: readPreHandler },
+    controller.downloadPersonResume,
+  );
+
   fastify.post(
     "/employees/:employeeId/person-collections/resume",
     { schema: { params: employeeParams }, preHandler: writePreHandler },

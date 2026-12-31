@@ -2,6 +2,7 @@ import { success } from "../../utils/response.js";
 import {
   getPersonBasicProfile,
   removePersonResume,
+  streamPersonResumeDownload,
   updatePersonBasicProfile,
   uploadPersonResume,
 } from "./person-basic.service.js";
@@ -21,6 +22,14 @@ export const updateBasic = async (request, reply) => {
     request.body,
   );
   return success(reply, result, "اطلاعات پایه با موفقیت ویرایش شد");
+};
+
+export const downloadResume = async (request, reply) => {
+  return streamPersonResumeDownload(
+    request.server,
+    request.auth.userId,
+    reply,
+  );
 };
 
 export const uploadResume = async (request, reply) => {

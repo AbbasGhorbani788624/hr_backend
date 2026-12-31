@@ -13,6 +13,7 @@ import { getParticipationWorkbench } from "./evaluation-participation-workbench.
 import { getParticipationAdminGoalApprovals } from "./evaluation-participation-admin-approvals.service.js";
 import { getParticipationAdminGoalApprovalHistory } from "./evaluation-participation-admin-approval-history.service.js";
 import { getCycleAssignmentOverview } from "./evaluation-cycle-assignment-overview.service.js";
+import { listStoppedEvaluationAssignments } from "./evaluation-stopped-assignments.service.js";
 import * as interactionService from "./evaluation-interaction.service.js";
 import * as evidenceService from "./evaluation-evidence.service.js";
 import * as selfAssessmentService from "./evaluation-self-assessment.service.js";
@@ -739,6 +740,17 @@ export const getParticipationAdminGoalApprovalHistoryHandler = async (
     },
   );
   return reply.send({ success: true, data });
+};
+
+export const listStoppedEvaluationAssignmentsHandler = async (request, reply) => {
+  const data = await listStoppedEvaluationAssignments(request.server.prisma, {
+    companyId: request.params.companyId,
+    userId: request.auth.userId,
+    cycleId: request.query?.cycleId,
+    page: request.query?.page,
+    pageSize: request.query?.pageSize,
+  });
+  return reply.send({ success: true, message: "لیست ارزیابی‌های متوقف‌شده", data });
 };
 
 export const getCycleAssignmentOverviewHandler = async (request, reply) => {

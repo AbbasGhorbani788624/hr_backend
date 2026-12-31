@@ -796,10 +796,7 @@ const listSummariesWhereForUser = async (prisma, { companyId, userId }) => {
     companyId,
     assignment: {
       evaluationResult: { status: "PUBLISHED" },
-      OR: [
-        { evaluateeEmployeeId: employeeId },
-        { evaluatorEmployeeId: employeeId },
-      ],
+      evaluateeEmployeeId: employeeId,
     },
   };
 };

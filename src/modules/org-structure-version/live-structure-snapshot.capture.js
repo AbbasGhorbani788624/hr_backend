@@ -22,6 +22,114 @@ import { captureLiveEmployeeAssignmentsSnapshot } from "./live-assignment-snapsh
 const mapDate = (value) =>
   value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
 
+/** اگر بازهٔ زمانی خالی است، از ردیف‌های عملیاتی جداول اصلی بخوان (سازگاری با دادهٔ قدیمی). */
+const loadDepartmentsFromLiveTableIfEmpty = async (prisma, companyId, intervalViews) => {
+  if (intervalViews.length > 0) {
+    return intervalViews;
+  }
+  const rows = await prisma.department.findMany({
+    where: { companyId },
+    select: {
+      id: true,
+      name: true,
+      parentId: true,
+      organizationalLevelId: true,
+      managerPositionId: true,
+      unitRole: true,
+      isSalesUnit: true,
+      status: true,
+      organizationalLevel: { select: { id: true, name: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    companyId,
+    name: row.name,
+    parentId: row.parentId,
+    organizationalLevelId: row.organizationalLevelId,
+    organizationalLevel: row.organizationalLevel,
+    managerPositionId: row.managerPositionId,
+    unitRole: row.unitRole,
+    isSalesUnit: row.isSalesUnit,
+    status: row.status,
+    validFrom: null,
+    validTo: null,
+  }));
+};
+
+const loadPositionsFromLiveTableIfEmpty = async (prisma, companyId, intervalViews) => {
+  if (intervalViews.length > 0) {
+    return intervalViews;
+  }
+  const rows = await prisma.position.findMany({
+    where: { companyId },
+    select: {
+      id: true,
+      title: true,
+      positionCode: true,
+      departmentId: true,
+      capacity: true,
+      isManagerial: true,
+      status: true,
+      purpose: true,
+      description: true,
+      positionType: true,
+      managementLevel: true,
+      department: { select: { id: true, name: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    companyId,
+    title: row.title,
+    positionCode: row.positionCode,
+    departmentId: row.departmentId,
+    department: row.department,
+    capacity: row.capacity,
+    isManagerial: row.isManagerial,
+    status: row.status,
+    purpose: row.purpose,
+    description: row.description,
+    positionType: row.positionType,
+    managementLevel: row.managementLevel,
+    validFrom: null,
+    validTo: null,
+    responsibilitiesOnDate: [],
+    authoritiesOnDate: [],
+    conditionsOnDate: [],
+  }));
+};
+
+const loadJobsFromLiveTableIfEmpty = async (prisma, companyId, intervalViews) => {
+  if (intervalViews.length > 0) {
+    return intervalViews;
+  }
+  const rows = await prisma.job.findMany({
+    where: { companyId },
+    select: {
+      id: true,
+      title: true,
+      code: true,
+      jobFamilyId: true,
+      jobLevelId: true,
+      parentJobId: true,
+      status: true,
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    companyId,
+    title: row.title,
+    code: row.code,
+    jobFamilyId: row.jobFamilyId,
+    jobLevelId: row.jobLevelId,
+    parentJobId: row.parentJobId,
+    status: row.status,
+    validFrom: null,
+    validTo: null,
+  }));
+};
+
 /**
  * Payload مستقل برای ذخیره در جداول Snapshot — بدون وابستگی به خواندن بعدی از جداول زنده.
  */
@@ -62,14 +170,30 @@ export const captureLiveOrgStructureSnapshot = async (
       }),
     ]);
 
+  const resolvedDepartmentViews = await loadDepartmentsFromLiveTableIfEmpty(
+    prisma,
+    companyId,
+    departmentViews,
+  );
+  const resolvedPositionViews = await loadPositionsFromLiveTableIfEmpty(
+    prisma,
+    companyId,
+    positionViews,
+  );
+  const resolvedJobViews = await loadJobsFromLiveTableIfEmpty(
+    prisma,
+    companyId,
+    jobViews,
+  );
+
   const mergedPositionJobLinks = mergeStructuralAndDerivedPositionJobLinks(
     structuralLinks,
     derivedLinks,
   );
 
-  const departmentIds = departmentViews.map((row) => row.id);
-  const positionIds = positionViews.map((row) => row.id);
-  const jobIds = jobViews.map((row) => row.id);
+  const departmentIds = resolvedDepartmentViews.map((row) => row.id);
+  const positionIds = resolvedPositionViews.map((row) => row.id);
+  const jobIds = resolvedJobViews.map((row) => row.id);
 
   const [liveDepartments, liveJobs, orgLevels, jobFamilies, jobLevels, facetsOnDate] =
     await Promise.all([
@@ -149,8 +273,8 @@ export const captureLiveOrgStructureSnapshot = async (
   const jobFamilyById = new Map(jobFamilies.map((row) => [row.id, row]));
   const jobLevelById = new Map(jobLevels.map((row) => [row.id, row]));
 
-  const positionTitleById = new Map(positionViews.map((row) => [row.id, row.title]));
-  const jobTitleById = new Map(jobViews.map((row) => [row.id, row.title]));
+  const positionTitleById = new Map(resolvedPositionViews.map((row) => [row.id, row.title]));
+  const jobTitleById = new Map(resolvedJobViews.map((row) => [row.id, row.title]));
 
   return {
     captureAsOfDate,
@@ -162,7 +286,7 @@ export const captureLiveOrgStructureSnapshot = async (
       description: row.description,
       isActive: row.isActive,
     })),
-    departments: departmentViews.map((row) => {
+    departments: resolvedDepartmentViews.map((row) => {
       const live = liveDeptById.get(row.id) ?? {};
       return {
         entityId: row.id,
@@ -187,7 +311,7 @@ export const captureLiveOrgStructureSnapshot = async (
         status: row.status,
       };
     }),
-    positions: positionViews.map((row) => ({
+    positions: resolvedPositionViews.map((row) => ({
       entityId: row.id,
       departmentEntityId: row.departmentId,
       departmentName: row.department?.name ?? null,
@@ -239,7 +363,7 @@ export const captureLiveOrgStructureSnapshot = async (
       rank: row.rank,
       description: row.description,
     })),
-    jobs: jobViews.map((row) => {
+    jobs: resolvedJobViews.map((row) => {
       const live = liveJobById.get(row.id) ?? {};
       const family = live.jobFamilyId ? jobFamilyById.get(live.jobFamilyId) : null;
       const level = live.jobLevelId ? jobLevelById.get(live.jobLevelId) : null;
@@ -268,6 +392,16 @@ export const captureLiveOrgStructureSnapshot = async (
       employeeCountAtCapture: link.employeeCount ?? 0,
     })),
     ...(await captureLiveEmployeeAssignmentsSnapshot(prisma, { companyId })),
+  };
+};
+
+/** Capture ساختار عملیاتی بدون انتساب کارمند — برای بذر/تعمیر snapshot پیش‌نویس. */
+export const captureLiveStructureWithoutAssignments = async (prisma, { companyId, asOfDate }) => {
+  const payload = await captureLiveOrgStructureSnapshot(prisma, { companyId, asOfDate });
+  return {
+    ...payload,
+    employeePositionAssignments: [],
+    employeeJobAssignments: [],
   };
 };
 

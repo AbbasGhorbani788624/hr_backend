@@ -132,6 +132,17 @@ export default async function personBasicRoutes(fastify) {
     controller.updateBasic,
   );
 
+  fastify.get(
+    "/resume/download",
+    {
+      schema: {
+        querystring: noQuery,
+      },
+      preHandler: fastify.authenticate,
+    },
+    controller.downloadResume,
+  );
+
   fastify.post(
     "/resume",
     {

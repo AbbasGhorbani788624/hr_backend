@@ -30,6 +30,9 @@ const companySelect = {
   vision: true,
   kpi: true,
   description: true,
+  homeAlignmentPersonPercent: true,
+  homeAlignmentUnitPercent: true,
+  homeAlignmentOrganizationPercent: true,
   createdAt: true,
   updatedAt: true,
 };
@@ -183,8 +186,41 @@ const recordFailedCompanyOperation = async (
   );
 };
 
+const clampPercent = (value, fieldName) => {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 100) {
+    throw createError(
+      `${fieldName} باید بین ۰ تا ۱۰۰ باشد`,
+      400,
+      "INVALID_HOME_ALIGNMENT_PERCENT",
+    );
+  }
+  return Math.round(n);
+};
+
+const homeAlignmentFields = [
+  "homeAlignmentPersonPercent",
+  "homeAlignmentUnitPercent",
+  "homeAlignmentOrganizationPercent",
+];
+
 const normalizeCompanyData = (input) => {
   const data = {};
+
+  let homeAlignmentTouched = false;
+  for (const field of homeAlignmentFields) {
+    if (!Object.prototype.hasOwnProperty.call(input, field)) {
+      continue;
+    }
+    data[field] = clampPercent(input[field], field);
+    homeAlignmentTouched = true;
+  }
+  if (homeAlignmentTouched) {
+    data._markHomeManagementIndicatorsConfigured = true;
+  }
 
   for (const field of companyTextFields) {
     if (!Object.prototype.hasOwnProperty.call(input, field)) {
@@ -525,6 +561,10 @@ export const updateCompany = async (
   let companyName;
   try {
     const data = normalizeCompanyData(companyInput);
+    const markHomeIndicatorsConfigured = Boolean(
+      data._markHomeManagementIndicatorsConfigured,
+    );
+    delete data._markHomeManagementIndicatorsConfigured;
     companyName = data.name;
 
     return await fastify.prisma.$transaction(async (tx) => {
@@ -546,6 +586,14 @@ export const updateCompany = async (
         data,
         select: companySelect,
       });
+
+      if (markHomeIndicatorsConfigured) {
+        await tx.$executeRaw`
+          UPDATE companies
+          SET home_management_indicators_configured = true
+          WHERE id = ${companyId}::uuid
+        `;
+      }
 
       await writeAuditEvent(tx, {
         companyId,

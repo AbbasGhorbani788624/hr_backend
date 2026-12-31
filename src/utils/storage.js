@@ -4,6 +4,8 @@ import { createWriteStream } from "fs";
 import path from "path";
 import crypto from "crypto";
 import { pipeline } from "stream/promises";
+import { assertSafeUploadKey } from "./fileIntegrity.js";
+import { buildResumeStorageRelativeKey } from "../modules/person-profile/resume-storage-path.service.js";
 
 const uploadDir = path.join(process.cwd(), "uploads");
 
@@ -287,28 +289,46 @@ export const deleteUploadByKey = async (key) => {
   if (!key) {
     return;
   }
-  const filepath = path.join(uploadDir, ...key.split("/"));
+  const filepath = assertSafeUploadKey(key);
   await fs.rm(filepath, { force: true });
 };
 
-export const savePersonResumeFile = async (file, { userId }) => {
-  if (!userId) {
-    throw new Error("userId is required for resume upload");
-  }
+/**
+ * @param {import("@fastify/multipart").MultipartFile} file
+ * @param {{
+ *   companyId: string;
+ *   companyName: string;
+ *   firstName?: string | null;
+ *   lastName?: string | null;
+ *   employeeCode: string | null;
+ * }} storageContext
+ */
+export const saveEmployeeResumeFile = async (file, storageContext) => {
   if (!ALLOWED_RESUME_MIME_TYPES.includes(file.mimetype)) {
-    const error = new Error(
-      "فقط فایل PDF یا Word برای رزومه مجاز است",
-    );
+    const error = new Error("فقط فایل PDF یا Word برای رزومه مجاز است");
     error.code = "UNSUPPORTED_RESUME_TYPE";
     throw error;
   }
 
-  const directory = path.join(uploadDir, "users", userId, "resume");
+  const rawExt = path.extname(file.filename || "").toLowerCase();
+  const relativeKey = buildResumeStorageRelativeKey({
+    companyId: storageContext.companyId,
+    companyName: storageContext.companyName,
+    firstName: storageContext.firstName,
+    lastName: storageContext.lastName,
+    employeeCode: storageContext.employeeCode ?? "",
+    extension: rawExt,
+    mimetype: file.mimetype,
+  });
+
+  const finalPath = assertSafeUploadKey(relativeKey);
+  const directory = path.dirname(finalPath);
   await fs.mkdir(directory, { recursive: true });
 
-  const ext = path.extname(file.filename || "").toLowerCase() || ".pdf";
-  const filename = `${crypto.randomUUID()}${ext}`;
-  const filepath = path.join(directory, filename);
+  const stagingPath = path.join(
+    directory,
+    `.resume-upload-${crypto.randomUUID()}.part`,
+  );
 
   let totalSize = 0;
   const sizeLimitStream = async function* () {
@@ -324,25 +344,42 @@ export const savePersonResumeFile = async (file, { userId }) => {
   };
 
   try {
-    await pipeline(sizeLimitStream(), createWriteStream(filepath));
+    await pipeline(sizeLimitStream(), createWriteStream(stagingPath));
   } catch (error) {
-    await fs.rm(filepath, { force: true });
+    await fs.rm(stagingPath, { force: true });
     throw error;
   }
 
   if (file.file.truncated) {
-    await fs.rm(filepath, { force: true });
+    await fs.rm(stagingPath, { force: true });
     const error = new Error("حجم رزومه نباید بیشتر از ۵ مگابایت باشد");
     error.code = "FILE_TOO_LARGE";
     throw error;
   }
 
-  const key = path.relative(uploadDir, filepath).split(path.sep).join("/");
   return {
-    key,
-    url: `/uploads/${key}`,
+    key: relativeKey,
+    stagingPath,
     size: totalSize,
     mimeType: file.mimetype,
-    originalFilename: file.filename ?? filename,
+    originalFilename: file.filename ?? `resume${rawExt || ".pdf"}`,
   };
+};
+
+/**
+ * @param {{ key: string; stagingPath: string }} staged
+ */
+export const commitEmployeeResumeFile = async (staged) => {
+  const finalPath = assertSafeUploadKey(staged.key);
+  await fs.rename(staged.stagingPath, finalPath);
+};
+
+/**
+ * @param {{ stagingPath?: string }} staged
+ */
+export const abortEmployeeResumeFile = async (staged) => {
+  if (!staged?.stagingPath) {
+    return;
+  }
+  await fs.rm(staged.stagingPath, { force: true });
 };

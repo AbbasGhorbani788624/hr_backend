@@ -614,6 +614,11 @@ model Company {
   vision                 String?       @db.Text
   kpi                    String?       @db.Text
   description            String?       @db.Text
+  /// شاخص‌های نمایشی داشبورد خانه (۰–۱۰۰) — توسط سوپرادمین تنظیم می‌شود.
+  homeAlignmentPersonPercent              Int     @default(0) @map("home_alignment_person_percent")
+  homeAlignmentUnitPercent                Int     @default(0) @map("home_alignment_unit_percent")
+  homeAlignmentOrganizationPercent        Int     @default(0) @map("home_alignment_organization_percent")
+  homeManagementIndicatorsConfigured      Boolean @default(false) @map("home_management_indicators_configured")
   createdAt              DateTime      @default(now()) @map("created_at")
   updatedAt              DateTime      @updatedAt @map("updated_at")
 

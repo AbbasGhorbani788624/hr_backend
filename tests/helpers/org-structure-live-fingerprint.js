@@ -51,7 +51,7 @@ export const captureLiveStructuralFingerprint = async (prisma, companyId) => {
     }),
     prisma.companyCodeSequence.findMany({
       where: { companyId },
-      select: { sequenceKey: true, lastValue: true },
+      select: { sequenceKey: true, lastNumber: true },
       orderBy: { sequenceKey: "asc" },
     }),
     prisma.positionJobRequirement.findMany({

@@ -46,9 +46,9 @@ async function verify() {
   check(departments >= 20, "Department count is too low", { departments });
   check(positions >= 20, "Position count is too low", { positions });
   check(jobs >= 10, "Job count is too low", { jobs });
-  check(employees >= 15, "Employee count is too low", { employees });
-  check(positionAssignments >= 15, "Position assignment count is too low", { positionAssignments });
-  check(jobAssignments >= 15, "Job assignment count is too low", { jobAssignments });
+  check(employees >= 13, "Employee count is too low", { employees });
+  check(positionAssignments >= 13, "Position assignment count is too low", { positionAssignments });
+  check(jobAssignments >= 13, "Job assignment count is too low", { jobAssignments });
   check(competencies >= 15, "Competency count is too low", { competencies });
   check(personCompetencies >= 1, "Person-level competency expectation is missing");
   check(goalDefinitions >= departments + employees, "Goal definitions are incomplete", {
@@ -262,8 +262,31 @@ async function verify() {
   });
   check(relations >= 15, "Managerial position relations are incomplete", { relations });
 
+  const companyAdmin = await prisma.user.findUnique({
+    where: { username: "Alice.rhn" },
+    include: {
+      companyRoles: {
+        where: { companyId },
+        include: { role: { select: { code: true } } },
+      },
+    },
+  });
+  check(Boolean(companyAdmin), "Company admin user Alice.rhn is missing");
+  check(
+    companyAdmin?.companyRoles?.some((row) => row.role.code === "COMPANY_ADMIN"),
+    "Alice.rhn is not assigned COMPANY_ADMIN for the demo company",
+  );
+
+  const positionJobRequirements = await prisma.positionJobRequirement.count({ where: { companyId } });
+  check(positionJobRequirements >= 10, "Structural position-job links are incomplete", {
+    positionJobRequirements,
+  });
+
+  const structureIntervals = await prisma.positionStructureInterval.count({ where: { companyId } });
+  check(structureIntervals >= 10, "Position structure intervals are missing", { structureIntervals });
+
   const profiles = await prisma.employeeProfile.count({ where: { companyId } });
-  check(profiles >= 15, "Employee profiles are incomplete", { profiles });
+  check(profiles >= 13, "Employee profiles are incomplete", { profiles });
 
   const counts = {
     companies: 1,

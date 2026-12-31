@@ -24,6 +24,16 @@ import {
   mapPositionRowToContent,
   requireEditableDraftVersion,
 } from "./org-structure-version-draft.util.js";
+import {
+  insertSnapshotJobFamilies,
+  insertSnapshotJobLevels,
+  insertSnapshotOrgLevels,
+  loadLiveJobFamiliesForSnapshot,
+  loadLiveJobLevelsForSnapshot,
+  loadLiveOrgLevelsForSnapshot,
+} from "./draft-org-level-seed.js";
+import { captureLiveStructureWithoutAssignments } from "./live-structure-snapshot.capture.js";
+import { appendOrgStructureSnapshotPartial } from "./snapshot-persist.js";
 import { getOrgStructureVersionContent } from "./org-structure-version.service.js";
 import {
   assertDraftJobDeletable,
@@ -34,6 +44,12 @@ import {
   assertNoDraftJobFamilyHierarchyCycle,
   assertNoDraftJobHierarchyCycle,
 } from "./org-structure-version-draft-job.validation.js";
+import {
+  applyDraftDepartmentDeactivation,
+  assertDraftJobDeactivatable,
+  assertDraftJobParentChainActive,
+  assertDraftPositionDeactivatable,
+} from "./org-structure-version-draft-deactivation.validation.js";
 
 const auditDraftMutation = async (
   tx,
@@ -403,6 +419,10 @@ export const updateDraftDepartment = async (
       });
     }
 
+    if (input.status === "INACTIVE" && current.status !== "INACTIVE") {
+      await applyDraftDepartmentDeactivation(tx, { companyId, versionId, entityId });
+    }
+
     const data = {
       ...(input.name !== undefined ? { name: normalizeText(input.name) } : {}),
       ...(input.code !== undefined ? { code } : {}),
@@ -632,6 +652,10 @@ export const updateDraftPosition = async (
       }
     }
 
+    if (input.status === "INACTIVE" && current.status !== "INACTIVE") {
+      await assertDraftPositionDeactivatable(tx, { companyId, versionId, entityId });
+    }
+
     const data = {
       ...(input.title !== undefined ? { title: normalizeText(input.title) } : {}),
       ...(input.positionCode !== undefined ? { positionCode } : {}),
@@ -804,6 +828,214 @@ export const replaceDraftPositionRelations = async (
     };
   });
 
+const emptySnapshotPayload = () => ({
+  orgLevels: [],
+  departments: [],
+  positions: [],
+  positionRelations: [],
+  jobFamilies: [],
+  jobLevels: [],
+  jobs: [],
+  positionJobLinks: [],
+  employeePositionAssignments: [],
+  employeeJobAssignments: [],
+});
+
+const repairDraftStructureFromLiveIfMissing = async (tx, { companyId, versionId }) => {
+  const version = await tx.orgStructureVersion.findFirst({
+    where: { id: versionId, companyId },
+    select: { captureAsOfDate: true, source: true },
+  });
+  if (!version) {
+    return;
+  }
+
+  const departmentCount = await tx.orgStructureVersionDepartment.count({
+    where: { companyId, versionId },
+  });
+  const positionCount = await tx.orgStructureVersionPosition.count({
+    where: { companyId, versionId },
+  });
+  const jobCount = await tx.orgStructureVersionJob.count({
+    where: { companyId, versionId },
+  });
+  const structureMissing =
+    departmentCount === 0 && positionCount === 0 && jobCount === 0;
+  if (!structureMissing) {
+    return;
+  }
+
+  const [positionRelationCount, positionAssignmentCount, jobAssignmentCount] =
+    await Promise.all([
+      tx.orgStructureVersionPositionRelation.count({ where: { companyId, versionId } }),
+      tx.orgStructureVersionEmployeePositionAssignment.count({
+        where: { companyId, versionId },
+      }),
+      tx.orgStructureVersionEmployeeJobAssignment.count({
+        where: { companyId, versionId },
+      }),
+    ]);
+
+  const shouldRepairFromLive =
+    version.source === "LIVE_STRUCTURE" ||
+    positionRelationCount > 0 ||
+    positionAssignmentCount > 0 ||
+    jobAssignmentCount > 0;
+
+  if (!shouldRepairFromLive) {
+    return;
+  }
+
+  const captured = await captureLiveStructureWithoutAssignments(tx, {
+    companyId,
+    asOfDate: version.captureAsOfDate ?? new Date(),
+  });
+  const base = emptySnapshotPayload();
+
+  if (captured.departments.length > 0) {
+    await appendOrgStructureSnapshotPartial(tx, {
+      companyId,
+      versionId,
+      payload: { ...base, departments: captured.departments },
+    });
+  }
+  if (captured.positions.length > 0) {
+    await appendOrgStructureSnapshotPartial(tx, {
+      companyId,
+      versionId,
+      payload: { ...base, positions: captured.positions },
+    });
+  }
+  if (captured.positionRelations.length > 0) {
+    await appendOrgStructureSnapshotPartial(tx, {
+      companyId,
+      versionId,
+      payload: { ...base, positionRelations: captured.positionRelations },
+    });
+  }
+  if (captured.jobs.length > 0) {
+    await appendOrgStructureSnapshotPartial(tx, {
+      companyId,
+      versionId,
+      payload: { ...base, jobs: captured.jobs },
+    });
+  }
+  if (captured.positionJobLinks.length > 0) {
+    await appendOrgStructureSnapshotPartial(tx, {
+      companyId,
+      versionId,
+      payload: { ...base, positionJobLinks: captured.positionJobLinks },
+    });
+  }
+};
+
+/** در BLANK، ردیف‌های کاتالوگ که entityIdشان همان Live است (کپی اشتباه قبلی) حذف می‌شوند. */
+const purgeLiveCopiedCatalogFromBlankDraft = async (tx, { companyId, versionId }) => {
+  const version = await tx.orgStructureVersion.findFirst({
+    where: { id: versionId, companyId },
+    select: { source: true },
+  });
+  if (!version || version.source !== "BLANK") {
+    return;
+  }
+
+  const [liveLevelIds, liveFamilyIds, liveJobLevelIds] = await Promise.all([
+    tx.departmentOrganizationalLevel
+      .findMany({ where: { companyId }, select: { id: true } })
+      .then((rows) => new Set(rows.map((row) => row.id))),
+    tx.jobFamily
+      .findMany({ where: { companyId }, select: { id: true } })
+      .then((rows) => new Set(rows.map((row) => row.id))),
+    tx.jobLevel
+      .findMany({ where: { companyId }, select: { id: true } })
+      .then((rows) => new Set(rows.map((row) => row.id))),
+  ]);
+
+  const [draftLevels, draftFamilies, draftJobLevels] = await Promise.all([
+    tx.orgStructureVersionOrgLevel.findMany({
+      where: { companyId, versionId },
+      select: { id: true, entityId: true },
+    }),
+    tx.orgStructureVersionJobFamily.findMany({
+      where: { companyId, versionId },
+      select: { id: true, entityId: true },
+    }),
+    tx.orgStructureVersionJobLevel.findMany({
+      where: { companyId, versionId },
+      select: { id: true, entityId: true },
+    }),
+  ]);
+
+  const levelIds = draftLevels.filter((row) => liveLevelIds.has(row.entityId)).map((row) => row.id);
+  if (levelIds.length > 0) {
+    await tx.orgStructureVersionOrgLevel.deleteMany({ where: { id: { in: levelIds } } });
+  }
+
+  const familyIds = draftFamilies
+    .filter((row) => liveFamilyIds.has(row.entityId))
+    .map((row) => row.id);
+  if (familyIds.length > 0) {
+    await tx.orgStructureVersionJobFamily.deleteMany({ where: { id: { in: familyIds } } });
+  }
+
+  const jobLevelRowIds = draftJobLevels
+    .filter((row) => liveJobLevelIds.has(row.entityId))
+    .map((row) => row.id);
+  if (jobLevelRowIds.length > 0) {
+    await tx.orgStructureVersionJobLevel.deleteMany({ where: { id: { in: jobLevelRowIds } } });
+  }
+};
+
+const ensureDraftLiveCatalogSeededIfEmpty = async (
+  prisma,
+  { companyId, versionId, actorUserId },
+) => {
+  await prisma.$transaction(async (tx) => {
+    await requireEditableDraftVersion(tx, { companyId, versionId, actorUserId });
+
+    const version = await tx.orgStructureVersion.findFirst({
+      where: { id: versionId, companyId },
+      select: { source: true },
+    });
+    if (!version) {
+      return;
+    }
+
+    const isBlankDraft = version.source === "BLANK";
+
+    if (isBlankDraft) {
+      await purgeLiveCopiedCatalogFromBlankDraft(tx, { companyId, versionId });
+      return;
+    }
+
+    const orgLevelCount = await tx.orgStructureVersionOrgLevel.count({
+      where: { companyId, versionId },
+    });
+    if (orgLevelCount === 0) {
+      const orgLevels = await loadLiveOrgLevelsForSnapshot(tx, companyId);
+      await insertSnapshotOrgLevels(tx, { companyId, versionId, orgLevels });
+    }
+
+    const jobFamilyCount = await tx.orgStructureVersionJobFamily.count({
+      where: { companyId, versionId },
+    });
+    if (jobFamilyCount === 0) {
+      const jobFamilies = await loadLiveJobFamiliesForSnapshot(tx, companyId);
+      await insertSnapshotJobFamilies(tx, { companyId, versionId, jobFamilies });
+    }
+
+    const jobLevelCount = await tx.orgStructureVersionJobLevel.count({
+      where: { companyId, versionId },
+    });
+    if (jobLevelCount === 0) {
+      const jobLevels = await loadLiveJobLevelsForSnapshot(tx, companyId);
+      await insertSnapshotJobLevels(tx, { companyId, versionId, jobLevels });
+    }
+
+    await repairDraftStructureFromLiveIfMissing(tx, { companyId, versionId });
+  });
+};
+
 export const listDraftEditableContent = async (
   prisma,
   { companyId, versionId, actorUserId },
@@ -811,11 +1043,12 @@ export const listDraftEditableContent = async (
   await assertOrgStructureVersionCreate(prisma, actorUserId, companyId);
   const version = await prisma.orgStructureVersion.findFirst({
     where: { id: versionId, companyId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, source: true },
   });
   if (!version) {
     throw createError("نسخه ساختار سازمانی پیدا نشد", 404, "ORG_STRUCTURE_VERSION_NOT_FOUND");
   }
+  await ensureDraftLiveCatalogSeededIfEmpty(prisma, { companyId, versionId, actorUserId });
   return getOrgStructureVersionContent(prisma, { companyId, versionId, actorUserId });
 };
 
@@ -1020,6 +1253,128 @@ export const createDraftJob = async (
     return mapJobRow(row);
   });
 
+export const updateDraftJob = async (
+  prisma,
+  { companyId, versionId, entityId, actorUserId, input },
+) =>
+  prisma.$transaction(async (tx) => {
+    await requireEditableDraftVersion(tx, { companyId, versionId, actorUserId });
+    const current = await tx.orgStructureVersionJob.findFirst({
+      where: { versionId, companyId, entityId },
+    });
+    if (!current) {
+      throw createError("شغل در نسخه پیدا نشد", 404, "DRAFT_JOB_NOT_FOUND");
+    }
+
+    const parentJobEntityId =
+      input.parentJobEntityId !== undefined
+        ? input.parentJobEntityId
+        : current.parentJobEntityId;
+    const nextStatus = input.status !== undefined ? input.status : current.status;
+
+    if (input.parentJobEntityId !== undefined) {
+      await assertDraftJobParentInVersion(tx, {
+        companyId,
+        versionId,
+        jobEntityId: entityId,
+        parentJobEntityId,
+      });
+      await assertNoDraftJobHierarchyCycle(tx, {
+        companyId,
+        versionId,
+        mutate: (jobs) =>
+          jobs.map((row) =>
+            row.entityId === entityId
+              ? { ...row, parentJobEntityId: parentJobEntityId ?? null }
+              : row,
+          ),
+      });
+    }
+
+    if (nextStatus === "ACTIVE" && (input.status === "ACTIVE" || input.parentJobEntityId !== undefined)) {
+      await assertDraftJobParentChainActive(tx, {
+        companyId,
+        versionId,
+        jobEntityId: entityId,
+        parentJobEntityId: parentJobEntityId ?? null,
+      });
+    }
+
+    if (input.status === "INACTIVE" && current.status !== "INACTIVE") {
+      await assertDraftJobDeactivatable(tx, { companyId, versionId, entityId });
+    }
+
+    let jobFamilyName = current.jobFamilyName;
+    let jobLevelName = current.jobLevelName;
+    const jobFamilyEntityId =
+      input.jobFamilyEntityId !== undefined
+        ? input.jobFamilyEntityId
+        : current.jobFamilyEntityId;
+    if (input.jobFamilyEntityId !== undefined) {
+      if (jobFamilyEntityId == null) {
+        jobFamilyName = null;
+      } else {
+        const family = await tx.orgStructureVersionJobFamily.findFirst({
+          where: { versionId, companyId, entityId: jobFamilyEntityId },
+        });
+        if (!family) {
+          throw createError("خانواده شغلی در نسخه پیدا نشد", 400, "DRAFT_JOB_FAMILY_NOT_FOUND");
+        }
+        jobFamilyName = family.name;
+      }
+    }
+
+    const jobLevelEntityId =
+      input.jobLevelEntityId !== undefined ? input.jobLevelEntityId : current.jobLevelEntityId;
+    if (input.jobLevelEntityId !== undefined) {
+      if (jobLevelEntityId == null) {
+        jobLevelName = null;
+      } else {
+        const level = await tx.orgStructureVersionJobLevel.findFirst({
+          where: { versionId, companyId, entityId: jobLevelEntityId },
+        });
+        if (!level) {
+          throw createError("رده شغلی در نسخه پیدا نشد", 400, "DRAFT_JOB_LEVEL_NOT_FOUND");
+        }
+        jobLevelName = level.name;
+      }
+    }
+
+    const data = {
+      ...(input.title !== undefined ? { title: normalizeText(input.title) } : {}),
+      ...(input.code !== undefined ? { code: normalizeNullableText(input.code) } : {}),
+      ...(input.purpose !== undefined ? { purpose: normalizeNullableText(input.purpose) } : {}),
+      ...(input.supplementaryDescription !== undefined
+        ? { supplementaryDescription: normalizeNullableText(input.supplementaryDescription) }
+        : {}),
+      ...(input.qualificationConditions !== undefined
+        ? { qualificationConditions: normalizeNullableText(input.qualificationConditions) }
+        : {}),
+      ...(input.jobFamilyEntityId !== undefined
+        ? { jobFamilyEntityId, jobFamilyName }
+        : {}),
+      ...(input.jobLevelEntityId !== undefined ? { jobLevelEntityId, jobLevelName } : {}),
+      ...(input.parentJobEntityId !== undefined ? { parentJobEntityId } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    };
+
+    const updated = await tx.orgStructureVersionJob.update({
+      where: { id: current.id },
+      data,
+    });
+
+    await auditDraftMutation(tx, {
+      companyId,
+      userId: actorUserId,
+      action: "ORG_STRUCTURE_VERSION_DRAFT_JOB_UPDATED",
+      versionId,
+      entityId,
+      newValues: data,
+    });
+
+    return mapJobRow(updated);
+  });
+
 export const upsertDraftPositionJobLink = async (
   prisma,
   { companyId, versionId, actorUserId, positionEntityId, jobEntityId, validFrom, validTo },
@@ -1180,6 +1535,170 @@ export const deleteDraftJob = async (
       versionId,
       entityId,
       oldValues: { title: current.title, code: current.code },
+    });
+    return { deleted: true, entityId };
+  });
+
+const findAvailableDraftOrgLevelRank = async (tx, { companyId, versionId, preferredRank }) => {
+  let rank = preferredRank;
+  while (
+    await tx.orgStructureVersionOrgLevel.findFirst({
+      where: { companyId, versionId, rank },
+      select: { id: true },
+    })
+  ) {
+    rank += 1;
+  }
+  return rank;
+};
+
+const mapDraftOrgLevelRow = (row) => ({
+  entityId: row.entityId,
+  id: row.entityId,
+  name: row.name,
+  code: row.code,
+  rank: row.rank,
+  description: row.description,
+  isActive: row.isActive,
+});
+
+export const createDraftOrgLevel = async (
+  prisma,
+  { companyId, versionId, actorUserId, input },
+) =>
+  prisma.$transaction(async (tx) => {
+    await requireEditableDraftVersion(tx, { companyId, versionId, actorUserId });
+    const name = normalizeText(input.name);
+    if (!name) {
+      throw createError("نام رده سازمانی الزامی است", 400, "INVALID_LEVEL_NAME");
+    }
+    const preferredRank = Number(input.rank);
+    if (!Number.isInteger(preferredRank) || preferredRank < 1) {
+      throw createError("رتبه رده سازمانی باید عدد صحیح مثبت باشد", 400, "INVALID_LEVEL_RANK");
+    }
+    const rank = await findAvailableDraftOrgLevelRank(tx, {
+      companyId,
+      versionId,
+      preferredRank,
+    });
+    const entityId = randomUUID();
+    const code = await allocateDraftVersionCode(tx, {
+      companyId,
+      versionId,
+      sequenceKey: "OL",
+    });
+    const row = await tx.orgStructureVersionOrgLevel.create({
+      data: {
+        id: randomUUID(),
+        versionId,
+        companyId,
+        entityId,
+        name,
+        code,
+        rank,
+        description: normalizeNullableText(input.description),
+        isActive: true,
+      },
+    });
+    await auditDraftMutation(tx, {
+      companyId,
+      userId: actorUserId,
+      action: "ORG_STRUCTURE_VERSION_DRAFT_ORG_LEVEL_CREATED",
+      versionId,
+      entityId,
+      newValues: { name: row.name, rank: row.rank },
+    });
+    return mapDraftOrgLevelRow(row);
+  });
+
+export const updateDraftOrgLevel = async (
+  prisma,
+  { companyId, versionId, entityId, actorUserId, input },
+) =>
+  prisma.$transaction(async (tx) => {
+    await requireEditableDraftVersion(tx, { companyId, versionId, actorUserId });
+    const current = await tx.orgStructureVersionOrgLevel.findFirst({
+      where: { versionId, companyId, entityId },
+    });
+    if (!current) {
+      throw createError("رده سازمانی در Snapshot نسخه پیدا نشد", 404, "DRAFT_ORG_LEVEL_NOT_FOUND");
+    }
+    const data = {};
+    if (input.name !== undefined) {
+      const name = normalizeText(input.name);
+      if (!name) {
+        throw createError("نام رده سازمانی الزامی است", 400, "INVALID_LEVEL_NAME");
+      }
+      data.name = name;
+    }
+    if (input.rank !== undefined) {
+      const rank = Number(input.rank);
+      if (!Number.isInteger(rank) || rank < 1) {
+        throw createError("رتبه رده سازمانی باید عدد صحیح مثبت باشد", 400, "INVALID_LEVEL_RANK");
+      }
+      const rankTaken = await tx.orgStructureVersionOrgLevel.findFirst({
+        where: { companyId, versionId, rank, NOT: { entityId } },
+        select: { id: true },
+      });
+      if (rankTaken) {
+        throw createError(
+          "این رتبه در نسخه قبلاً استفاده شده است",
+          409,
+          "DRAFT_ORG_LEVEL_RANK_DUPLICATE",
+        );
+      }
+      data.rank = rank;
+    }
+    const row = await tx.orgStructureVersionOrgLevel.update({
+      where: { id: current.id },
+      data,
+    });
+    await auditDraftMutation(tx, {
+      companyId,
+      userId: actorUserId,
+      action: "ORG_STRUCTURE_VERSION_DRAFT_ORG_LEVEL_UPDATED",
+      versionId,
+      entityId,
+      newValues: data,
+    });
+    return mapDraftOrgLevelRow(row);
+  });
+
+export const deleteDraftOrgLevel = async (
+  prisma,
+  { companyId, versionId, entityId, actorUserId },
+) =>
+  prisma.$transaction(async (tx) => {
+    await requireEditableDraftVersion(tx, { companyId, versionId, actorUserId });
+    const current = await tx.orgStructureVersionOrgLevel.findFirst({
+      where: { versionId, companyId, entityId },
+    });
+    if (!current) {
+      throw createError("رده سازمانی در Snapshot نسخه پیدا نشد", 404, "DRAFT_ORG_LEVEL_NOT_FOUND");
+    }
+    const inUse = await tx.orgStructureVersionDepartment.findFirst({
+      where: {
+        versionId,
+        companyId,
+        organizationalLevelEntityId: entityId,
+      },
+      select: { entityId: true, name: true },
+    });
+    if (inUse) {
+      throw createError(
+        `این رده در واحد «${inUse.name}» استفاده شده و قابل حذف نیست`,
+        409,
+        "DRAFT_ORG_LEVEL_IN_USE",
+      );
+    }
+    await tx.orgStructureVersionOrgLevel.delete({ where: { id: current.id } });
+    await auditDraftMutation(tx, {
+      companyId,
+      userId: actorUserId,
+      action: "ORG_STRUCTURE_VERSION_DRAFT_ORG_LEVEL_DELETED",
+      versionId,
+      entityId,
+      oldValues: { name: current.name },
     });
     return { deleted: true, entityId };
   });

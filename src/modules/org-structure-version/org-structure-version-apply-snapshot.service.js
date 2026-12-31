@@ -246,12 +246,54 @@ const applyJobs = async (tx, companyId, content, effectiveFrom) => {
   }
 };
 
-const applyDepartmentsPass = async (
+const departmentSnapshotRowData = (row) => ({
+  name: row.name,
+  code: row.code ?? null,
+  description: row.description ?? null,
+  mission: row.mission ?? null,
+  process: row.process ?? null,
+  supplementaryDescription: row.supplementaryDescription ?? null,
+  parentId: row.parentEntityId ?? null,
+  organizationalLevelId: row.organizationalLevelEntityId ?? null,
+  unitRole: row.unitRole ?? null,
+  isSalesUnit: row.isSalesUnit === true,
+  status: row.status,
+});
+
+/** واحدها برای FK پست‌ها — بدون مدیر و بدون sync interval (یک rollover پس از اعمال پست‌ها). */
+const applyDepartmentsStructureRows = async (tx, companyId, content) => {
+  const ordered = topologicalSort(content.departments, {
+    idKey: "entityId",
+    parentKey: "parentEntityId",
+  });
+
+  for (const row of ordered) {
+    const data = departmentSnapshotRowData(row);
+    const existing = await tx.department.findFirst({
+      where: { id: row.entityId, companyId },
+      select: { id: true },
+    });
+    if (existing) {
+      await tx.department.update({ where: { id: row.entityId }, data });
+    } else {
+      await tx.department.create({
+        data: {
+          id: row.entityId,
+          companyId,
+          managerPositionId: null,
+          ...data,
+        },
+      });
+    }
+  }
+};
+
+/** مدیر واحد + یک sync interval نهایی؛ غیرفعال‌سازی یتیم‌ها. */
+const applyDepartmentsManagersAndIntervals = async (
   tx,
   companyId,
   content,
   effectiveFrom,
-  { includeManager },
 ) => {
   const snapIds = new Set(content.departments.map((row) => row.entityId));
   const ordered = topologicalSort(content.departments, {
@@ -260,62 +302,41 @@ const applyDepartmentsPass = async (
   });
 
   for (const row of ordered) {
-    const data = {
-      name: row.name,
-      code: row.code ?? null,
-      description: row.description ?? null,
-      mission: row.mission ?? null,
-      process: row.process ?? null,
-      supplementaryDescription: row.supplementaryDescription ?? null,
-      parentId: row.parentEntityId ?? null,
-      organizationalLevelId: row.organizationalLevelEntityId ?? null,
-      unitRole: row.unitRole ?? null,
-      isSalesUnit: row.isSalesUnit === true,
-      status: row.status,
-    };
-    if (includeManager) {
-      data.managerPositionId = row.managerPositionEntityId ?? null;
-    }
-
-    const existing = await tx.department.findFirst({
+    await tx.department.update({
+      where: { id: row.entityId },
+      data: {
+        managerPositionId: row.managerPositionEntityId ?? null,
+      },
+    });
+    const department = await tx.department.findFirst({
       where: { id: row.entityId, companyId },
-      select: { id: true },
     });
-    const department = existing
-      ? await tx.department.update({ where: { id: row.entityId }, data })
-      : await tx.department.create({
-          data: {
-            id: row.entityId,
-            companyId,
-            managerPositionId: includeManager ? data.managerPositionId : null,
-            ...data,
-          },
-        });
-    await syncDepartmentStructureInterval(tx, {
-      companyId,
-      department,
-      effectiveFrom,
-    });
+    if (department) {
+      await syncDepartmentStructureInterval(tx, {
+        companyId,
+        department,
+        effectiveFrom,
+      });
+    }
   }
 
-  if (includeManager) {
-    const live = await tx.department.findMany({
-      where: { companyId, status: "ACTIVE" },
-      select: { id: true },
-    });
-    for (const row of live) {
-      if (!snapIds.has(row.id)) {
-        const updated = await tx.department.update({
-          where: { id: row.id },
-          data: { status: "INACTIVE", managerPositionId: null },
-        });
-        await syncDepartmentStructureInterval(tx, {
-          companyId,
-          department: updated,
-          effectiveFrom,
-        });
-      }
+  const live = await tx.department.findMany({
+    where: { companyId, status: "ACTIVE" },
+    select: { id: true },
+  });
+  for (const row of live) {
+    if (snapIds.has(row.id)) {
+      continue;
     }
+    const updated = await tx.department.update({
+      where: { id: row.id },
+      data: { status: "INACTIVE", managerPositionId: null },
+    });
+    await syncDepartmentStructureInterval(tx, {
+      companyId,
+      department: updated,
+      effectiveFrom,
+    });
   }
 };
 
@@ -608,9 +629,9 @@ export const applyOrgStructureSnapshotToLive = async (
   await applyJobFamilies(tx, companyId, content, eff);
   await applyJobLevels(tx, companyId, content, eff);
   await applyJobs(tx, companyId, content, eff);
-  await applyDepartmentsPass(tx, companyId, content, eff, { includeManager: false });
+  await applyDepartmentsStructureRows(tx, companyId, content);
   await applyPositions(tx, companyId, content, eff);
-  await applyDepartmentsPass(tx, companyId, content, eff, { includeManager: true });
+  await applyDepartmentsManagersAndIntervals(tx, companyId, content, eff);
   await applyPositionRelations(tx, companyId, content, eff);
   const positionJobLinksApply = await applySnapshotPositionJobLinksToLive(
     tx,

@@ -4,8 +4,37 @@ import path from "path";
 
 const uploadDir = path.join(process.cwd(), "uploads");
 
-export const resolveUploadKeyToPath = (key) =>
-  path.join(uploadDir, ...key.split("/"));
+export const getUploadRootDir = () => uploadDir;
+
+/**
+ * @param {string} key Relative path under uploads/ (forward slashes).
+ * @returns {string} Absolute filesystem path.
+ */
+export const assertSafeUploadKey = (key) => {
+  if (typeof key !== "string" || !key.trim()) {
+    throw new Error("Invalid upload key");
+  }
+
+  const normalized = key.replace(/\\/g, "/").trim();
+  if (normalized.includes("..") || normalized.startsWith("/")) {
+    throw new Error("Invalid upload key");
+  }
+
+  const segments = normalized.split("/").filter(Boolean);
+  if (segments.length === 0) {
+    throw new Error("Invalid upload key");
+  }
+
+  const absolute = path.resolve(uploadDir, ...segments);
+  const root = path.resolve(uploadDir);
+  if (absolute !== root && !absolute.startsWith(`${root}${path.sep}`)) {
+    throw new Error("Invalid upload key");
+  }
+
+  return absolute;
+};
+
+export const resolveUploadKeyToPath = (key) => assertSafeUploadKey(key);
 
 export const hashFileSha256 = async (filePath) => {
   const hash = createHash("sha256");

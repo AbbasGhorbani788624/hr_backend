@@ -1,9 +1,16 @@
 import { createError } from "../../errors/error.js";
 import { formatDate, parseDate } from "../../utils/dates.js";
 import {
+  abortEmployeeResumeFile,
+  commitEmployeeResumeFile,
   deleteUploadByKey,
-  savePersonResumeFile,
+  saveEmployeeResumeFile,
 } from "../../utils/storage.js";
+import { sendResumeFileKeyAsDownload } from "./resume-download.service.js";
+import {
+  SELF_RESUME_DOWNLOAD_API_PATH,
+  toResumeFileResponse,
+} from "./resume-storage-path.service.js";
 import {
   normalizeEmail,
   normalizeNullableText,
@@ -94,12 +101,10 @@ const toResponse = (person, employee) => ({
   birthDate: formatDate(person.birthDate),
   phone: person.phone,
   description: person.description,
-  resumeFile: person.resumeFileKey
-    ? {
-        url: `/uploads/${person.resumeFileKey}`,
-        key: person.resumeFileKey,
-      }
-    : null,
+  resumeFile: toResumeFileResponse(
+    person.resumeFileKey,
+    SELF_RESUME_DOWNLOAD_API_PATH,
+  ),
 
   employeeCode: employee.employeeCode,
   employmentType: employee.employmentType,
@@ -363,7 +368,49 @@ export const getPersonBasicProfile = async (fastify, userId) => {
   return toResponse(employee.person, employee);
 };
 
+const loadResumeStorageContextForUser = async (prisma, userId) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      company: {
+        is: {
+          isActive: true,
+        },
+      },
+      person: {
+        user: {
+          id: userId,
+        },
+      },
+    },
+    select: {
+      employeeCode: true,
+      company: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+      person: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+        },
+      },
+    },
+  });
+
+  if (!employee) {
+    throw createError("اطلاعات کارمند پیدا نشد", 404, "EMPLOYEE_NOT_FOUND");
+  }
+
+  return employee;
+};
+
 const mapResumeUploadError = (error) => {
+  if (error.statusCode) {
+    throw error;
+  }
   if (error.code === "FILE_TOO_LARGE") {
     throw createError(
       "حجم رزومه نباید بیشتر از ۵ مگابایت باشد",
@@ -381,44 +428,83 @@ const mapResumeUploadError = (error) => {
   throw error;
 };
 
-export const uploadPersonResume = async (fastify, userId, file) => {
+export const uploadPersonResume = async (
+  fastify,
+  userId,
+  file,
+  { downloadApiPath = SELF_RESUME_DOWNLOAD_API_PATH } = {},
+) => {
   if (!file) {
     throw createError("فایل رزومه ارسال نشده است", 400, "RESUME_FILE_REQUIRED");
   }
 
+  /** @type {{ key: string; stagingPath: string } | null} */
+  let stagedUpload = null;
+
   try {
-    const saved = await savePersonResumeFile(file, { userId });
-    const context = await getAuthenticatedEmployee(fastify.prisma, userId);
+    const employee = await loadResumeStorageContextForUser(
+      fastify.prisma,
+      userId,
+    );
+
+    const saved = await saveEmployeeResumeFile(file, {
+      companyId: employee.company.id,
+      companyName: employee.company.name,
+      firstName: employee.person.firstName,
+      lastName: employee.person.lastName,
+      employeeCode: employee.employeeCode,
+    });
+    stagedUpload = saved;
 
     const person = await fastify.prisma.person.findUnique({
-      where: { id: context.personId },
+      where: { id: employee.person.id },
       select: { resumeFileKey: true },
     });
 
-    if (person?.resumeFileKey) {
-      await deleteUploadByKey(person.resumeFileKey);
-    }
+    const previousKey = person?.resumeFileKey ?? null;
 
     await fastify.prisma.person.update({
-      where: { id: context.personId },
+      where: { id: employee.person.id },
       data: {
         resumeFileKey: saved.key,
         resume: null,
       },
     });
 
+    await commitEmployeeResumeFile(saved);
+    stagedUpload = null;
+
+    if (previousKey && previousKey !== saved.key) {
+      await deleteUploadByKey(previousKey);
+    }
+
     return {
       resumeFile: {
-        url: saved.url,
-        key: saved.key,
+        ...toResumeFileResponse(saved.key, downloadApiPath),
         originalFilename: saved.originalFilename,
         mimeType: saved.mimeType,
         size: saved.size,
       },
     };
   } catch (error) {
+    if (stagedUpload) {
+      await abortEmployeeResumeFile(stagedUpload);
+    }
     mapResumeUploadError(error);
   }
+};
+
+export const streamPersonResumeDownload = async (fastify, userId, reply) => {
+  const employee = await loadResumeStorageContextForUser(
+    fastify.prisma,
+    userId,
+  );
+  const person = await fastify.prisma.person.findUnique({
+    where: { id: employee.person.id },
+    select: { resumeFileKey: true },
+  });
+
+  return sendResumeFileKeyAsDownload(reply, person?.resumeFileKey ?? null);
 };
 
 export const removePersonResume = async (fastify, userId) => {

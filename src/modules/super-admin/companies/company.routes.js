@@ -16,6 +16,9 @@ const companyProperties = {
   vision: { type: ["string", "null"], maxLength: 10000 },
   kpi: { type: ["string", "null"], maxLength: 10000 },
   description: { type: ["string", "null"], maxLength: 10000 },
+  homeAlignmentPersonPercent: { type: "integer", minimum: 0, maximum: 100 },
+  homeAlignmentUnitPercent: { type: "integer", minimum: 0, maximum: 100 },
+  homeAlignmentOrganizationPercent: { type: "integer", minimum: 0, maximum: 100 },
 };
 
 const companyParams = {

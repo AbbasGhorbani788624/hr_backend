@@ -46,31 +46,6 @@ export const ensureActiveJobInCompany = async (tx, companyId, jobId) => {
   return job;
 };
 
-export const assertActiveCareerPathBetweenJobs = async (
-  tx,
-  companyId,
-  fromJobId,
-  toJobId,
-) => {
-  const path = await tx.jobCareerPath.findFirst({
-    where: {
-      companyId,
-      fromJobId,
-      toJobId,
-      status: "ACTIVE",
-    },
-    select: { id: true },
-  });
-
-  if (!path) {
-    throw createError(
-      "برای تغییر به این شغل، مسیر شغلی فعالی از شغل فعلی تعریف نشده است",
-      409,
-      "JOB_CHANGE_CAREER_PATH_REQUIRED",
-    );
-  }
-};
-
 const activeAssignmentSelect = {
   id: true,
   jobId: true,
@@ -127,12 +102,6 @@ export const applyEmployeeJobChange = async (
   }
 
   await ensureActiveJobInCompany(tx, companyId, newJobId);
-  await assertActiveCareerPathBetweenJobs(
-    tx,
-    companyId,
-    current.jobId,
-    newJobId,
-  );
 
   const previousEndDate = resolveJobChangeEndDate(
     current.startDate,

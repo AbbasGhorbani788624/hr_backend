@@ -239,7 +239,7 @@ test("integration: draft operations leave Live structural tables and company_cod
 
     const sequencesAfterDraft = await prisma.companyCodeSequence.findMany({
       where: { companyId },
-      select: { sequenceKey: true, lastValue: true },
+      select: { sequenceKey: true, lastNumber: true },
       orderBy: { sequenceKey: "asc" },
     });
 
